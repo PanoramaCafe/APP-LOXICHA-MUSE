@@ -367,3 +367,19 @@ aplicadas). El login real se conserva cuando existen las variables.
 reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 
 **Commit:** pendiente (trabajo en copia local, sin push).
+
+---
+
+## [2026-12-28] — SQL desde cero para proyecto Supabase nuevo
+
+- El propietario autorizó construir el esquema desde cero al no contar con el
+  SQL de las migraciones 001–010; el proyecto anterior queda intacto.
+- Nuevas migraciones `20261228000100`–`20261228000500` en
+  `supabase/migrations/`: identidad multi-tenant, catálogo/operaciones,
+  seguridad RLS con guardas anti-escalada, RPC transaccionales y semilla de
+  catálogos. Sin datos de negocios ni usuarios reales.
+- `supabase/README.md` (pasos de aplicación) y `supabase/tests/rls_tests.sql`.
+- Adaptador `src/infrastructure/supabaseRepository.ts` implementado contra el
+  esquema nuevo; el modo demo local y el login existente no cambian.
+- Verificación: parseo `pglast` + aplicación y pruebas de RLS/operaciones en
+  PostgreSQL embebido local, todas aprobadas.

@@ -1,3 +1,13 @@
+# Migraciones Supabase — esquema desde cero
+
+> **Actualización 28-dic-2026:** el propietario confirmó que no tiene el SQL
+> de las migraciones 001–010 y autorizó construir el SQL desde cero. Las
+> migraciones de esta carpeta (`20261228000100`–`20261228000500`) son para un
+> **proyecto Supabase nuevo y vacío**; no aplicar sobre el proyecto anterior.
+> Pasos de aplicación y verificación en [`../README.md`](../README.md).
+> El registro histórico de reconciliación se conserva abajo como contexto.
+
+---
 # Migraciones Supabase — estado y reconciliación pendiente
 
 Fecha de este registro: 28 de diciembre de 2026.

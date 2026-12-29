@@ -650,3 +650,24 @@ La auditoría inicial y el primer bloque funcional del panel ya se realizaron
 
 Reglas vigentes: no modificar esquema sin revisar impacto, no desactivar RLS,
 no simular integraciones ni cobros, datos demo siempre etiquetados.
+
+---
+
+## Actualización 28 de diciembre de 2026 — tras el SQL desde cero
+
+La reconciliación 001–010 quedó sustituida por la decisión del propietario:
+esquema nuevo desde cero para un proyecto Supabase nuevo (ver
+`supabase/README.md`). Siguiente bloque, en orden:
+
+1. **El propietario crea el proyecto Supabase nuevo** y aplica las 5
+   migraciones con los pasos de `supabase/README.md`; crea su usuario y, si
+   aplica, su registro en `platform_admins`.
+2. **Conectar el panel** a `supabaseRepository` (hoy el panel usa el adaptador
+   local demo): sesión real → tiendas por membresía → datos por módulo,
+   conservando el modo demo sin variables.
+3. **Pruebas por rol con cuentas reales** (owner/admin/staff/platform admin,
+   anónimo) sobre el proyecto nuevo y registro en `SECURITY_STATUS.md`.
+4. **Incorporar documentos rectores** DA-001 V2, DA-002 V1.0, DA-003 V1.5,
+   DA-004 V1.0 y DT-001 V0.6.
+5. Después: menú/directorio público con lectura mínima para `anon`,
+   panel de administración general, PWA e integraciones reales.

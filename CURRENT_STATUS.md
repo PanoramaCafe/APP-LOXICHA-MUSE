@@ -866,3 +866,46 @@ Supabase (requiere reconciliar esquema), mapeo a los 18 permisos reales,
 pruebas con cuentas reales por rol, documentos rectores DA-001…DT-001 no
 están en el repo (pendiente de incorporar), marketplace público y panel de
 administración general.
+
+---
+
+## Actualización 28 de diciembre de 2026 — SQL desde cero (proyecto nuevo)
+
+El propietario confirmó que no tiene el SQL de las migraciones 001–010 y
+autorizó construir el SQL desde cero, independiente del proyecto anterior.
+
+**Construido:**
+
+- 5 migraciones versionadas en `supabase/migrations/`
+  (`20261228000100` a `20261228000500`) para un proyecto Supabase **nuevo y
+  vacío**, con advertencia de no aplicarlas sobre el proyecto anterior.
+  Esquema multi-tenant completo: plataforma, tiendas, sucursales, membresías,
+  permisos por rol/perfil con excepciones grant/deny, módulos/planes/
+  suscripciones, productos, inventario por sucursal, clientes/lealtad,
+  proveedores, mesas, caja, motor de operaciones con pago como eje separado,
+  pagos, promociones, auditoría e integraciones sin secretos. Compatibilidad:
+  `stores(id, slug, name, accent_color)`, `store_members(store_id, user_id,
+  role)`, RPC `is_platform_admin()`.
+- Seguridad en la base: RLS en todas las tablas, ninguna política para
+  `anon`, helpers security definer con `search_path` fijo, denegación
+  explícita que prevalece, guardas anti-escalada (admin no nombra admins ni
+  modifica owners, nadie se autoasigna permisos, siempre queda un owner),
+  contratar módulos es comercial y activarlos es del owner.
+- RPC transaccionales: `create_store_with_owner`, `confirm_sale` (atómica e
+  idempotente, precios desde la base, efectivo exige caja abierta),
+  `cancel_operation` (revierte inventario/pago/caja), `transition_operation`,
+  `adjust_inventory`, `close_cash_session`.
+- `src/infrastructure/supabaseRepository.ts` implementado de verdad contra
+  este esquema (consultas tipadas + RPC), sin romper el modo demo ni el login.
+- `supabase/README.md` con los pasos exactos para crear el proyecto nuevo y
+  aplicar las migraciones; `supabase/tests/rls_tests.sql` repetible en local.
+
+**Verificado:** parseo `pglast` de las 5 migraciones y aplicación completa en
+PostgreSQL embebido con stub de `auth`, con pruebas aprobadas de aislamiento
+multi-tenant, deny explícito, anti-escalada, venta/idempotencia/cancelación,
+cierre de caja, transiciones y `anon` sin acceso.
+
+**Pendiente:** aplicar en el proyecto Supabase nuevo real (lo hace el
+propietario con los pasos de `supabase/README.md`), conectar el panel a estos
+datos en lugar del adaptador local, pruebas con cuentas reales por rol y
+documentos rectores DA-001…DT-001.

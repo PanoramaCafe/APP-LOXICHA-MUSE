@@ -694,3 +694,23 @@ La auditoría podrá considerarse cerrada cuando:
   `permissions`/`role_permissions`/`store_member_permissions` (nombres no
   documentados) y las pruebas por rol con cuentas reales ya listadas arriba.
   La seguridad sigue **sin certificar**.
+
+---
+
+## Actualización 28 de diciembre de 2026 — seguridad del esquema desde cero
+
+- RLS habilitado en **todas** las tablas del esquema nuevo; ninguna política
+  para `anon` (sin lectura pública por ahora). Denegación por defecto.
+- `has_store_permission` resuelve RBAC + perfiles combinables + excepciones
+  individuales, con la denegación explícita prevaleciendo sobre todo.
+- Guardas en base de datos: nadie eleva sus privilegios, admin no nombra
+  admins ni modifica owners/admins, nadie se autoasigna permisos, un admin
+  solo concede permisos que él tiene, siempre queda al menos un owner activo,
+  contratar módulos es acción comercial de plataforma.
+- Inventario, movimientos, historial, pagos y auditoría son append-only para
+  el cliente: se escriben por RPC/triggers, no por UPDATE/DELETE directo.
+- `store_integrations.config` rechaza claves secretas; `service_role` nunca
+  va en el frontend. Las credenciales de integraciones irán en vault/servidor.
+- Probado en PostgreSQL embebido local (aislamiento, deny, anti-escalada,
+  venta/idempotencia/cancelación, anon sin acceso). Sigue **sin certificar**
+  hasta probarse en el proyecto Supabase real con cuentas por rol.
