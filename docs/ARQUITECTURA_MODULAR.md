@@ -27,6 +27,7 @@ src/
     configuracion/       Configuración, sucursales, módulos, planes
     marketplace/         Marketplace público (sin login) y solicitudes
     cuenta-cliente/      Cuenta opcional de cliente: favoritos e historial
+    plataforma/          Registro de negocios + panel del superadministrador
   shared/
     panel.ts             Contrato PanelContext + definición de módulo
     catalogLabels.ts     Giro→«Menú»/«Catálogo» y FOOD_SECTORS (único lugar)
@@ -207,3 +208,17 @@ para unificar el nombre del registro; la barra inferior sigue diciendo
 (`save_catalog_product`) e importador (`import_catalog`) validan extras
 en servidor y guardan snapshot en `operation_items.extras`. Detalle en
 `docs/MENU_AGRUPADO_EXTRAS.md`.
+
+
+## Actualización 29-dic-2026: plataforma (registro + superadministrador)
+
+- `plataforma/registro.ts`: lógica pura (catálogo de giros espejo de
+  `business_sectors`, validación, slug, mensajes WhatsApp, mapeos, demo
+  etiquetada) probada en `tests/plataforma.test.ts`.
+- `plataforma/services.ts`: frontera RPC de la migración 016 (solicitud
+  pública, estado folio+correo, listar/decidir/crear solo
+  `platform_admins`, establecimientos, auditoría).
+- Páginas públicas `/registra-tu-negocio` y `/soy-negocio`; panel
+  `/superadmin` fuera del registro del panel de tienda (no es un módulo
+  de un establecimiento: es el Nivel 3). Detalle:
+  `docs/REGISTRO_NEGOCIOS_SUPERADMIN.md`.

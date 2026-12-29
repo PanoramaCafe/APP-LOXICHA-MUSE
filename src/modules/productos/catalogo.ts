@@ -463,8 +463,27 @@ export interface ImportPlan { products: ImportPlanProduct[]; summary: ImportSumm
 export function planImport(
   parsed: ParsedImport, categories: Category[], products: Product[],
 ): ImportPlan {
-  const catByName = new Map(categories.filter((c) => c.active)
-    .map((c) => [normalizeName(c.name), c]));
+  // Si ya hubiera categorías duplicadas por acentos/mayúsculas, se
+  // prefiere la activa y con foto; el servidor hace el mismo casado.
+  const catByName = new Map<string, Category>();
+  for (const category of categories) {
+    const key = normalizeName(category.name);
+    const current = catByName.get(key);
+    const score = (c: Category) => (c.active ? 2 : 0) + (c.imageUrl ? 1 : 0);
+    if (!current || score(category) > score(current)) {
+      catByName.set(key, category);
+    }
+  }
+  const categoryNameById = new Map(
+    categories.map((c) => [c.id, normalizeName(c.name)]));
+  const completeness = (p: Product): number =>
+    p.variants.filter((v) => v.active).length * 1000
+    + (p.extras ?? []).filter((e) => e.active).length * 100
+    + (p.choiceGroups ?? []).filter((g) => g.active).length * 10
+    + (p.choiceGroups ?? []).reduce(
+      (total, g) => total + g.options.filter((o) => o.active).length, 0)
+    + (p.imageUrl ? 5 : 0) + (p.featured ? 3 : 0)
+    + (p.active ? 1 : 0);
   const byKey = new Map<string, ImportPlanProduct>();
   const summary: ImportSummary = {
     newProducts: 0, updatedProducts: 0, newVariants: 0,
@@ -481,11 +500,13 @@ export function planImport(
       const category = catByName.get(normalizeName(row.category));
       if (!category) newCategoryNames.add(normalizeName(row.category));
       // También casa con un producto desactivado: importar lo reactiva
-      // (RPC/demo) en vez de crear un duplicado.
-      const existing = category
-        ? products.find((p) => p.categoryId === category.id
-            && normalizeName(p.name) === normalizeName(row.product))
-        : undefined;
+      // (RPC/demo) en vez de crear un duplicado. Si ya hay duplicados,
+      // se actualiza el más completo, igual que en el servidor.
+      const existing = products
+        .filter((p) => normalizeName(p.name) === normalizeName(row.product)
+          && categoryNameById.get(p.categoryId)
+            === normalizeName(row.category))
+        .sort((a, b) => completeness(b) - completeness(a))[0];
       entry = {
         category: category?.name ?? row.category,
         categoryId: category?.id ?? null,
@@ -589,9 +610,9 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
       // Reutilizar la categoría creada en este mismo plan (plantilla/CSV
       // con varios productos por categoría nueva): no duplicarla.
       const existing = db.categories.find((c) => c.tenantId === tenantId
-        && c.active
         && normalizeName(c.name) === normalizeName(entry.category));
       if (existing) {
+        existing.active = true;
         categoryId = existing.id;
       } else {
         const created: Category = {
@@ -603,6 +624,16 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
     }
     let product = entry.productId
       ? db.products.find((p) => p.id === entry.productId) : undefined;
+    if (!product) {
+      // Sin id también casa por categoría+nombre normalizados.
+      const categoryNames = new Map(db.categories
+        .filter((c) => c.tenantId === tenantId)
+        .map((c) => [c.id, normalizeName(c.name)]));
+      product = db.products.find((p) => p.tenantId === tenantId
+        && normalizeName(p.name) === normalizeName(entry.product)
+        && categoryNames.get(p.categoryId)
+          === normalizeName(entry.category));
+    }
     if (!product) {
       product = {
         id: uid(), tenantId, categoryId, name: entry.product,
@@ -623,8 +654,10 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
     const target: Product = product;
     if (!target.extras) target.extras = [];
     entry.extras.forEach((x, i) => {
-      const existing = x.extraId
-        ? target.extras.find((e) => e.id === x.extraId) : undefined;
+      const existing = (x.extraId
+        ? target.extras.find((e) => e.id === x.extraId) : undefined)
+        ?? target.extras.find(
+          (e) => normalizeName(e.name) === normalizeName(x.name));
       if (existing) {
         existing.name = x.name; existing.price = x.price;
         existing.available = x.available; existing.active = true;
@@ -637,8 +670,10 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
       }
     });
     entry.variants.forEach((v, i) => {
-      const existing = v.variantId
-        ? target.variants.find((x) => x.id === v.variantId) : undefined;
+      const existing = (v.variantId
+        ? target.variants.find((x) => x.id === v.variantId) : undefined)
+        ?? target.variants.find(
+          (x) => normalizeName(x.name) === normalizeName(v.name));
       if (existing) {
         existing.name = v.name; existing.price = v.price;
         existing.available = v.available; existing.active = true;
@@ -652,8 +687,10 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
     });
     if (!target.choiceGroups) target.choiceGroups = [];
     entry.choiceGroups.forEach((g, gi) => {
-      let group = g.groupId
-        ? target.choiceGroups!.find((x) => x.id === g.groupId) : undefined;
+      let group = (g.groupId
+        ? target.choiceGroups!.find((x) => x.id === g.groupId) : undefined)
+        ?? target.choiceGroups!.find(
+          (x) => normalizeName(x.name) === normalizeName(g.name));
       if (!group) {
         group = {
           id: uid(), tenantId, productId: target.id, name: g.name,
@@ -670,9 +707,11 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
       }
       const targetGroup = group;
       g.options.forEach((o, oi) => {
-        const existing = o.optionId
+        const existing = (o.optionId
           ? targetGroup.options.find((x) => x.id === o.optionId)
-          : undefined;
+          : undefined)
+          ?? targetGroup.options.find(
+            (x) => normalizeName(x.name) === normalizeName(o.name));
         if (existing) {
           existing.name = o.name; existing.price = o.price;
           existing.available = o.available; existing.active = true;

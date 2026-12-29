@@ -84,11 +84,12 @@ export function StoreCard({ store, favorites, onNeedsLogin }: {
   return (
     <article className="market-store-card-wrap">
       <Link className="market-store-card" to={`/marketplace/${store.slug}`}>
-        <span className="market-store-art" aria-hidden="true">
-          {store.coverImageUrl || store.logoImageUrl
-            ? <img src={store.coverImageUrl ?? store.logoImageUrl ?? ''}
-                alt="" loading="lazy" />
-            : <Icon name={iconForSector(store.sector)} size={30} />}
+        <span className={`market-store-art${store.coverImageUrl || store.logoImageUrl ? ' has-photo' : ' no-photo'}`} aria-hidden="true">
+          <Icon name={iconForSector(store.sector)} size={34} />
+          {(store.coverImageUrl || store.logoImageUrl) && (
+            <img src={store.coverImageUrl ?? store.logoImageUrl ?? ''}
+              alt="" loading="lazy" />
+          )}
         </span>
         <span className="market-store-body">
           <span className="market-store-top">
@@ -153,11 +154,15 @@ export function ProductThumb({ product, categoryName, large = false }: {
   large?: boolean;
 }) {
   return (
-    <span className={`market-thumb${large ? ' large' : ''}`} aria-hidden="true">
-      {product.imageUrl
-        ? <img src={product.imageUrl} alt="" loading="lazy" />
-        : <Icon name={iconForCategory(categoryName ?? product.name)}
-            size={large ? 56 : 30} />}
+    <span
+      className={`market-thumb${large ? ' large' : ''}${product.imageUrl ? ' has-photo' : ' no-photo'}`}
+      aria-hidden="true"
+    >
+      <Icon name={iconForCategory(categoryName ?? product.name)}
+        size={large ? 64 : 36} />
+      {product.imageUrl && (
+        <img src={product.imageUrl} alt="" loading="lazy" />
+      )}
     </span>
   );
 }
@@ -987,20 +992,20 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
       </div>
 
       <header className="market-store-head">
-        <div className="market-cover" aria-hidden="true">
-          {store.coverImageUrl
-            ? <img src={store.coverImageUrl} alt="" />
-            : (
-              <span className="market-cover-icon">
-                <Icon name={iconForSector(store.sector)} size={64} />
-              </span>
-            )}
+        <div className={`market-cover${store.coverImageUrl ? ' has-photo' : ' no-photo'}`} aria-hidden="true">
+          <span className="market-cover-icon">
+            <Icon name={iconForSector(store.sector)} size={72} />
+          </span>
+          {store.coverImageUrl && (
+            <img src={store.coverImageUrl} alt="" />
+          )}
         </div>
         <div className="market-store-identity">
-          <span className="market-logo" aria-hidden="true">
-            {store.logoImageUrl
-              ? <img src={store.logoImageUrl} alt="" />
-              : <Icon name={iconForSector(store.sector)} size={30} />}
+          <span className={`market-logo${store.logoImageUrl ? ' has-photo' : ' no-photo'}`} aria-hidden="true">
+            <Icon name={iconForSector(store.sector)} size={34} />
+            {store.logoImageUrl && (
+              <img src={store.logoImageUrl} alt="" />
+            )}
           </span>
           <div className="market-store-title">
             <div className="market-store-top">
@@ -1217,10 +1222,11 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
                 >
-                  <span className="market-category-art" aria-hidden="true">
-                    {category?.imageUrl
-                      ? <img src={category.imageUrl} alt="" loading="lazy" />
-                      : <Icon name={iconForCategory(group.name)} size={24} />}
+                  <span className={`market-category-art${category?.imageUrl ? ' has-photo' : ' no-photo'}`} aria-hidden="true">
+                    <Icon name={iconForCategory(group.name)} size={28} />
+                    {category?.imageUrl && (
+                      <img src={category.imageUrl} alt="" loading="lazy" />
+                    )}
                   </span>
                   <span>{group.name}</span>
                 </button>

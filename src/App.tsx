@@ -4,6 +4,7 @@ import {
   Route,
   Navigate,
   useParams,
+  useSearchParams,
 } from "react-router-dom";
 
 import { useAuthStore } from "./features/auth/useAuthStore";
@@ -13,7 +14,16 @@ import PanelApp from "./presentation/PanelApp";
 import { FoodHomePage, MarketplacePage, MarketplaceStorePage } from "./modules/marketplace";
 import { CuentaClientePage } from "./modules/cuenta-cliente";
 import { InvitationAcceptPage } from "./modules/personal";
+import {
+  RegistroNegocioPage, SoyNegocioPage, SuperadminPage,
+} from "./modules/plataforma";
 import "./App.css";
+
+const PANEL_TABS = [
+  "dashboard", "productos", "inventario", "ventas", "gastronomia",
+  "clientes", "lealtad", "proveedores", "caja", "reportes", "personal",
+  "planes", "configuracion",
+] as const;
 
 function StorePanelPage({
   auth,
@@ -22,6 +32,11 @@ function StorePanelPage({
   auth: ReturnType<typeof useAuthStore>;
   storeSlug: string;
 }) {
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const initialTab = (PANEL_TABS as readonly string[]).includes(requestedTab ?? "")
+    ? requestedTab as typeof PANEL_TABS[number]
+    : undefined;
   const membership = auth.memberships.find(
     (item) => item.store.slug === storeSlug
   );
@@ -40,6 +55,7 @@ function StorePanelPage({
       userEmail={auth.session?.user.email ?? ""}
       userRole={membership.role}
       isPlatformAdmin={auth.isPlatformAdmin}
+      initialTab={initialTab}
       onSignOut={auth.signOut}
     />
   );
@@ -79,6 +95,9 @@ function AppRoutes() {
       <Route path="/marketplace/:slug" element={<MarketplaceStorePage />} />
       <Route path="/cuenta" element={<CuentaClientePage />} />
       <Route path="/invitacion/:token" element={<InvitationAcceptPage />} />
+      <Route path="/registra-tu-negocio" element={<RegistroNegocioPage />} />
+      <Route path="/soy-negocio" element={<SoyNegocioPage />} />
+      <Route path="/superadmin" element={<SuperadminPage />} />
 
       <Route
         path="/panel/:slug"

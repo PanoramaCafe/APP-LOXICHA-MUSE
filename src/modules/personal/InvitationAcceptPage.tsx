@@ -79,11 +79,26 @@ export function InvitationAcceptPage() {
               <Icon name="ok" /> ¡Ya eres parte de <strong>{accepted.storeName}</strong>
               {' '}como {ROLE_LABELS[accepted.role]}!
             </p>
-            <p>
-              <Link className="primary-link" to={`/panel/${accepted.storeSlug}`}>
-                Entrar al panel de {accepted.storeName}
-              </Link>
-            </p>
+            {accepted.role === 'owner' ? (
+              <>
+                <p>
+                  Como propietario, tu primer paso es crear tu menú o
+                  catálogo: te guiamos con el asistente paso a paso.
+                </p>
+                <p>
+                  <Link className="primary-link"
+                    to={`/panel/${accepted.storeSlug}?tab=productos`}>
+                    Entrar y crear mi menú
+                  </Link>
+                </p>
+              </>
+            ) : (
+              <p>
+                <Link className="primary-link" to={`/panel/${accepted.storeSlug}`}>
+                  Entrar al panel de {accepted.storeName}
+                </Link>
+              </p>
+            )}
           </>
         ) : loading ? (
           <p role="status"><span className="spinner" aria-hidden="true" /> Cargando…</p>
@@ -92,7 +107,7 @@ export function InvitationAcceptPage() {
             <p className="muted">
               Un negocio te invitó a su equipo. Para aceptar necesitas una
               cuenta con <strong>el mismo correo al que llegó la invitación</strong>;
-              el enlace es de un solo uso y vence en 7 días desde que se creó.
+              el enlace es de un solo uso y tiene fecha de vencimiento.
             </p>
             {error && <p className="notice error" role="alert">{error}</p>}
             {notice && <p className="notice" role="status">{notice}</p>}

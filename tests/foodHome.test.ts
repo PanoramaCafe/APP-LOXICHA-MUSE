@@ -89,7 +89,7 @@ describe('primera pantalla: marketplace de comida', () => {
 
   it('acceso de negocio: login existente o su panel si ya tiene sesión', () => {
     expect(businessAccessLink({ hasSession: false, membershipSlugs: [] }))
-      .toEqual({ href: '/panel/panorama-cafe', label: 'Soy negocio' });
+      .toEqual({ href: '/soy-negocio', label: 'Soy negocio' });
     expect(businessAccessLink({ hasSession: true, membershipSlugs: ['panorama-cafe'] }))
       .toEqual({ href: '/panel/panorama-cafe', label: 'Mi negocio' });
     expect(businessAccessLink({ hasSession: true, membershipSlugs: ['otra-tienda'] }))

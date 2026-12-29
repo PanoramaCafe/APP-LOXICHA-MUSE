@@ -160,3 +160,17 @@ real MUSE APP.
 - Límites honestos: sin pasarela, sin push con panel cerrado (alarma con
   panel abierto y sonido activado por el usuario), zonas en texto sin
   mapas/rutas/repartidores, modificadores cobrables en Bloque D.
+
+
+## Actualización 29-dic-2026 (registro de negocios + superadministrador)
+
+La tabla de arriba es la auditoría del 28-dic y se conserva como
+historial. Desde entonces, entre otros bloques, el Nivel 3 (§3/§14)
+dejó de estar vacío en local: formulario público de registro con
+aprobación del superadministrador, panel global de solicitudes/
+establecimientos/planes con auditoría y cierre del bypass de plataforma
+dentro de tiendas ajenas (migración 016, sin aplicar aún al proyecto
+real). Siguen faltando del §14: usuarios globales, límites aplicados,
+estadísticas generales, soporte/incidencias y configuración global de
+planes/precios desde la app. Detalle: `docs/REGISTRO_NEGOCIOS_SUPERADMIN.md`
+y estado vigente en `CURRENT_STATUS.md`.

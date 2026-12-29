@@ -35,9 +35,9 @@ export function membershipOf(db: DB, userId: string, tenantId: string): Membersh
   return db.memberships.find((m) => m.userId === userId && m.tenantId === tenantId && m.active) ?? null;
 }
 
-/** Tenants a los que el usuario puede entrar (superadmin: todos, ámbito plataforma). */
+/** Tenants a los que el usuario puede entrar: solo donde es miembro.
+ * Ser superadministrador no abre paneles ajenos (su ámbito es /superadmin). */
 export function accessibleTenants(db: DB, user: User) {
-  if (user.isSuperAdmin) return db.tenants;
   const ids = new Set(db.memberships.filter((m) => m.userId === user.id && m.active).map((m) => m.tenantId));
   return db.tenants.filter((t) => ids.has(t.id));
 }
@@ -50,7 +50,7 @@ export function accessibleTenants(db: DB, user: User) {
 export function scoped<T extends { tenantId: string }>(
   db: DB, user: User, tenantId: string, rows: T[],
 ): T[] {
-  if (!user.isSuperAdmin && !membershipOf(db, user.id, tenantId))
+  if (!membershipOf(db, user.id, tenantId))
     throw new Error('Acceso denegado: sin membresía en este establecimiento.');
   return rows.filter((r) => r.tenantId === tenantId);
 }

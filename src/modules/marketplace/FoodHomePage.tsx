@@ -182,8 +182,8 @@ export function FoodHomePage({
               aria-current={!category ? 'true' : undefined}
               onClick={() => setCategory(null)}
             >
-              <span className="market-category-art" aria-hidden="true">
-                <Icon name="gastronomia" size={24} />
+              <span className="market-category-art no-photo" aria-hidden="true">
+                <Icon name="gastronomia" size={28} />
               </span>
               <span>Todo</span>
             </button>
@@ -194,8 +194,8 @@ export function FoodHomePage({
                 aria-current={category === name ? 'true' : undefined}
                 onClick={() => setCategory(category === name ? null : name)}
               >
-                <span className="market-category-art" aria-hidden="true">
-                  <Icon name={iconForCategory(name)} size={24} />
+                <span className="market-category-art no-photo" aria-hidden="true">
+                  <Icon name={iconForCategory(name)} size={28} />
                 </span>
                 <span>{name}</span>
               </button>
@@ -374,7 +374,8 @@ export function FoodHomePage({
       <footer className="market-footer">
         <p>
           ¿Tienes un negocio?{' '}
-          <Link to={business.href}>Entra a tu panel</Link>
+          <Link to="/registra-tu-negocio">Regístralo aquí</Link>
+          {' '}o <Link to={business.href}>entra a tu panel</Link>
           {' '}y activa tu tienda pública desde Configuración.
         </p>
         <p>

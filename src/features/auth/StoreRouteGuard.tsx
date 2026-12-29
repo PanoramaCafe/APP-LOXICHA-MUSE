@@ -1,4 +1,5 @@
 ﻿import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { LoginPage } from "./LoginPage";
 import type {
   StoreRole,
@@ -53,12 +54,17 @@ export function StoreRouteGuard({
   if (memberships.length === 0) {
     return (
       <main style={{ padding: 32 }}>
-        <h2>Cuenta sin restaurante asignado</h2>
+        <h2>Cuenta sin negocio asignado</h2>
         <p>
           Tu sesión se inició correctamente, pero tu usuario
-          no tiene una membresía registrada.
+          no tiene una membresía registrada en ningún establecimiento.
         </p>
-        <p>Solicita al administrador que configure tu acceso.</p>
+        <p>
+          Si te aprobaron tu negocio o te invitaron a un equipo, abre el
+          enlace que te compartieron con este correo. Si aún no registras
+          tu negocio, hazlo desde «Soy negocio».
+        </p>
+        <p><Link to="/soy-negocio">Ir a «Soy negocio»</Link></p>
         <button onClick={() => void signOut()}>
           Cerrar sesión
         </button>
@@ -82,10 +88,12 @@ export function StoreRouteGuard({
     );
   }
 
+  // Ser superadministrador no da rol dentro de un negocio ajeno: manda la
+  // membresía. El panel de plataforma vive en /superadmin.
+  void isPlatformAdmin;
   if (
     allowedRoles &&
-    !allowedRoles.includes(requestedMembership.role) &&
-    !isPlatformAdmin
+    !allowedRoles.includes(requestedMembership.role)
   ) {
     return (
       <main style={{ padding: 32 }}>

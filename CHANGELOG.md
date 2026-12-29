@@ -550,3 +550,20 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 - Sin cambios de lógica, datos, rutas, permisos ni textos de cobro.
   Verificación: 107/107 pruebas, lint 0 errores, build con base
   `/APP-LOXICHA-MUSE/` y preview local 200. Sin aplicar ni republicar.
+
+## [2026-12-29] — Reimportación sin duplicados e iconos sin foto
+
+- Migración 015: `normalize_catalog_name` + `import_catalog` casa por
+  categoría+nombre normalizados sin `product_id` y actualiza el más
+  completo; categoría/variantes/extras sin id igual. `install.sql`
+  regenerado (00100–01500).
+- Script `docs/menus/panorama-cafe-deduplicar.sql`: idempotente,
+  conserva el duplicado más completo, desactiva los demás sin borrar
+  historial y reporta grupos/desactivados/detalle.
+- Cliente: plan/demo alineados y deduplicación defensiva en la lectura
+  pública (primera pantalla y tienda).
+- Presentación: icono de categoría siempre en el cuadro derecho con
+  «+» encima, portada cálida con icono y logo con icono sin foto.
+- Pruebas: `tests/importDedupe.test.ts` y
+  `supabase/tests/import_dedupe_tests.sql`; 147/147 unitarias, lint
+  0 errores, build y SQL embebido en verde. Sin aplicar ni republicar.

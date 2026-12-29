@@ -813,3 +813,31 @@ La auditoría podrá considerarse cerrada cuando:
 - Pendiente: aplicar 011 al proyecto real y verificar con cuentas
   owner/admin/staff/cliente/anon contra PostgREST. Sin pasarela y sin push
   con panel cerrado, sin fingirlos.
+
+## Actualización 2026-12-29 — Registro de negocios y superadministrador (migración 016, sin aplicar)
+
+- Solicitudes de registro privadas: RLS deny-by-default, anon solo RPC de
+  envío validada (teléfono MX, correo, giro de catálogo, una pendiente
+  por correo/teléfono, límites 3/24 h y 60/h, trampa anti-robot,
+  idempotencia) y de estado con folio+correo exactos y respuesta mínima.
+  Enviar no crea cuenta ni tienda; nadie ve solicitudes ajenas.
+- Panel global solo `platform_admins`, verificado en cada RPC: aceptar
+  atómico (tienda privada + plan/módulos por giro + propietario por
+  membresía o invitación hasheada de un solo uso, 14 días), rechazar con
+  motivo, alta manual idempotente, activar/suspender, cambiar plan y
+  reemitir enlace, todo auditado. Sin correo fingido: enlace copiable y
+  WhatsApp manual. La lista de establecimientos no expone ventas,
+  clientes, caja ni configuración interna.
+- Cierre de bypass: `is_platform_admin()` ya no concede permisos dentro
+  de tiendas ajenas (`has_store_permission`/`is_store_member`/
+  `store_module_activated` sin herencia; guardas solo con marca
+  transaccional de las RPC de alta). Retiradas políticas de borrado de
+  tiendas, escritura directa de suscripciones, nombramiento de
+  superadministradores desde la app, auditoría e integraciones ajenas.
+  `create_store_with_owner` solo superadministrador. Aislamiento entre
+  establecimientos probado en SQL embebido junto a todo lo anterior.
+- Pendiente: aplicar 016 al proyecto real, dejar a Jordy en
+  `platform_admins` por SQL Editor (procedimiento en
+  `docs/REGISTRO_NEGOCIOS_SUPERADMIN.md`) y verificar con cuentas reales
+  (superadmin/dueño/admin/staff/solicitante/anon) contra PostgREST.
+  Seguridad sigue sin certificar.

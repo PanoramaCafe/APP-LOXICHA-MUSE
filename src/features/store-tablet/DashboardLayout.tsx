@@ -1,5 +1,6 @@
 import "./DashboardLayout.css";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import PanelApp, { type PanelTabKey } from "../../presentation/PanelApp";
 import { Icon } from "../../shared/icons";
 import { panelModuleById } from "../../modules/registry";
@@ -18,6 +19,8 @@ interface DashboardLayoutProps {
   userEmail: string;
   userRole: "owner" | "staff" | "admin";
   isPlatformAdmin?: boolean;
+  /** Pestaña inicial (p. ej. ?tab=productos al llegar como propietario nuevo). */
+  initialTab?: PanelTab;
   onSignOut: () => Promise<void> | void;
 }
 
@@ -50,9 +53,10 @@ export function DashboardLayout({
   userEmail,
   userRole,
   isPlatformAdmin = false,
+  initialTab,
   onSignOut,
 }: DashboardLayoutProps) {
-  const [activeTab, setActiveTab] = useState<PanelTab>("dashboard");
+  const [activeTab, setActiveTab] = useState<PanelTab>(initialTab ?? "dashboard");
   const [signingOut, setSigningOut] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [panelReload, setPanelReload] = useState(0);
@@ -114,8 +118,14 @@ export function DashboardLayout({
             <div className="dashboard-user-panel">
               <span className="dashboard-user-email">{userEmail}</span>
               <span className="dashboard-user-role">
-                {ROLE_LABEL[userRole]}{isPlatformAdmin ? " · Admin de plataforma" : ""}
+                {ROLE_LABEL[userRole]}{isPlatformAdmin ? " · Superadministrador" : ""}
               </span>
+              {isPlatformAdmin && (
+                <Link className="dashboard-logout" to="/superadmin"
+                  style={{ display: "block", textDecoration: "none" }}>
+                  Panel del superadministrador
+                </Link>
+              )}
               <button
                 type="button"
                 className="dashboard-logout"

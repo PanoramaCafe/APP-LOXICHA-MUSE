@@ -133,6 +133,49 @@ export interface MarketProduct {
   featured?: boolean;
 }
 
+const normalizeMarketName = (value: string): string =>
+  value.trim().toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+
+/**
+ * Defensa de presentación ante duplicados ya guardados: si la vista
+ * pública trae dos veces el mismo producto de una tienda (misma
+ * categoría+nombre normalizados), se muestra una sola vez el más
+ * completo. La corrección de raíz es import_catalog (migración 015) y
+ * el script de deduplicación; esto solo evita verlos repetidos.
+ */
+export function dedupeMarketProducts(
+  products: MarketProduct[], categories: MarketCategory[] = [],
+): MarketProduct[] {
+  const categoryNameById = new Map(
+    categories.map((c) => [c.id, normalizeMarketName(c.name)]));
+  const completeness = (p: MarketProduct): number =>
+    p.variants.length * 1000 + p.extras.length * 100
+    + (p.choiceGroups ?? []).length * 10
+    + (p.choiceGroups ?? []).reduce(
+      (total, g) => total + g.options.length, 0)
+    + (p.imageUrl ? 5 : 0) + (p.featured ? 3 : 0)
+    + (p.description.trim() ? 1 : 0) + (p.available ? 1 : 0);
+  const byKey = new Map<string, MarketProduct>();
+  const order: string[] = [];
+  for (const product of products) {
+    const categoryKey = product.categoryId
+      ? categoryNameById.get(product.categoryId) ?? product.categoryId
+      : '';
+    const key = [
+      product.storeId, categoryKey, normalizeMarketName(product.name),
+    ].join('|');
+    const current = byKey.get(key);
+    if (!current) {
+      byKey.set(key, product);
+      order.push(key);
+    } else if (completeness(product) > completeness(current)) {
+      byKey.set(key, product);
+    }
+  }
+  return order.map((key) => byKey.get(key)!);
+}
+
 /**
  * «Destacados» del cliente: SOLO productos que el negocio marcó como
  * destacados y están disponibles. Sin ventas, calificaciones ni
@@ -1052,7 +1095,7 @@ export function buildFoodProducts(
 ): MarketFoodProduct[] {
   const storeById = new Map(stores.map((s) => [s.id, s]));
   const categoryById = new Map(categories.map((c) => [c.id, c.name]));
-  return products
+  return dedupeMarketProducts(products, categories)
     .flatMap((product) => {
       const store = storeById.get(product.storeId);
       // Primera pantalla: solo lo que sí se puede pedir hoy.
@@ -1112,8 +1155,8 @@ export function businessAccessLink(input: {
   if (input.hasSession && slug) {
     return { href: `/panel/${slug}`, label: 'Mi negocio' };
   }
-  // Sin sesión, /panel/:slug muestra el login de negocio existente.
-  return { href: '/panel/panorama-cafe', label: 'Soy negocio' };
+  // Sin membresía: puerta de negocios (registrar mi negocio / ya tengo cuenta).
+  return { href: '/soy-negocio', label: 'Soy negocio' };
 }
 
 /** Carrito inicial al llegar desde la primera pantalla con ?producto=. */
@@ -1544,7 +1587,7 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
       return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), address: strOrNull(r.address) };
     }),
     categories: marketCategories,
-    products: marketProducts,
+    products: dedupeMarketProducts(marketProducts, marketCategories),
     promotions: (promotions.data ?? []).map((row) => mapMarketPromotion(row as Row)),
   };
 }

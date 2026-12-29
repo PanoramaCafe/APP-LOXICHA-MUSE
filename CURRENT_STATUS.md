@@ -1291,3 +1291,52 @@ quiere capturas en teléfono antes de continuar: lista de pantallas en
 `docs/REDISENO_CLIENTE.md`. Siguiente paso del agente principal:
 aplicar 012/013/014 en orden, republicar, capturar las pantallas
 listadas y verificar subida de foto real con la cuenta de Jordy.
+
+## Actualización 29-dic-2026 (duplicados e iconos, sin aplicar/republicar)
+
+Corrección de raíz de productos duplicados en Panorama Café: migración
+`20261229001500_import_dedupe.sql` sin aplicar. `import_catalog` ahora
+casa por categoría+nombre normalizados cuando `product_id` viene nulo
+(antes solo actualizaba con id y el CSV agrupado cargado por script
+duplicó), actualizando el producto más completo; igual categoría,
+variantes y extras sin id. Plan del cliente y demo alineados, y la
+lectura pública deduplica defensivamente mostrando el más completo.
+Script idempotente `docs/menus/panorama-cafe-deduplicar.sql` para
+desactivar duplicados reales conservando el más completo, sin borrar
+historial y con reporte. Presentación sin foto reforzada: cuadro derecho
+88/80px siempre reservado con icono de categoría y «+» encima, portada
+cálida con icono en círculo y logo con icono cuando no hay foto subida;
+la foto, si existe, va encima del icono. Verificado localmente:
+147/147 pruebas unitarias, lint 0 errores (1 aviso previo), build con
+base `/APP-LOXICHA-MUSE/`, SQL embebido migraciones 001–015 + pruebas e
+`install.sql` desde cero. Siguiente paso del agente principal: aplicar
+014 si falta y 015, ejecutar el script de deduplicación revisando su
+reporte, republicar y verificar en vivo sin repetidos y con iconos.
+
+## Actualización 29-dic-2026 (registro de negocios + superadministrador, sin aplicar/republicar)
+
+Formulario público «Registra tu negocio» (`/registra-tu-negocio`, acceso
+«Soy negocio» → `/soy-negocio` con registrar/entrar), panel del
+superadministrador (`/superadmin`: solicitudes en revisión/aceptadas/no
+aceptadas con detalle, aceptar crea tienda+plan+módulos según giro y
+propietario por membresía o invitación de un solo uso con enlace copiable
+y WhatsApp manual, rechazar con motivo, alta manual, establecimientos
+con activar/suspender/cambiar plan/nuevo enlace de propietario y
+actividad auditada) y aislamiento reforzado: la migración
+`20261229001600_registro_negocios_superadmin.sql` cierra el bypass por el
+que el admin de plataforma heredaba permisos dentro de tiendas ajenas
+(ahora manda la membresía; el superadmin no ve ventas/clientes/caja ni
+entra como dueño ajeno) y deja `create_store_with_owner` solo para el
+superadministrador para que la aprobación no se pueda saltar.
+`install.sql` regenerado (16 migraciones). Verificado en local: 158/158
+pruebas unitarias, lint 0 errores (1 aviso previo en `useAuthStore`),
+build con base `/APP-LOXICHA-MUSE/`, SQL embebido migraciones 001–016 +
+todas las pruebas (incl. `registro_negocios_tests.sql`: válida/inválida/
+duplicada/idempotente, no-admin rechazado, aceptar tienda+owner/
+invitación, rechazar con motivo, aislamiento entre tiendas y del
+superadministrador). Detalle y procedimiento para dejar a Jordy como
+superadministrador y aprobar el primer negocio:
+`docs/REGISTRO_NEGOCIOS_SUPERADMIN.md`. Siguiente paso del agente
+principal: aplicar 016 a MUSE APP, insertar a Jordy en
+`platform_admins` (SQL del documento), republicar y probar el recorrido
+real (solicitud → aceptar → enlace → menú desde cero).

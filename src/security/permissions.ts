@@ -41,7 +41,8 @@ export function effectivePermissions(m: Membership | null | undefined): Set<stri
 
 export function can(user: User, m: Membership | null | undefined, permission: Permission): boolean {
   if (!user.active) return false;
-  if (user.isSuperAdmin) return true; // ámbito plataforma, separado del tenant
+  // Ser superadministrador NO da permisos dentro de un establecimiento:
+  // ahí manda la membresía y su rol, como para cualquier persona.
   if (!m || m.userId !== user.id) return false;
   return effectivePermissions(m).has(permission);
 }
@@ -55,7 +56,6 @@ export function canManageMembership(
   actor: User, actorMembership: Membership | null | undefined,
   targetUserId: string, targetCurrentRole: Role | null, newRole: Role,
 ): { ok: boolean; reason?: string } {
-  if (actor.isSuperAdmin) return { ok: true };
   if (!actorMembership || !actorMembership.active) return { ok: false, reason: 'Sin membresía activa en el establecimiento.' };
   if (!can(actor, actorMembership, 'personal.editar')) return { ok: false, reason: 'Sin permiso personal.editar.' };
   // Nadie eleva sus propios privilegios.
