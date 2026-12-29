@@ -3,7 +3,7 @@
 // membresía de la tienda y fuera de /demo. En cualquier otro caso, adaptador
 // local etiquetado como demo. Nunca se mezclan ambas fuentes.
 import type {
-  CashMovement, DB, InventoryMovement, Operation, Sale,
+  CashMovement, DB, InventoryMovement, Operation, PublicPaymentMethod, Sale,
 } from '../domain/types';
 import type { StorePanelData } from './supabaseRepository';
 
@@ -140,8 +140,14 @@ export function mapStorePanelToDb(
         : 'pedido') as Operation['type'],
       channel: op.channel,
       tableLabel: (op.table_id && tableName.get(op.table_id))
-        ?? (op.channel === 'mesa' ? 'Mesa' : op.channel),
+        ?? (op.channel === 'mesa' ? 'Mesa'
+          : op.channel === 'marketplace' ? 'Marketplace' : op.channel),
       customerName: op.customer_name ?? '',
+      customerPhone: op.customer_phone ?? undefined,
+      requestedPaymentMethod: (['efectivo', 'tarjeta', 'transferencia']
+        .includes(op.requested_payment_method ?? '')
+        ? op.requested_payment_method
+        : undefined) as PublicPaymentMethod | undefined,
       items: toItems(op.id),
       total: num(op.total),
       status: op.status as Operation['status'],
@@ -178,6 +184,10 @@ export function mapStorePanelToDb(
       locality: store.locality ?? '',
       isPublic: store.is_public ?? false,
       isOpen: store.is_open ?? false,
+      acceptsPublicRequests: store.accepts_public_requests ?? false,
+      publicPaymentMethods: (['efectivo', 'tarjeta', 'transferencia']
+        .filter((m) => (store.public_payment_methods ?? ['efectivo'])
+          .includes(m)) as PublicPaymentMethod[]),
     }],
     branches: data.branches.map((b) => ({
       id: b.id, tenantId: store.id, name: b.name,

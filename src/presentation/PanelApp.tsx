@@ -843,6 +843,14 @@ function Gastro({ ctx }: { ctx: Ctx }) {
   const products = scoped(db, user, tenant.id, db.products).filter((p) => p.active);
   const categories = scoped(db, user, tenant.id, db.categories);
   const ops = scoped(db, user, tenant.id, db.operations);
+  // Las solicitudes nuevas (marketplace o internas) se atienden primero.
+  const sortedOps = [...ops].sort((a, b) =>
+    (a.status === 'solicitada' ? 0 : 1) - (b.status === 'solicitada' ? 0 : 1));
+  const payMethodLabel: Record<string, string> = {
+    efectivo: 'Efectivo en el negocio',
+    tarjeta: 'Tarjeta en terminal del negocio',
+    transferencia: 'Transferencia directa (verificar)',
+  };
   const [cart, setCart] = useState<{ productId: string; quantity: number }[]>([]);
   const [channel, setChannel] = useState('mesa');
   const [table, setTable] = useState('Mesa 1');
@@ -922,10 +930,27 @@ function Gastro({ ctx }: { ctx: Ctx }) {
         <button className="primary" disabled={cart.length === 0} onClick={create}>Crear pedido</button>
       </div>
       <div className="card"><h3>Comandas / cocina y pedidos</h3>
-        {ops.map((op) => (
+        {sortedOps.map((op) => (
           <article key={op.id} className="op">
             <div className="op-head"><strong>{op.folio} · {op.tableLabel} · {op.customerName}</strong><span className="kpi" style={{ fontSize: '1.15rem', margin: 0 }}>{money(op.total, tenant.currency)}</span></div>
             <p className="small">{op.items.map((i) => `${i.name} × ${i.quantity}`).join(' · ') || 'Sin artículos'}</p>
+            {op.channel === 'marketplace' && (
+              <p className="small">
+                <span className="badge">Solicitud marketplace</span>{' '}
+                {op.customerName}
+                {op.customerPhone && (
+                  <> · <a href={`tel:+52${op.customerPhone}`}>{op.customerPhone}</a></>
+                )}
+                {op.requestedPaymentMethod && (
+                  <> · Pagará: <strong>{payMethodLabel[op.requestedPaymentMethod]}</strong></>
+                )}
+                <br />
+                <span className="muted">
+                  Sin cobro en la app: confirma o rechaza la solicitud; el
+                  pago se registra aquí cuando cobres en el negocio.
+                </span>
+              </p>
+            )}
             <p className="muted small">Pedido {ago(op.createdAt)} · {fmtDate(op.createdAt)}</p>
             <p className="row wrap" style={{ margin: '8px 0' }}>
               <span className={`status-pill ${op.status}`}>{statusLabel[op.status]}</span>
@@ -951,12 +976,14 @@ function Gastro({ ctx }: { ctx: Ctx }) {
                   ? void ctx.runRemote(() => payOperationRemote({
                       storeId: tenant.id, operationId: op.id, amount: op.total,
                       userId: ctx.userId,
+                      // Método que eligió el cliente, preseleccionado.
+                      method: op.requestedPaymentMethod ?? 'efectivo',
                     }), `${op.folio} marcado pagado en Supabase.`)
                   : act(op.id, (d) => {
                   const i = d.operations.findIndex((o) => o.id === op.id);
                   d.operations[i] = payOperation(d.operations[i], ctx.userId);
                   audit(d, tenant.id, ctx.userId, 'operacion.pago', op.folio);
-                }, `${op.folio} marcado pagado.`)}>Registrar pago</button>
+                }, `${op.folio} marcado pagado.`)}>Registrar pago{op.requestedPaymentMethod ? ` (${payMethodLabel[op.requestedPaymentMethod]})` : ''}</button>
               )}
               {op.paymentStatus === 'pagada' && (
                 <button disabled={!ctx.canDo('operaciones.editar')} onClick={() => ctx.runRemote
@@ -994,6 +1021,12 @@ function People({ ctx, kind }: { ctx: Ctx; kind: 'customers' | 'suppliers' }) {
       {canEdit && (
         <form className="card form" onSubmit={(e) => {
           e.preventDefault(); const f = new FormData(e.currentTarget);
+          const paymentMethods = (['efectivo', 'tarjeta', 'transferencia'] as const)
+            .filter((m) => f.get(`pay_${m}`) === 'on');
+          if (f.get('acceptsPublicRequests') === 'on' && paymentMethods.length === 0) {
+            ctx.notify('Elige al menos un método de pago para aceptar solicitudes en línea.');
+            return;
+          }
           if (ctx.runRemote) {
             void ctx.runRemote(() => isCustomers
               ? upsertCustomer({
@@ -1327,6 +1360,12 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
       {canConfig ? (
         <form className="card form" onSubmit={(e) => {
           e.preventDefault(); const f = new FormData(e.currentTarget);
+          const paymentMethods = (['efectivo', 'tarjeta', 'transferencia'] as const)
+            .filter((m) => f.get(`pay_${m}`) === 'on');
+          if (f.get('acceptsPublicRequests') === 'on' && paymentMethods.length === 0) {
+            ctx.notify('Elige al menos un método de pago para aceptar solicitudes en línea.');
+            return;
+          }
           if (ctx.runRemote) {
             void ctx.runRemote(() => updateStore(tenant.id, {
               name: String(f.get('name')), sector: String(f.get('sector')),
@@ -1341,6 +1380,9 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
               locality: String(f.get('locality') ?? '') || null,
               is_public: f.get('isPublic') === 'on',
               is_open: f.get('isOpen') === 'on',
+              accepts_public_requests: f.get('acceptsPublicRequests') === 'on',
+              public_payment_methods: paymentMethods.length > 0
+                ? [...paymentMethods] : ['efectivo'],
             }), 'Configuración guardada en Supabase solo para este establecimiento.');
             return;
           }
@@ -1351,6 +1393,9 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
               taxRate: Number(f.get('taxRate')) / 100, schedule: String(f.get('schedule')), phone: String(f.get('phone')),
               publicDescription: String(f.get('publicDescription') ?? ''), locality: String(f.get('locality') ?? ''),
               isPublic: f.get('isPublic') === 'on', isOpen: f.get('isOpen') === 'on',
+              acceptsPublicRequests: f.get('acceptsPublicRequests') === 'on',
+              publicPaymentMethods: paymentMethods.length > 0
+                ? [...paymentMethods] : ['efectivo'],
             });
             audit(d, tenant.id, ctx.userId, 'configuracion.editar', tenant.name);
           })) ctx.notify('Configuración guardada solo para este establecimiento.');
@@ -1371,6 +1416,13 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
           <label className="check"><input type="checkbox" name="isOpen" defaultChecked={!!tenant.isOpen} /> Mi tienda está abierta ahora</label>
           <label>Descripción pública<textarea name="publicDescription" maxLength={280} rows={2} defaultValue={tenant.publicDescription ?? ''} placeholder="Ej. Café de especialidad y antojitos en el centro." /></label>
           <label>Localidad<input name="locality" defaultValue={tenant.locality ?? ''} placeholder="Ej. Centro" /></label>
+          <h3>Solicitudes en línea (marketplace)</h3>
+          <p className="muted small">Si las aceptas, los clientes arman su carrito desde tu tienda pública y la solicitud llega a Pedidos para que la confirmes o rechaces. En la app no se cobra nada: el cliente paga en tu negocio y tú registras el pago al cobrar. Para recibir solicitudes tu tienda también debe estar visible y abierta.</p>
+          <label className="check"><input type="checkbox" name="acceptsPublicRequests" defaultChecked={!!tenant.acceptsPublicRequests} /> Aceptar solicitudes públicas desde el marketplace</label>
+          <p className="muted small">Métodos de pago que aceptas para estas solicitudes:</p>
+          <label className="check"><input type="checkbox" name="pay_efectivo" defaultChecked={(tenant.publicPaymentMethods ?? ['efectivo']).includes('efectivo')} /> Efectivo en el negocio</label>
+          <label className="check"><input type="checkbox" name="pay_tarjeta" defaultChecked={(tenant.publicPaymentMethods ?? []).includes('tarjeta')} /> Tarjeta en la terminal de mi negocio</label>
+          <label className="check"><input type="checkbox" name="pay_transferencia" defaultChecked={(tenant.publicPaymentMethods ?? []).includes('transferencia')} /> Transferencia directa a mi negocio (yo la verifico)</label>
           <button className="primary">Guardar</button>
         </form>
       ) : <p className="card muted">Sin permiso configuracion.editar.</p>}

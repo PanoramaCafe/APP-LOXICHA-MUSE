@@ -721,3 +721,18 @@ La auditoría podrá considerarse cerrada cuando:
 - Nunca se exponen clientes, ventas, pagos, inventario exacto, costos, personal, suscripciones, configuración ni auditoría. La geografía solo sirve para descubrir negocios.
 - Verificado en Postgres embebido con las 7 migraciones: anon lee solo la tienda pública, el producto disponible y la promoción vigente; el acceso a `stores`, `products`, `customers`, `operations`, `store_members` e `inventory_stock` queda bloqueado. La migración es idempotente al reaplicarse.
 - Pendiente: aplicar la migración al proyecto real MUSE APP y verificar anon contra PostgREST.
+
+## 28-dic-2026 — Solicitudes públicas (Bloque A, migración 008 sin aplicar aún)
+- La única vía pública de escritura es la RPC `create_public_request`
+  (security definer, search_path fijo, solo anon/authenticated): valida tienda
+  visible/abierta/acepta solicitudes, productos de esa tienda, precios desde BD,
+  cantidades y total con límites, teléfono normalizado, método aceptado e
+  idempotencia por clave+tienda. Antiabuso: 3 solicitudes/tienda+teléfono y
+  60/tienda en 15 minutos; no sustituye rate limiting de borde/CAPTCHA.
+- La solicitud entra como pedido solicitado con pago pendiente: sin fila de
+  pago completado, sin datos de tarjeta y sin descuento de inventario. El
+  seguimiento público por código uuid solo devuelve folio, estados, total,
+  tienda, método y fecha, sin datos de contacto.
+- `anon` sigue sin acceso a tablas base; solo vistas `marketplace_*` y las dos
+  RPC públicas. Probado en Postgres embebido; pendiente verificar en el
+  proyecto real tras aplicar la migración. Seguridad sigue sin certificar.

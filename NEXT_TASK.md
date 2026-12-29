@@ -692,3 +692,77 @@ membresía (ver `CURRENT_STATUS.md`). Siguiente bloque, en orden:
    DA-004 V1.0 y DT-001 V0.6.
 5. Después: menú/directorio público, panel de administración general, PWA e
    integraciones reales.
+
+---
+
+## Roadmap secuencial — Documento Maestro (28-dic-2026)
+
+Auditoría completa en `docs/MATRIZ_CUMPLIMIENTO.md` contra
+`docs/DOCUMENTO_MAESTRO.md`. Orden por dependencia y valor para validar con
+Panorama Café y negocios de San Agustín Loxicha. Cada bloque termina con
+pruebas, documentación y publicación; no se salta al siguiente sin cerrar el
+anterior. Reglas permanentes: sin pasarela ni datos de tarjeta, sin simular
+integraciones, RLS siempre, datos demo etiquetados, capa pública sin datos
+internos.
+
+### Bloque A — Solicitudes públicas desde el marketplace (en curso)
+Cliente sin cuenta arma carrito en la tienda pública, elige método de pago
+habilitado (efectivo, tarjeta en terminal externa, transferencia) y envía la
+solicitud con nombre y teléfono. RPC pública validada e idempotente, precios
+desde BD, pago pendiente sin marcar recibido, seguimiento por código no
+adivinable. El negocio confirma/rechaza en Pedidos y sigue el flujo de cocina
+sin duplicar cobros. Configuración de solicitudes y métodos aceptados.
+*Por qué primero:* cierra el circuito cliente→negocio que el marketplace ya
+abrió; sin esto el ecosistema solo descubre, no opera.
+
+### Bloque B — Personas: invitaciones de personal y cuentas de cliente
+Invitación de empleados por correo con Supabase Auth, nombres reales de
+miembros, asignación a sucursal. Cuentas opcionales de cliente de plataforma:
+favoritos, historial de solicitudes, seguimiento y lealtad vinculada, separadas
+de los clientes privados de cada negocio.
+*Dependencia:* A deja solicitudes con contacto; B las convierte en identidad
+reutilizable y desbloquea operar con equipo real.
+
+### Bloque C — Compras, gastos y rentabilidad
+Órdenes de compra a proveedores, recepción de mercancía que alimenta
+inventario con costo, gastos del negocio, saldos/obligaciones y reportes que
+distingan ventas, cobros, costos, gastos y utilidad. Devoluciones de comercio.
+*Por qué aquí:* Panorama Café ya vende; el siguiente dolor real es saber si
+gana. Requiere B solo para responsables, no para el modelo.
+
+### Bloque D — Gastronomía avanzada
+Recetas e ingredientes con costeo, modificadores/complementos, tamaños y
+variantes operativas en POS y marketplace, mesas visuales, disponibilidad por
+horario. *Dependencia:* C aporta costos de compra para costear recetas con
+datos reales.
+
+### Bloque E — Agenda y citas (servicios, salud y belleza)
+Catálogo de servicios con duración, profesionales, disponibilidad y horarios,
+citas como operación con estados propios, recordatorios por adaptador honesto
+(sin simular envío). Salud/belleza solo administrativo: **sin expediente
+clínico**. *Por qué después de D:* reutiliza operaciones, pagos registrados y
+cuentas de cliente de B; abre el segundo giro completo tras gastronomía/comercio.
+
+### Bloque F — Alojamiento y eventos
+Habitaciones, tarifas, disponibilidad, reservaciones, check-in/out y ocupación;
+eventos, sesiones, capacidad, entradas y control de acceso. Reutiliza agenda,
+operaciones y pagos registrados de E.
+
+### Bloque G — Panel global SaaS
+Administración de plataforma separada de los negocios: empresas, usuarios,
+planes/precios/límites configurables, módulos, suscripciones con registro
+administrativo de cobros (sin pasarela), suspensión/renovación, estadísticas
+generales y soporte con acceso trazado y limitado, nunca indiscriminado a datos
+privados. Aplicar límites de plan en BD.
+*Por qué no antes:* comercializar exige primero que el producto opere para
+varios giros; la base (`platform_admins`, planes, módulos) ya existe.
+
+### Bloque H — PWA, conectividad y endurecimiento
+PWA instalable, caché de lectura y cola de operaciones con sincronización
+controlada (sin prometer offline completo hasta probarlo), horarios
+estructurados y excepciones, búsqueda pública de productos entre tiendas y
+tolerancia ortográfica, destacados/campañas municipales, subida y optimización
+de imágenes, pruebas E2E/concurrencia/rendimiento, respaldo y restauración
+probados, auditoría completa (sesiones, motivo/resultado) y revisión de
+seguridad. Integraciones reales una por una con credenciales del negocio
+(WhatsApp, impresora térmica, CFDI) solo cuando exista la cuenta/servicio.

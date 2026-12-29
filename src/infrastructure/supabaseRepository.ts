@@ -36,6 +36,7 @@ export interface StoreRow {
   phone?: string | null; schedule?: string | null;
   public_description?: string; locality?: string | null;
   is_public?: boolean; is_open?: boolean;
+  accepts_public_requests?: boolean; public_payment_methods?: string[];
 }
 export interface BranchRow {
   id: string; store_id: string; name: string; address: string | null;
@@ -73,6 +74,8 @@ export interface OperationRow {
   id: string; store_id: string; branch_id: string;
   customer_id: string | null; table_id?: string | null;
   operation_type: string; channel: string; customer_name?: string;
+  customer_phone?: string | null; requested_payment_method?: string | null;
+  public_tracking_code?: string | null;
   status: string; payment_status: string; subtotal: number; discount: number;
   tax: number; total: number; folio: string | null; notes?: string;
   created_by?: string | null; created_at: string;

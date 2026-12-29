@@ -1,5 +1,8 @@
 // Capa de dominio — tipos centrales. Sin dependencias de UI ni de infraestructura.
 export type Role = 'owner' | 'admin' | 'staff';
+/** Métodos que el cliente puede elegir en el marketplace. Sin cobro en la app:
+ * efectivo en el negocio, tarjeta en su terminal, transferencia directa. */
+export type PublicPaymentMethod = 'efectivo' | 'tarjeta' | 'transferencia';
 export type ID = string;
 
 export interface Tenant {
@@ -7,6 +10,7 @@ export interface Tenant {
   currency: string; timezone: string; taxRate: number; demo: boolean; planId: ID;
   schedule: string; phone: string;
   publicDescription?: string; locality?: string; isPublic?: boolean; isOpen?: boolean;
+  acceptsPublicRequests?: boolean; publicPaymentMethods?: PublicPaymentMethod[];
 }
 export interface Branch { id: ID; tenantId: ID; name: string; address: string; active: boolean }
 export interface User { id: ID; name: string; email: string; isSuperAdmin: boolean; active: boolean }
@@ -49,6 +53,8 @@ export type PaymentStatus = 'pendiente' | 'pagada' | 'reembolsada';
 export interface Operation {
   id: ID; tenantId: ID; branchId: ID; type: OperationType; channel: string; // mesa | para_llevar | mostrador | domicilio...
   tableLabel: string; customerName: string; items: SaleItem[]; total: number;
+  /** Solo solicitudes marketplace: contacto y método elegido por el cliente. */
+  customerPhone?: string; requestedPaymentMethod?: PublicPaymentMethod;
   status: OperationStatus; paymentStatus: PaymentStatus; notes: string;
   history: { status: string; at: string; userId: ID }[]; createdAt: string; folio: string;
 }

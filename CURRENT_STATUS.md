@@ -964,3 +964,26 @@ reales (owner/admin/staff/platform admin/anónimo).
 - App publicada en la cuenta de Jordy **iordivalencia-lab** (iordivalencia@gmail.com): https://iordivalencia-lab.github.io/APP-LOXICHA-MUSE/ — repositorio público de publicación con la app compilada en un solo archivo; el código fuente sigue en PanoramaCafe/APP-LOXICHA-MUSE. Panel: /panel/panorama-cafe.
 - Rediseño UI/UX (28-dic-2026): sistema visual con tokens (acento terracota propio, tipografía, radios y sombras), lenguaje tipo app de delivery sin copiar marcas: portada y login con identidad, barra lateral en escritorio y barra inferior móvil con hoja "Más", insignia visible de datos reales vs demostración, resumen con saludo, accesos rápidos, KPI grandes, gráfica legible y estados vacíos con siguiente paso, POS con buscador píldora, chips de categoría, tarjetas de producto con inicial y botón circular de agregar, carrito con cantidades, métodos de pago visuales, total grande y barra flotante móvil "Ver carrito", pedidos como tarjetas de estado (nuevo/confirmado/en preparación/listo) con tiempo transcurrido y acciones grandes, sellos de lealtad visuales, confirmaciones antes de cancelar ventas/pedidos, cerrar caja y borrar demo, foco visible, objetivos táctiles ≥44px y respeto a prefers-reduced-motion. Sin cambios en cableado Supabase/demo, permisos, RPC ni rutas. Verificado: 23/23 pruebas, lint 0 errores (1 warning preexistente de useAuthStore), build con VITE_BASE_PATH=/APP-LOXICHA-MUSE/ correcto y preview local 200 en inicio y demo. No se pudo capturar pantalla: el Chromium del entorno exige política WebGL y no arranca en headless. Pendiente: verificar y republicar (agente principal) y revisión visual con Jordy en su celular.
 - Marketplace público construido (28-dic-2026, sin aplicar aún a Supabase real): migración `20261228000700_marketplace_public.sql` con visibilidad opt-in (`is_public`/`is_open`, descripción y localidad), vistas públicas curadas para anon y alta pública idempotente de Panorama Café; pantalla `/marketplace` estilo delivery con buscador, chips de giro/municipio, tiendas abiertas primero y catálogo público por tienda sin pedidos simulados; control en Configuración del panel para mostrar/ocultar la tienda y abrir/cerrar. Seguridad probada en Postgres embebido: anon solo lee las vistas y ninguna tabla interna.
+
+## 28-dic-2026 — Documento Maestro, matriz y Bloque A (solicitudes públicas)
+
+- Documento Maestro guardado en `docs/DOCUMENTO_MAESTRO.md` y auditoría honesta
+  por sección en `docs/MATRIZ_CUMPLIMIENTO.md`. Roadmap secuencial A–H en
+  `NEXT_TASK.md`: A solicitudes públicas, B invitaciones/cuentas de cliente,
+  C compras/gastos/rentabilidad, D gastronomía avanzada, E agenda/citas,
+  F alojamiento/eventos, G panel global SaaS, H PWA/endurecimiento.
+- **Bloque A construido, sin aplicar aún a Supabase real:** migración
+  `20261228000800_public_requests.sql` (configuración de solicitudes y métodos
+  de pago por tienda con defecto solo efectivo, RPC pública validada e
+  idempotente con precios desde BD, seguimiento por código no adivinable,
+  antiabuso básico en Postgres), carrito y envío en la tienda pública del
+  marketplace sin cuenta, solicitudes en Pedidos del panel con origen/contacto/
+  método y confirmación por transiciones existentes, configuración real en el
+  panel. Sin pasarela, sin datos de tarjeta, pago pendiente hasta que el
+  negocio cobra, sin descuento de inventario al solicitar.
+- Verificado: 41/41 pruebas, lint 0 errores (1 warning preexistente), build con
+  base `/APP-LOXICHA-MUSE/` correcto, Postgres embebido con migraciones 001–008
+  e `install.sql` desde cero, pruebas de RPC y de anon sin lectura interna.
+- Pendiente del agente principal: aplicar la migración 008 al proyecto real
+  MUSE APP, verificar anon contra PostgREST, republicar y probar una solicitud
+  real de Panorama Café. Siguiente bloque: B (invitaciones y cuentas de cliente).

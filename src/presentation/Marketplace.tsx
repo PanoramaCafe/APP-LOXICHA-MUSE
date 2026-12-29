@@ -1,13 +1,21 @@
-// Marketplace público: descubrimiento de tiendas abiertas sin login.
-// Estilo app de delivery; catálogo de solo lectura (pedidos en línea aún
-// no activos, se dice de forma honesta; no hay carrito ni cobro simulado).
-import { useEffect, useMemo, useState } from 'react';
+// Marketplace público: descubrimiento de tiendas abiertas sin login y
+// solicitudes públicas (Bloque A). Estilo app de delivery, mobile-first.
+// La solicitud NO cobra nada en la app: el negocio debe confirmarla y el
+// pago se hace en el negocio (efectivo, su terminal o transferencia
+// directa verificada por el negocio). En demo el envío es simulado y se
+// etiqueta como demostración que no guarda nada real.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { isSupabaseConfigured } from '../lib/supabase';
 import {
-  activePromotions, demoMarketCatalog, DEMO_MARKET_STORES, fetchMarketCatalog,
-  fetchMarketStores, filterMarketStores, marketMunicipalities, marketSectors,
-  sectorLabel, type MarketCatalog, type MarketStore,
+  activePromotions, addToCart, canRequestFromStore, cartCount, cartTotal,
+  demoMarketCatalog, DEMO_MARKET_STORES, fetchMarketCatalog,
+  fetchMarketStores, fetchPublicRequestStatus, filterMarketStores,
+  marketMunicipalities, marketSectors, PAYMENT_METHOD_DESCRIPTIONS,
+  PAYMENT_METHOD_LABELS, sectorLabel, setCartQuantity, submitPublicRequest,
+  validatePublicRequest, type CartLine, type MarketCatalog,
+  type MarketProduct, type MarketStore, type PublicPaymentMethod,
+  type PublicRequestResult, type PublicRequestStatus,
 } from '../infrastructure/marketplace';
 import { Icon } from './icons';
 import './Marketplace.css';
@@ -17,7 +25,7 @@ const money = (value: number): string =>
 
 function friendlyError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  if (/marketplace_|relation|does not exist|schema cache/i.test(message)) {
+  if (/marketplace_|create_public_request|get_public_request_status|relation|does not exist|schema cache/i.test(message)) {
     return 'El marketplace aún no está activado en el servidor. Inténtalo más tarde.';
   }
   if (/fetch|network|failed/i.test(message)) {
@@ -25,6 +33,44 @@ function friendlyError(error: unknown): string {
   }
   return 'No se pudieron cargar las tiendas. Inténtalo de nuevo.';
 }
+
+/** Errores de la RPC: ya vienen en español y accionables; se conservan. */
+function friendlyRequestError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/create_public_request|get_public_request_status|does not exist|schema cache/i.test(message)) {
+    return 'Las solicitudes en línea aún no están activadas en el servidor. Inténtalo más tarde o visita el negocio.';
+  }
+  if (/fetch|network|failed/i.test(message)) {
+    return 'No se pudo conectar. Revisa tu conexión y vuelve a intentarlo: si la solicitud sí llegó, el reintento no la duplica.';
+  }
+  if (/cerrada|no acepta|ya no está disponible|teléfono|nombre|método|cantidad|máximo|varias solicitudes|muchas solicitudes|variantes|Agrega|total de la solicitud|clave de envío|no está disponible|sucursal/i.test(message)) {
+    return message;
+  }
+  return 'No se pudo enviar la solicitud. Inténtalo de nuevo.';
+}
+
+const REQUEST_STATUS_LABELS: Record<string, string> = {
+  solicitada: 'En espera de confirmación del negocio',
+  confirmada: 'Confirmada por el negocio',
+  en_ejecucion: 'En preparación',
+  finalizada: 'Listo / entregado',
+  rechazada: 'Rechazada por el negocio',
+  cancelada: 'Cancelada',
+  vencida: 'Vencida',
+};
+function newIdempotencyKey(): string {
+  return globalThis.crypto?.randomUUID
+    ? globalThis.crypto.randomUUID()
+    : `req-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+const demoFolio = (): string =>
+  `DEMO-${Math.floor(1000 + Math.random() * 9000)}`;
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pendiente: 'Pago pendiente (se paga en el negocio)',
+  pagada: 'Pagado',
+  reembolsada: 'Reembolsado',
+};
 
 function StoreBadge({ store }: { store: MarketStore }) {
   return (
@@ -56,6 +102,9 @@ function StoreCard({ store }: { store: MarketStore }) {
         </span>
         {store.description && <span className="market-store-desc">{store.description}</span>}
         {store.schedule && <span className="market-store-schedule">{store.schedule}</span>}
+        {store.isOpen && store.acceptsPublicRequests && (
+          <span className="market-requests-badge">Acepta solicitudes en línea</span>
+        )}
       </span>
     </Link>
   );
@@ -210,6 +259,49 @@ export function MarketplacePage() {
 
 export function MarketplaceStorePage() {
   const { slug = '' } = useParams<{ slug: string }>();
+  // key por tienda: el carrito y la confirmación no se arrastran entre tiendas.
+  return <MarketplaceStoreInner key={slug} slug={slug} />;
+}
+
+function QuantityStepper({
+  product, quantity, onChange,
+}: {
+  product: MarketProduct;
+  quantity: number;
+  onChange: (quantity: number) => void;
+}) {
+  if (quantity === 0) {
+    return (
+      <button
+        type="button" className="market-add-btn"
+        onClick={() => onChange(1)}
+        aria-label={`Agregar ${product.name} a la solicitud`}
+      >
+        Agregar
+      </button>
+    );
+  }
+  return (
+    <span className="market-stepper" role="group" aria-label={`Cantidad de ${product.name}`}>
+      <button
+        type="button" onClick={() => onChange(quantity - 1)}
+        aria-label={`Quitar uno de ${product.name}`}
+      >
+        −
+      </button>
+      <strong aria-live="polite">{quantity}</strong>
+      <button
+        type="button" onClick={() => onChange(quantity + 1)}
+        disabled={quantity >= 99}
+        aria-label={`Agregar uno más de ${product.name}`}
+      >
+        +
+      </button>
+    </span>
+  );
+}
+
+function MarketplaceStoreInner({ slug }: { slug: string }) {
   const demo = !isSupabaseConfigured;
   const [result, setResult] = useState<{
     key: string; catalog: MarketCatalog | null | undefined; error: string | null;
@@ -220,6 +312,24 @@ export function MarketplaceStorePage() {
     : (result.key === key ? result.catalog : undefined);
   const error = demo || result.key !== key ? null : result.error;
   const [category, setCategory] = useState<string | null>(null);
+
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [selectedMethod, setSelectedMethod] = useState<PublicPaymentMethod | ''>('');
+  const [formErrors, setFormErrors] = useState<string[]>([]);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmation, setConfirmation] = useState<
+    (PublicRequestResult & { demoSimulated: boolean }) | null
+  >(null);
+  const [trackingInput, setTrackingInput] = useState('');
+  const [tracking, setTracking] = useState<PublicRequestStatus | null>(null);
+  const [trackingError, setTrackingError] = useState<string | null>(null);
+  const [trackingBusy, setTrackingBusy] = useState(false);
+  // Clave de idempotencia ligada al contenido: reintentar lo mismo no
+  // duplica; cambiar el carrito/datos genera una clave nueva.
+  const idempotencyRef = useRef<{ key: string; fingerprint: string } | null>(null);
 
   useEffect(() => {
     if (demo) return;
@@ -273,6 +383,109 @@ export function MarketplaceStorePage() {
   const products = category
     ? catalog.products.filter((p) => p.categoryId === category)
     : catalog.products;
+  const canOrder = canRequestFromStore(store);
+  const paymentMethod: PublicPaymentMethod = selectedMethod
+    && store.paymentMethods.includes(selectedMethod)
+    ? selectedMethod
+    : store.paymentMethods[0];
+  const quantityOf = (productId: string): number =>
+    cart.find((l) => l.productId === productId)?.quantity ?? 0;
+  const cartLines = cart
+    .map((line) => ({
+      line,
+      product: catalog.products.find((p) => p.id === line.productId),
+    }))
+    .filter((x): x is { line: CartLine; product: MarketProduct } => !!x.product);
+  const total = cartTotal(cart, catalog.products);
+
+  const checkTracking = async (code: string) => {
+    const trimmed = code.trim();
+    if (!trimmed) {
+      setTrackingError('Escribe tu código de seguimiento.');
+      return;
+    }
+    if (demo) {
+      setTracking(null);
+      setTrackingError('Demostración: el seguimiento real funciona cuando la tienda está conectada; aquí no se guardó ninguna solicitud.');
+      return;
+    }
+    setTrackingBusy(true);
+    setTrackingError(null);
+    try {
+      const found = await fetchPublicRequestStatus(trimmed);
+      if (!found) {
+        setTracking(null);
+        setTrackingError('No encontramos una solicitud con ese código. Revisa que esté completo.');
+      } else {
+        setTracking(found);
+      }
+    } catch (err) {
+      setTracking(null);
+      setTrackingError(friendlyRequestError(err));
+    } finally {
+      setTrackingBusy(false);
+    }
+  };
+
+  const submit = async () => {
+    const errors = validatePublicRequest({
+      customerName, customerPhone, paymentMethod, cart,
+      products: catalog.products, store,
+    });
+    setFormErrors(errors);
+    setSubmitError(null);
+    if (errors.length > 0) return;
+
+    if (demo) {
+      // Envío simulado y etiquetado: no se guarda nada real en ningún lado.
+      setConfirmation({
+        folio: demoFolio(),
+        trackingCode: 'codigo-de-demostracion',
+        total,
+        status: 'solicitada',
+        paymentStatus: 'pendiente',
+        storeName: store.name,
+        createdAt: '',
+        idempotentReplay: false,
+        demoSimulated: true,
+      });
+      setCart([]);
+      idempotencyRef.current = null;
+      return;
+    }
+
+    const fingerprint = JSON.stringify({
+      slug, cart, customerName: customerName.trim(),
+      customerPhone, paymentMethod,
+    });
+    if (!idempotencyRef.current
+        || idempotencyRef.current.fingerprint !== fingerprint) {
+      idempotencyRef.current = {
+        key: newIdempotencyKey(),
+        fingerprint,
+      };
+    }
+    setSubmitting(true);
+    try {
+      const sent = await submitPublicRequest({
+        storeSlug: slug,
+        customerName,
+        customerPhone,
+        paymentMethod,
+        cart,
+        idempotencyKey: idempotencyRef.current.key,
+      });
+      setConfirmation({ ...sent, demoSimulated: false });
+      setTrackingInput(sent.trackingCode);
+      setCart([]);
+      idempotencyRef.current = null;
+    } catch (err) {
+      // Se conserva la clave: reintentar el mismo envío no duplica.
+      setSubmitError(friendlyRequestError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <main className="market-page">
@@ -294,6 +507,9 @@ export function MarketplaceStorePage() {
           <p className="market-store-meta">{sectorLabel(store.sector)}{place ? ` · ${place}` : ''}</p>
           {store.description && <p>{store.description}</p>}
           {store.schedule && <p className="market-store-schedule">Horario: {store.schedule}</p>}
+          {canOrder && (
+            <span className="market-requests-badge">Acepta solicitudes en línea</span>
+          )}
           {demo && <span className="market-demo-badge">Demostración · tienda de ejemplo</span>}
         </div>
       </header>
@@ -325,6 +541,14 @@ export function MarketplaceStorePage() {
             ))}
           </div>
         </section>
+      )}
+
+      {!canOrder && (
+        <p className="market-note" role="note">
+          {!store.isOpen
+            ? 'La tienda está cerrada en este momento: puedes ver su catálogo y precios, pero las solicitudes se envían cuando abra.'
+            : 'Esta tienda aún no acepta solicitudes en línea: puedes ver su catálogo y precios, y tu compra se hace directamente en el negocio.'}
+        </p>
       )}
 
       <h2 className="market-section-title">Catálogo</h2>
@@ -368,16 +592,246 @@ export function MarketplaceStorePage() {
                   {money(product.price)}
                   {product.unit && product.unit !== 'pieza' ? <small> / {product.unit}</small> : null}
                 </span>
+                {canOrder && (
+                  <QuantityStepper
+                    product={product}
+                    quantity={quantityOf(product.id)}
+                    onChange={(qty) => setCart((current) => (qty === 1
+                      && quantityOf(product.id) === 0
+                      ? addToCart(current, product.id)
+                      : setCartQuantity(current, product.id, qty)))}
+                  />
+                )}
               </span>
             </article>
           ))}
         </section>
       )}
 
-      <p className="market-note">
-        Los pedidos en línea aún no están activos: por ahora el catálogo es para
-        conocer la tienda y sus precios. Tu compra se hace directamente en el negocio.
-      </p>
+      {canOrder && !confirmation && (
+        <section className="market-checkout" id="solicitud" aria-label="Tu solicitud">
+          <h2 className="market-section-title">Tu solicitud</h2>
+          {demo && (
+            <p className="market-note">
+              Demostración: puedes armar el carrito de ejemplo, pero el envío
+              es simulado y no se guarda nada real.
+            </p>
+          )}
+          {cartLines.length === 0 ? (
+            <p className="market-checkout-empty">
+              Tu carrito está vacío. Agrega productos del catálogo para
+              enviar tu solicitud al negocio.
+            </p>
+          ) : (
+            <>
+              <ul className="market-cart-lines">
+                {cartLines.map(({ line, product }) => (
+                  <li key={line.productId}>
+                    <span className="market-cart-line-body">
+                      <strong>{product.name}</strong>
+                      <small>{money(product.price)} c/u</small>
+                    </span>
+                    <QuantityStepper
+                      product={product}
+                      quantity={line.quantity}
+                      onChange={(qty) => setCart((current) =>
+                        setCartQuantity(current, product.id, qty))}
+                    />
+                    <strong>{money(product.price * line.quantity)}</strong>
+                  </li>
+                ))}
+              </ul>
+              <p className="market-cart-total">
+                <span>Total a pagar en el negocio</span>
+                <strong>{money(total)}</strong>
+              </p>
+
+              <div className="market-form">
+                <label>
+                  Tu nombre
+                  <input
+                    type="text" value={customerName} maxLength={80}
+                    autoComplete="name" placeholder="Ej. Ana López"
+                    onChange={(e) => setCustomerName(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Tu teléfono (10 dígitos)
+                  <input
+                    type="tel" value={customerPhone} inputMode="tel"
+                    autoComplete="tel" placeholder="Ej. 951 123 4567"
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                  />
+                  <small>Solo lo verá el negocio para confirmar tu solicitud.</small>
+                </label>
+              </div>
+
+              <fieldset className="market-payment-methods">
+                <legend>¿Cómo vas a pagar?</legend>
+                <p className="market-payment-note">
+                  En esta app no se cobra nada: eliges cómo pagarás
+                  directamente en el negocio.
+                </p>
+                {store.paymentMethods.map((method) => (
+                  <label key={method} className="market-payment-option">
+                    <input
+                      type="radio" name="paymentMethod" value={method}
+                      checked={paymentMethod === method}
+                      onChange={() => setSelectedMethod(method)}
+                    />
+                    <span>
+                      <strong>{PAYMENT_METHOD_LABELS[method]}</strong>
+                      <small>{PAYMENT_METHOD_DESCRIPTIONS[method]}</small>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+
+              {formErrors.length > 0 && (
+                <div className="market-form-errors" role="alert">
+                  {formErrors.map((message) => <p key={message}>{message}</p>)}
+                </div>
+              )}
+              {submitError && (
+                <div className="market-form-errors" role="alert">
+                  <p>{submitError}</p>
+                </div>
+              )}
+
+              <button
+                type="button" className="market-submit-btn"
+                disabled={submitting}
+                onClick={() => void submit()}
+              >
+                {submitting
+                  ? 'Enviando solicitud…'
+                  : demo
+                    ? `Enviar solicitud de demostración · ${money(total)}`
+                    : `Enviar solicitud al negocio · ${money(total)}`}
+              </button>
+              <p className="market-checkout-hint">
+                Al enviar, el negocio recibe tu solicitud y debe confirmarla.
+                El pago se hace en el negocio, no en esta app.
+              </p>
+            </>
+          )}
+        </section>
+      )}
+
+      {confirmation && (
+        <section className="market-confirmation" role="status" aria-label="Solicitud enviada">
+          <h2>
+            {confirmation.demoSimulated
+              ? 'Solicitud de demostración (simulada)'
+              : '¡Solicitud enviada!'}
+          </h2>
+          {confirmation.demoSimulated ? (
+            <p>
+              Esto fue una demostración: no se envió ni se guardó nada real,
+              y ningún negocio recibió tu solicitud.
+            </p>
+          ) : (
+            <p>
+              {confirmation.storeName} recibió tu solicitud y debe
+              confirmarla. Te pueden contactar al teléfono que dejaste.
+            </p>
+          )}
+          <dl className="market-confirmation-data">
+            <div><dt>Folio</dt><dd>{confirmation.folio}</dd></div>
+            <div><dt>Total a pagar en el negocio</dt><dd>{money(confirmation.total)}</dd></div>
+            <div>
+              <dt>Estado</dt>
+              <dd>{REQUEST_STATUS_LABELS[confirmation.status] ?? confirmation.status}</dd>
+            </div>
+            <div>
+              <dt>Pago</dt>
+              <dd>{PAYMENT_STATUS_LABELS[confirmation.paymentStatus] ?? confirmation.paymentStatus}</dd>
+            </div>
+            {!confirmation.demoSimulated && (
+              <div>
+                <dt>Código de seguimiento</dt>
+                <dd className="market-tracking-code">{confirmation.trackingCode}</dd>
+              </div>
+            )}
+          </dl>
+          {!confirmation.demoSimulated && (
+            <p className="market-checkout-hint">
+              Guarda tu código de seguimiento: con él puedes consultar el
+              estado de tu solicitud aquí abajo.
+            </p>
+          )}
+          <div className="market-confirmation-actions">
+            {!confirmation.demoSimulated && (
+              <button
+                type="button" className="market-primary-btn"
+                disabled={trackingBusy}
+                onClick={() => void checkTracking(confirmation.trackingCode)}
+              >
+                {trackingBusy ? 'Consultando…' : 'Consultar estado'}
+              </button>
+            )}
+            <button
+              type="button" className="market-secondary-btn"
+              onClick={() => { setConfirmation(null); setTracking(null); }}
+            >
+              Hacer otra solicitud
+            </button>
+          </div>
+        </section>
+      )}
+
+      <section className="market-tracking" aria-label="Seguimiento de solicitud">
+        <h2 className="market-section-title">¿Ya enviaste una solicitud?</h2>
+        <p>Consulta su estado con tu código de seguimiento.</p>
+        <div className="market-tracking-form">
+          <label className="sr-only" htmlFor="tracking-code">
+            Código de seguimiento
+          </label>
+          <input
+            id="tracking-code" type="text" value={trackingInput}
+            placeholder="Pega tu código de seguimiento"
+            onChange={(e) => setTrackingInput(e.target.value)}
+          />
+          <button
+            type="button" className="market-secondary-btn"
+            disabled={trackingBusy}
+            onClick={() => void checkTracking(trackingInput)}
+          >
+            {trackingBusy ? 'Consultando…' : 'Consultar'}
+          </button>
+        </div>
+        {trackingError && (
+          <p className="market-form-errors" role="alert">{trackingError}</p>
+        )}
+        {tracking && (
+          <dl className="market-confirmation-data" role="status">
+            <div><dt>Tienda</dt><dd>{tracking.storeName}</dd></div>
+            <div><dt>Folio</dt><dd>{tracking.folio}</dd></div>
+            <div>
+              <dt>Estado</dt>
+              <dd>{REQUEST_STATUS_LABELS[tracking.status] ?? tracking.status}</dd>
+            </div>
+            <div>
+              <dt>Pago</dt>
+              <dd>{PAYMENT_STATUS_LABELS[tracking.paymentStatus] ?? tracking.paymentStatus}</dd>
+            </div>
+            <div><dt>Total</dt><dd>{money(tracking.total)}</dd></div>
+            {tracking.paymentMethod && (
+              <div>
+                <dt>Método elegido</dt>
+                <dd>{PAYMENT_METHOD_LABELS[tracking.paymentMethod]}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+      </section>
+
+      {canOrder && !confirmation && cartCount(cart) > 0 && (
+        <a className="market-cart-bar" href="#solicitud">
+          <span>{cartCount(cart)} {cartCount(cart) === 1 ? 'producto' : 'productos'}</span>
+          <strong>Ver solicitud · {money(total)}</strong>
+        </a>
+      )}
     </main>
   );
 }

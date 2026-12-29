@@ -417,3 +417,11 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 - Migración `20261228000700_marketplace_public.sql`: campos públicos opt-in en tiendas y vistas `marketplace_*` de solo lectura para anon.
 - Configuración del panel: interruptores para mostrar la tienda en el marketplace y marcarla abierta/cerrada, con descripción pública y localidad.
 - Enlace «Ver tiendas abiertas» desde la portada.
+
+## 28-dic-2026 — Documento Maestro y Bloque A
+- `docs/DOCUMENTO_MAESTRO.md` y `docs/MATRIZ_CUMPLIMIENTO.md` agregados; roadmap
+  secuencial A–H en `NEXT_TASK.md`.
+- Solicitudes públicas desde el marketplace: carrito sin cuenta, método de pago
+  registrado sin pasarela, RPC segura e idempotente (migración 008, pendiente de
+  aplicar a Supabase real), seguimiento por código, gestión en Pedidos y
+  configuración por tienda. 41/41 pruebas.
