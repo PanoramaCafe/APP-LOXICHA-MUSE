@@ -1,0 +1,84 @@
+// Datos de DEMOSTRACIÓN, claramente etiquetados y borrables (Configuración → datos demo).
+// No son datos reales de Panorama Café ni de ningún negocio.
+import type { DB } from '../domain/types';
+import { MODULES } from '../domain/catalog';
+
+const T1 = 'tenant-panorama-demo';
+const T2 = 'tenant-papeleria-demo';
+const ago = (days: number, h = 12): string => {
+  const d = new Date(); d.setDate(d.getDate() - days); d.setHours(h, 0, 0, 0); return d.toISOString();
+};
+
+export function seedDB(): DB {
+  const db: DB = {
+    tenants: [
+      { id: T1, name: 'Panorama Café (demo)', sector: 'Cafetería', municipality: 'San Agustín Loxicha', state: 'Oaxaca',
+        currency: 'MXN', timezone: 'America/Mexico_City', taxRate: 0, demo: true, planId: 'negocio',
+        schedule: 'Lun–Dom 8:00–20:00', phone: '' },
+      { id: T2, name: 'Papelería La Esquina (demo)', sector: 'Papelería', municipality: 'San Agustín Loxicha', state: 'Oaxaca',
+        currency: 'MXN', timezone: 'America/Mexico_City', taxRate: 0.16, demo: true, planId: 'basico',
+        schedule: 'Lun–Sáb 9:00–19:00', phone: '' },
+    ],
+    branches: [
+      { id: 'br-1', tenantId: T1, name: 'Matriz', address: 'Centro (demo)', active: true },
+      { id: 'br-2', tenantId: T2, name: 'Matriz', address: 'Centro (demo)', active: true },
+    ],
+    users: [
+      { id: 'u-owner', name: 'Propietaria demo', email: 'owner@demo.local', isSuperAdmin: false, active: true },
+      { id: 'u-admin', name: 'Administrador demo', email: 'admin@demo.local', isSuperAdmin: false, active: true },
+      { id: 'u-staff', name: 'Personal demo', email: 'staff@demo.local', isSuperAdmin: false, active: true },
+      { id: 'u-super', name: 'Superadmin plataforma (demo)', email: 'super@demo.local', isSuperAdmin: true, active: true },
+    ],
+    memberships: [
+      { id: 'm-1', userId: 'u-owner', tenantId: T1, role: 'owner', profiles: [], grants: [], denies: [], active: true },
+      { id: 'm-2', userId: 'u-admin', tenantId: T1, role: 'admin', profiles: ['reportes'], grants: [], denies: [], active: true },
+      { id: 'm-3', userId: 'u-staff', tenantId: T1, role: 'staff', profiles: ['cajero', 'cocina'], grants: [], denies: ['ventas.cancelar'], active: true },
+      { id: 'm-4', userId: 'u-owner', tenantId: T2, role: 'owner', profiles: [], grants: [], denies: [], active: true },
+    ],
+    categories: [
+      { id: 'cat-bebidas', tenantId: T1, name: 'Bebidas', active: true },
+      { id: 'cat-alimentos', tenantId: T1, name: 'Alimentos', active: true },
+      { id: 'cat-papel', tenantId: T2, name: 'Papelería', active: true },
+    ],
+    products: [
+      { id: 'p-cafe', tenantId: T1, categoryId: 'cat-bebidas', name: 'Café americano (demo)', description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-001', price: 45, cost: 14, stock: 40, minStock: 10, unit: 'pza', available: true, active: true, variants: '' },
+      { id: 'p-capuchino', tenantId: T1, categoryId: 'cat-bebidas', name: 'Capuchino (demo)', description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-002', price: 60, cost: 20, stock: 25, minStock: 8, unit: 'pza', available: true, active: true, variants: '' },
+      { id: 'p-pan', tenantId: T1, categoryId: 'cat-alimentos', name: 'Pan dulce (demo)', description: 'Pieza del día', kind: 'producto', sku: 'ALI-001', price: 25, cost: 10, stock: 6, minStock: 10, unit: 'pza', available: true, active: true, variants: '' },
+      { id: 'p-tlayuda', tenantId: T1, categoryId: 'cat-alimentos', name: 'Tlayuda (demo)', description: 'Preparada al momento', kind: 'producto', sku: 'ALI-002', price: 95, cost: 38, stock: 15, minStock: 5, unit: 'pza', available: true, active: true, variants: '' },
+      { id: 'p-internet', tenantId: T1, categoryId: 'cat-alimentos', name: 'Renta de mesa con internet 1 h (demo)', description: 'Servicio', kind: 'servicio', sku: 'SER-001', price: 30, cost: 0, stock: 0, minStock: 0, unit: 'h', available: true, active: true, variants: '' },
+      { id: 'p-cuaderno', tenantId: T2, categoryId: 'cat-papel', name: 'Cuaderno cosido 100 hojas (demo)', description: '', kind: 'producto', sku: 'PAP-001', price: 38, cost: 22, stock: 60, minStock: 12, unit: 'pza', available: true, active: true, variants: 'Rayas / Cuadro' },
+    ],
+    customers: [
+      { id: 'c-1', tenantId: T1, name: 'Cliente frecuente (demo)', phone: '', email: '', notes: '', segment: 'frecuente', active: true },
+    ],
+    suppliers: [
+      { id: 's-1', tenantId: T1, name: 'Café de la región (demo)', contact: '', phone: '', email: '', terms: 'Contado', products: 'Café en grano', active: true },
+    ],
+    movements: [], sales: [], cashSessions: [], cashMovements: [],
+    operations: [
+      { id: 'op-1', tenantId: T1, branchId: 'br-1', type: 'pedido', channel: 'mesa', tableLabel: 'Mesa 3',
+        customerName: 'Cliente (demo)', items: [{ productId: 'p-cafe', name: 'Café americano (demo)', quantity: 2, unitPrice: 45 }],
+        total: 90, status: 'confirmada', paymentStatus: 'pendiente', notes: 'Sin azúcar',
+        history: [{ status: 'solicitada', at: ago(0, 11), userId: 'u-staff' }, { status: 'confirmada', at: ago(0, 11), userId: 'u-staff' }],
+        createdAt: ago(0, 11), folio: 'P-0001' },
+    ],
+    tenantModules: [
+      ...MODULES.map((m) => ({ tenantId: T1, moduleKey: m.key, contracted: true,
+        activated: ['dashboard', 'productos', 'inventario', 'ventas', 'clientes', 'proveedores', 'caja', 'reportes', 'personal', 'gastronomia'].includes(m.key) })),
+      ...MODULES.map((m) => ({ tenantId: T2, moduleKey: m.key, contracted: false,
+        activated: ['dashboard', 'productos', 'ventas', 'clientes', 'caja'].includes(m.key) })),
+    ],
+    audit: [],
+    loyaltyCards: [
+      { id: 'lc-1', tenantId: T1, customerId: 'c-1', stamps: 4, goal: 10, rewardsRedeemed: 0, active: true },
+    ],
+  };
+  // Ventas demo de días anteriores para dashboard/reportes (etiquetadas demo en el tenant).
+  db.sales.push(
+    { id: 'sale-demo-1', tenantId: T1, branchId: 'br-1', items: [{ productId: 'p-cafe', name: 'Café americano (demo)', quantity: 3, unitPrice: 45 }],
+      subtotal: 135, discount: 0, tax: 0, total: 135, paymentMethod: 'efectivo', status: 'confirmada', userId: 'u-staff', createdAt: ago(1), folio: 'V-0001' },
+    { id: 'sale-demo-2', tenantId: T1, branchId: 'br-1', items: [{ productId: 'p-tlayuda', name: 'Tlayuda (demo)', quantity: 2, unitPrice: 95 }],
+      subtotal: 190, discount: 10, tax: 0, total: 180, paymentMethod: 'tarjeta', status: 'confirmada', userId: 'u-staff', createdAt: ago(0, 10), folio: 'V-0002' },
+  );
+  return db;
+}

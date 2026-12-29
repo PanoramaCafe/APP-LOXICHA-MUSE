@@ -1,0 +1,72 @@
+// Capa de dominio — tipos centrales. Sin dependencias de UI ni de infraestructura.
+export type Role = 'owner' | 'admin' | 'staff';
+export type ID = string;
+
+export interface Tenant {
+  id: ID; name: string; sector: string; municipality: string; state: string;
+  currency: string; timezone: string; taxRate: number; demo: boolean; planId: ID;
+  schedule: string; phone: string;
+}
+export interface Branch { id: ID; tenantId: ID; name: string; address: string; active: boolean }
+export interface User { id: ID; name: string; email: string; isSuperAdmin: boolean; active: boolean }
+export interface Membership {
+  id: ID; userId: ID; tenantId: ID; role: Role;
+  profiles: string[]; grants: string[]; denies: string[]; active: boolean;
+}
+export interface Category { id: ID; tenantId: ID; name: string; active: boolean }
+export interface Product {
+  id: ID; tenantId: ID; categoryId: ID; name: string; description: string;
+  kind: 'producto' | 'servicio'; sku: string; price: number; cost: number;
+  stock: number; minStock: number; unit: string; available: boolean; active: boolean;
+  variants: string; // texto libre: tallas/colores/presentaciones (sector comercio)
+}
+export interface Customer { id: ID; tenantId: ID; name: string; phone: string; email: string; notes: string; segment: string; active: boolean }
+export interface Supplier { id: ID; tenantId: ID; name: string; contact: string; phone: string; email: string; terms: string; products: string; active: boolean }
+export interface InventoryMovement {
+  id: ID; tenantId: ID; productId: ID; type: 'entrada' | 'salida' | 'ajuste' | 'venta' | 'cancelacion_venta' | 'transferencia';
+  quantity: number; stockAfter: number; reason: string; userId: ID; createdAt: string; branchId?: ID;
+}
+export interface SaleItem { productId: ID; name: string; quantity: number; unitPrice: number }
+export interface Sale {
+  id: ID; tenantId: ID; branchId: ID; customerId?: ID; items: SaleItem[];
+  subtotal: number; discount: number; tax: number; total: number;
+  paymentMethod: 'efectivo' | 'tarjeta' | 'transferencia' | 'otro';
+  status: 'confirmada' | 'cancelada'; userId: ID; createdAt: string; folio: string;
+}
+export interface CashSession {
+  id: ID; tenantId: ID; branchId: ID; openedBy: ID; openedAt: string; openingAmount: number;
+  closedBy?: ID; closedAt?: string; countedAmount?: number; expectedAmount?: number; difference?: number;
+  status: 'abierta' | 'cerrada';
+}
+export interface CashMovement {
+  id: ID; tenantId: ID; sessionId: ID; type: 'entrada' | 'salida' | 'retiro' | 'venta_efectivo';
+  amount: number; reason: string; userId: ID; createdAt: string;
+}
+export type OperationType = 'pedido' | 'reservacion' | 'cita' | 'compra';
+export type OperationStatus = 'solicitada' | 'confirmada' | 'en_ejecucion' | 'finalizada' | 'rechazada' | 'cancelada' | 'vencida';
+export type PaymentStatus = 'pendiente' | 'pagada' | 'reembolsada';
+export interface Operation {
+  id: ID; tenantId: ID; branchId: ID; type: OperationType; channel: string; // mesa | para_llevar | mostrador | domicilio...
+  tableLabel: string; customerName: string; items: SaleItem[]; total: number;
+  status: OperationStatus; paymentStatus: PaymentStatus; notes: string;
+  history: { status: string; at: string; userId: ID }[]; createdAt: string; folio: string;
+}
+export interface Plan { id: ID; name: string; priceMonthly: number; includedModules: string[]; limits: string }
+export interface ModuleDef { key: string; name: string; description: string; sector: string }
+// Estados separados: disponible (catálogo) / incluido (plan) / contratado / activado. El permiso del usuario es otra capa.
+export interface TenantModule { tenantId: ID; moduleKey: string; contracted: boolean; activated: boolean }
+export interface LoyaltyCard { id: ID; tenantId: ID; customerId: ID; stamps: number; goal: number; rewardsRedeemed: number; active: boolean }
+export interface AuditEntry { id: ID; tenantId: ID; userId: ID; action: string; detail: string; createdAt: string }
+
+export interface DB {
+  tenants: Tenant[]; branches: Branch[]; users: User[]; memberships: Membership[];
+  categories: Category[]; products: Product[]; customers: Customer[]; suppliers: Supplier[];
+  movements: InventoryMovement[]; sales: Sale[]; cashSessions: CashSession[];
+  cashMovements: CashMovement[]; operations: Operation[]; tenantModules: TenantModule[];
+  audit: AuditEntry[]; loyaltyCards: LoyaltyCard[];
+}
+
+export const uid = (): ID =>
+  (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
+export const nowISO = (): string => new Date().toISOString();
+export const round2 = (n: number): number => Math.round(n * 100) / 100;
