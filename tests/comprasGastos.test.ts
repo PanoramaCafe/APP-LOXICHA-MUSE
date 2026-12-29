@@ -53,7 +53,8 @@ describe('compra demo: recepción, inventario y caja', () => {
   it('efectivo alimenta inventario, actualiza costo y sale de caja', () => {
     const db = freshDb();
     const cafe = db.products.find((p) => p.id === 'p-cafe')!;
-    const stockBefore = cafe.stock; // 40, costo 14
+    cafe.stock = 40; // existencia previa para el promedio (costo 14)
+    const stockBefore = cafe.stock;
     const purchase = registerPurchaseDemo(db, {
       tenantId: T1, branchId: 'br-1', userId: 'u-owner',
       supplierId: 's-1', purchaseDate: today, paymentMethod: 'efectivo',
@@ -286,20 +287,24 @@ describe('rentabilidad', () => {
     const r = profitabilityReport(db, T1, today, today, today);
     expect(r.sales).toBe(450);
     expect(r.collections).toBe(450);
-    expect(r.costOfGoods).toBe(140);
-    expect(r.grossMargin).toBe(310);
+    // Bloque D: manda la receta demo (18 g grano $180/kg + 10 g azúcar
+    // $24/kg = $3.48 por taza × 10), no el costo directo de $14.
+    expect(r.costOfGoods).toBe(34.8);
+    expect(r.grossMargin).toBe(415.2);
     expect(r.expenses).toBe(100);
-    expect(r.estimatedProfit).toBe(210);
+    expect(r.estimatedProfit).toBe(315.2);
     expect(r.profitIsComplete).toBe(true);
-    expect(r.topProducts[0].margin).toBe(310);
-    expect(r.topProducts[0].marginPct).toBe(68.89);
+    expect(r.topProducts[0].margin).toBe(415.2);
+    expect(r.topProducts[0].marginPct).toBe(92.27);
     // Flujo: cobros 450 − gastos 100 (sin compras pagadas hoy).
     expect(r.netFlow).toBe(350);
   });
 
   it('producto vendido sin costo: se dice y la utilidad es incompleta', () => {
     const db = scenario();
-    db.products.find((p) => p.id === 'p-cafe')!.cost = 0;
+    // Sin costo en los ingredientes de la receta: no se inventa margen.
+    db.products.find((p) => p.id === 'p-cafe-grano')!.cost = 0;
+    db.products.find((p) => p.id === 'p-azucar')!.cost = 0;
     const r = profitabilityReport(db, T1, today, today, today);
     expect(r.costOfGoods).toBe(0);
     expect(r.profitIsComplete).toBe(false);
@@ -323,7 +328,7 @@ describe('rentabilidad', () => {
     });
     const r = profitabilityReport(db, T1, today, today, today);
     expect(r.orderSales).toBe(90);
-    expect(r.costOfGoods).toBe(28);
+    expect(r.costOfGoods).toBe(6.96); // 2 tazas × receta demo $3.48
     // Sin payment registrado no hay cobro aunque la venta exista.
     expect(r.collections).toBe(0);
   });
@@ -338,7 +343,7 @@ describe('rentabilidad', () => {
     });
     const r = profitabilityReport(db, T1, today, today, today);
     expect(r.purchases).toBe(180);
-    expect(r.estimatedProfit).toBe(210); // sin doble conteo
+    expect(r.estimatedProfit).toBe(315.2); // sin doble conteo
     expect(r.purchaseOutflows).toBe(180);
     expect(r.netFlow).toBe(450 - 100 - 180);
     expect(purchasesCsv(db, T1, today, today)).toContain('Café en grano');

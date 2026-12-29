@@ -17,6 +17,9 @@ import {
   selectionsKey, validateChoiceSelections,
 } from '../../domain/choiceGroups';
 import type { ChoiceSelection } from '../../domain/types';
+import {
+  hasRecipe, ingredientNeeds, shortfallText,
+} from '../../domain/recetas';
 
 export function PosPanel({ ctx }: { ctx: Ctx }) {
   const { db, tenant } = ctx;
@@ -65,6 +68,10 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
     };
   });
   const subtotal = items.reduce((a, i) => a + i.quantity * i.unitPrice, 0);
+  // Bloque D: aviso claro si faltan insumos de receta (no bloquea por
+  // defecto; el faltante queda registrado al cobrar).
+  const recipeShortfall = shortfallText(
+    ingredientNeeds(db, tenant.id, items));
   const total = Math.max(0, subtotal - discount) * (1 + tenant.taxRate);
   const sameCartLine = (
     x: {
@@ -178,7 +185,12 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
                   <span className="p-body">
                     <span className="p-name">{x.name}</span>
                     <span className={`p-stock${x.kind === 'producto' && x.minStock > 0 && x.stock <= x.minStock ? ' low' : ''}`}>
-                      {x.kind === 'producto' ? (x.stock <= 0 ? 'Sin existencias' : `Quedan ${x.stock} ${x.unit}`) : 'Servicio'}
+                      {x.kind !== 'producto' ? 'Servicio'
+                        : x.trackInventory === false
+                          ? (hasRecipe(db, tenant.id, x.id)
+                            ? 'Se prepara con ingredientes'
+                            : 'Sin control de existencias')
+                          : (x.stock <= 0 ? 'Sin existencias' : `Quedan ${x.stock} ${x.unit}`)}
                     </span>
                   </span>
                   <span className="p-price">{variants.length > 0 ? `desde ${money(from, tenant.currency)}` : money(x.price, tenant.currency)}</span>
@@ -356,6 +368,17 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
             {discount > 0 && <div className="row"><span>Descuento</span><span>−{money(discount, tenant.currency)}</span></div>}
             <div className="row"><span>Impuesto ({(tenant.taxRate * 100).toFixed(0)}%)</span><span>{money(Math.max(0, total - (subtotal - discount)), tenant.currency)}</span></div>
           </div>
+          {recipeShortfall && (
+            <p className="notice warn" role="alert">
+              <Icon name="alerta" size={18} />
+              <span>
+                Faltan insumos para esta venta: {recipeShortfall}.{' '}
+                {tenant.recipeStockPolicy === 'bloquear'
+                  ? 'Tu negocio está configurado para no vender sin existencias: registra la compra o ajusta el inventario.'
+                  : 'Puedes cobrar igual: se descuenta lo que haya y el faltante queda registrado en Inventario.'}
+              </span>
+            </p>
+          )}
           <div className="cart-total"><span>Total a cobrar</span><span className="amount">{money(total, tenant.currency)}</span></div>
           <button type="button" className="primary big" style={{ marginTop: 16 }}
             disabled={items.length === 0 || !ctx.canDo('ventas.crear')} onClick={confirm}>

@@ -23,6 +23,10 @@ export interface Tenant {
    * se resuelve a URL firmada solo para mostrar; nunca se guarda firmada). */
   coverImageUrl?: string;
   logoImageUrl?: string;
+  /** Si faltan insumos de una receta al vender/entregar (Bloque D):
+   * 'avisar' (defecto) no bloquea y registra el faltante; 'bloquear'
+   * detiene la venta/entrega hasta registrar la compra o ajustar. */
+  recipeStockPolicy?: 'avisar' | 'bloquear';
 }
 export interface Branch { id: ID; tenantId: ID; name: string; address: string; active: boolean }
 export interface User { id: ID; name: string; email: string; isSuperAdmin: boolean; active: boolean }
@@ -107,6 +111,10 @@ export interface Product {
   /** Insumo no vendible (Bloque C): inventario y costo, no se vende ni
    * se publica. Ausente en datos anteriores = producto vendible. */
   isSupply?: boolean;
+  /** Existencias del producto terminado (Bloque D). Ausente = sí lleva
+   * (comportamiento anterior). Un platillo con receta suele apagarlo:
+   * se descuentan los ingredientes, no el platillo. */
+  trackInventory?: boolean;
   variants: ProductVariant[];
   extras: ProductExtra[];
   /** Grupos de elección (salsas, sabores…). Opcional por compatibilidad
@@ -118,11 +126,14 @@ export interface Supplier { id: ID; tenantId: ID; name: string; contact: string;
 export interface InventoryMovement {
   id: ID; tenantId: ID; productId: ID;
   type: 'entrada' | 'salida' | 'ajuste' | 'venta' | 'cancelacion_venta'
-    | 'transferencia' | 'compra' | 'devolucion_compra';
+    | 'transferencia' | 'compra' | 'devolucion_compra'
+    | 'receta' | 'reversa_receta';
   quantity: number; stockAfter: number; reason: string; userId: ID;
   createdAt: string; branchId?: ID;
   /** Compra que originó el movimiento y su costo unitario (Bloque C). */
   purchaseId?: ID; unitCost?: number;
+  /** Venta/pedido y consumo de receta que originó el movimiento (D). */
+  operationId?: ID; consumptionId?: ID;
 }
 export interface SaleItem {
   productId: ID; name: string; quantity: number; unitPrice: number;
@@ -233,8 +244,52 @@ export interface Operation {
   /** Motivo de rechazo/cancelación visible para el cliente. */
   statusReason?: string;
   customerId?: ID;
+  /** Mesa del salón cuando el pedido es en mesa (Bloque D). */
+  tableId?: ID;
   status: OperationStatus; paymentStatus: PaymentStatus; notes: string;
   history: { status: string; at: string; userId: ID }[]; createdAt: string; folio: string;
+}
+/** Unidades sencillas de receta (Bloque D). Conversión documentada en
+ * domain/recetas.ts: g↔kg (×1000), ml↔L (×1000), cucharada = 15 ml,
+ * porción = 1 pieza del insumo. */
+export type RecipeUnit =
+  'pieza' | 'g' | 'kg' | 'ml' | 'L' | 'cucharada' | 'porcion';
+/**
+ * Ingrediente de receta: cuelga del producto vendible y, opcionalmente,
+ * de UNA variante, UN extra o UNA opción de elección (nunca varios).
+ * Sin variante/extra/elección = receta base del producto; la base se
+ * multiplica por el factor de la variante elegida y los ingredientes de
+ * variante/extra/elección se SUMAN. El ingrediente es otro producto
+ * (insumo no vendible o producto) de la misma tienda.
+ */
+export interface RecipeIngredient {
+  id: ID; tenantId: ID; productId: ID;
+  variantId?: ID; extraId?: ID; choiceOptionId?: ID;
+  ingredientProductId: ID;
+  quantity: number; unit: RecipeUnit; sortOrder: number;
+}
+/** Factor de la receta base por variante (alitas 5 pzas = 1; 10 = 2). */
+export interface VariantRecipeFactor {
+  id: ID; tenantId: ID; productId: ID; variantId: ID; factor: number;
+}
+/**
+ * Descuento trazable de un ingrediente por una línea vendida/entregada.
+ * `needed`/`deducted`/`shortfall` van en la unidad de existencias del
+ * ingrediente; si faltó, shortfall > 0 y nunca queda negativo silencioso.
+ */
+export interface RecipeConsumption {
+  id: ID; tenantId: ID; branchId: ID; operationId: ID;
+  operationItemId?: ID; productId: ID; ingredientProductId: ID;
+  source: 'base' | 'variante' | 'extra' | 'eleccion';
+  sourceId?: ID; sourceName: string;
+  needed: number; deducted: number; shortfall: number; unit: string;
+  unitCost?: number; status: 'registrado' | 'revertido';
+  createdAt: string; reversedAt?: string;
+}
+/** Mesa del salón (restaurant_tables; vista visual en Bloque D). */
+export interface RestaurantTable {
+  id: ID; tenantId: ID; branchId: ID; name: string;
+  capacity: number; active: boolean; sortOrder?: number;
 }
 export interface Plan { id: ID; name: string; priceMonthly: number; includedModules: string[]; limits: string }
 export interface ModuleDef { key: string; name: string; description: string; sector: string }
@@ -256,6 +311,11 @@ export interface DB {
   purchasePayments?: PurchasePayment[];
   expenseCategories?: ExpenseCategory[]; expenses?: Expense[];
   recurringExpenses?: RecurringExpense[];
+  /** Bloque D. Opcionales en datos demo anteriores: se normalizan. */
+  recipeIngredients?: RecipeIngredient[];
+  variantRecipeFactors?: VariantRecipeFactor[];
+  recipeConsumptions?: RecipeConsumption[];
+  restaurantTables?: RestaurantTable[];
 }
 
 export const uid = (): ID =>

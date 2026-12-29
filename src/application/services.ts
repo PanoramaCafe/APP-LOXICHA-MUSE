@@ -6,6 +6,9 @@ import {
   activeChoiceGroups, choiceSnapshot, choicesPrice,
   validateChoiceSelections,
 } from '../domain/choiceGroups';
+import {
+  consumeRecipeIngredients, reverseRecipeConsumption,
+} from './recetas';
 
 export function audit(db: DB, tenantId: string, userId: string, action: string, detail: string): void {
   db.audit.unshift({ id: uid(), tenantId, userId, action, detail, createdAt: nowISO() });
@@ -72,7 +75,7 @@ export function createSale(db: DB, input: CreateSaleInput): Sale {
       optionPrice + extrasTotal + choicesPrice(groups, selections))) {
       throw new Error(`Precio incorrecto: ${p.name}`);
     }
-    if (p.kind === 'producto') {
+    if (p.kind === 'producto' && p.trackInventory !== false) {
       const needed = input.items
         .filter((i) => i.productId === p.id)
         .reduce((a, i) => a + i.quantity, 0);
@@ -93,7 +96,7 @@ export function createSale(db: DB, input: CreateSaleInput): Sale {
   };
   for (const item of input.items) {
     const p = db.products.find((x) => x.id === item.productId)!;
-    if (p.kind === 'producto') {
+    if (p.kind === 'producto' && p.trackInventory !== false) {
       p.stock = round2(p.stock - item.quantity);
       db.movements.unshift({ id: uid(), tenantId: input.tenantId, productId: p.id, type: 'venta',
         quantity: -item.quantity, stockAfter: p.stock, reason: `Venta ${sale.folio}`,
@@ -101,6 +104,13 @@ export function createSale(db: DB, input: CreateSaleInput): Sale {
     }
   }
   db.sales.unshift(sale);
+  // Bloque D: ingredientes de receta (faltante registrado; con política
+  // «bloquear» lanza y la venta completa se detiene en el borrador demo).
+  consumeRecipeIngredients(db, {
+    tenantId: input.tenantId, branchId: input.branchId,
+    operationId: sale.id, folio: sale.folio, items: input.items,
+    userId: input.userId,
+  });
   // Cobro registrado (Bloque C): cobros ≠ ventas en el reporte.
   (db.payments ??= []).unshift({
     id: uid(), tenantId: input.tenantId, operationId: sale.id,
@@ -122,13 +132,17 @@ export function cancelSale(db: DB, tenantId: string, saleId: string, userId: str
   if (sale.status === 'cancelada') throw new Error('La venta ya está cancelada.');
   for (const item of sale.items) {
     const p = db.products.find((x) => x.id === item.productId && x.tenantId === tenantId);
-    if (p && p.kind === 'producto') {
+    if (p && p.kind === 'producto' && p.trackInventory !== false) {
       p.stock = round2(p.stock + item.quantity);
       db.movements.unshift({ id: uid(), tenantId, productId: p.id, type: 'cancelacion_venta',
         quantity: item.quantity, stockAfter: p.stock, reason: `Cancelación ${sale.folio}`,
         userId, createdAt: nowISO(), branchId: sale.branchId });
     }
   }
+  // Bloque D: los ingredientes descontados regresan con su movimiento.
+  reverseRecipeConsumption(db, {
+    tenantId, operationId: sale.id, folio: sale.folio, userId,
+  });
   sale.status = 'cancelada';
   audit(db, tenantId, userId, 'venta.cancelar', sale.folio);
   return sale;

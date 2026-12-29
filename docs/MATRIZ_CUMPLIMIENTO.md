@@ -191,3 +191,17 @@ margen por producto/categoría, flujo simple y CSV. Sigue parcial:
 inmediata), el costo es promedio vigente y no histórico por venta, y el
 costeo de recetas/extras es el Bloque D. Detalle:
 `docs/COMPRAS_GASTOS_RENTABILIDAD.md`.
+
+## Actualización 29-dic-2026 (Bloque D gastronomía avanzada)
+
+El Bloque D cierra en local (migración 018 sin aplicar) recetas e
+ingredientes con costeo desde compras (base + factor por variante,
+extra/elección con costo opcional, conversión de unidades documentada,
+«sin costo» sin inventar), descuento trazable de insumos en POS y al
+entregar con faltante registrado y política avisar/bloquear, reversa
+al cancelar, rentabilidad con costo de receta y mesas visuales del
+salón conectadas con pedidos/comer dentro. Sigue parcial: el descuento
+es al cobrar/entregar (no al preparar; la merma previa se ajusta con
+motivo), un ingrediente preparado descuenta su existencia sin explotar
+su receta, y la disponibilidad por horario no entró en este bloque.
+Detalle: `docs/GASTRONOMIA_AVANZADA.md`.

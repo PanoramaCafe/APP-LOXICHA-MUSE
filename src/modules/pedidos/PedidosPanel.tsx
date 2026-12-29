@@ -4,6 +4,9 @@
 // registrado conectado a caja (efectivo exige caja abierta, igual que POS).
 import type { PanelContext as Ctx } from '../../shared/panel';
 import { audit } from '../../application/services';
+import {
+  consumeRecipeIngredients, reverseRecipeConsumption,
+} from '../../application/recetas';
 import { payOperation, refundOperation, transitionOperation } from '../../domain/operations';
 import {
   nowISO, uid, type DB, type Operation, type OperationStatus,
@@ -31,6 +34,10 @@ import {
   selectionsKey, validateChoiceSelections,
 } from '../../domain/choiceGroups';
 import type { ChoiceSelection } from '../../domain/types';
+import { MesasPanel } from './MesasPanel';
+import {
+  ingredientNeeds, shortfallText,
+} from '../../domain/recetas';
 import './pedidos.css';
 
 const PAY_METHOD_LABEL: Record<string, string> = {
@@ -40,7 +47,9 @@ const PAY_METHOD_LABEL: Record<string, string> = {
   otro: 'Otro',
 };
 
-export function PedidosPanel({ ctx }: { ctx: Ctx }) {
+export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
+  ctx: Ctx; initialView?: 'pedidos' | 'mesas';
+}) {
   const { db, tenant } = ctx;
   const user = db.users.find((u) => u.id === ctx.userId)!;
   const products = scoped(db, user, tenant.id, db.products).filter((p) => p.active);
@@ -85,6 +94,7 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
   const focusOperationId = ctx.focusOperationId ?? null;
   const focusedOp = focusOperationId
     ? ops.find((o) => o.id === focusOperationId) : undefined;
+  const [view, setView] = useState<'pedidos' | 'mesas'>(initialView);
   const [channel, setChannel] = useState('mesa');
   const [table, setTable] = useState('Mesa 1');
   const [customer, setCustomer] = useState('');
@@ -204,7 +214,13 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
     if (choiceError) { ctx.notify(choiceError); return; }
     const ok = ctx.mutate((d) => {
       d.operations.unshift({ id: uid(), tenantId: tenant.id, branchId: ctx.branchId, type: 'pedido', channel,
-        tableLabel: channel === 'mesa' ? table : 'Para llevar', customerName: customer || 'Cliente', items,
+        tableLabel: channel === 'mesa' ? table : 'Para llevar',
+        tableId: channel === 'mesa'
+          ? (d.restaurantTables ?? []).find((t) =>
+            t.tenantId === tenant.id && t.branchId === ctx.branchId
+            && t.name === table && t.active)?.id
+          : undefined,
+        customerName: customer || 'Cliente', items,
         subtotal: items.reduce((a, i) => a + i.quantity * i.unitPrice, 0),
         deliveryFee: 0,
         total: items.reduce((a, i) => a + i.quantity * i.unitPrice, 0), status: 'solicitada', paymentStatus: 'pendiente',
@@ -268,6 +284,21 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
           d.customers.push(linked);
         }
         next.customerId = linked.id;
+      }
+      // Bloque D (demo): al entregar se descuentan ingredientes; al
+      // cancelar/rechazar se revierte lo descontado si lo hubiera.
+      if (to === 'finalizada') {
+        consumeRecipeIngredients(d, {
+          tenantId: tenant.id, branchId: current.branchId,
+          operationId: current.id, folio: current.folio,
+          items: current.items, userId: ctx.userId,
+        });
+      }
+      if (to === 'cancelada' || to === 'rechazada') {
+        reverseRecipeConsumption(d, {
+          tenantId: tenant.id, operationId: current.id,
+          folio: current.folio, userId: ctx.userId,
+        });
       }
       d.operations[i] = next;
       audit(d, tenant.id, ctx.userId, 'operacion.transicion',
@@ -655,6 +686,19 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
             )}
           </div>
         )}
+        {!['finalizada', 'cancelada', 'rechazada', 'vencida']
+          .includes(op.status) && (() => {
+          const faltante = shortfallText(
+            ingredientNeeds(db, tenant.id, op.items));
+          return faltante ? (
+            <p className="notice warn" role="alert">
+              Faltan insumos para este pedido: {faltante}.{' '}
+              {tenant.recipeStockPolicy === 'bloquear'
+                ? 'Al entregarlo se detendrá hasta registrar la compra o ajustar el inventario.'
+                : 'Al entregarlo se descuenta lo que haya y el faltante queda registrado en Inventario.'}
+            </p>
+          ) : null;
+        })()}
         <p className="muted small">
           Historial: {op.history.map((h) =>
             `${businessStatusLabel(h.status, op.fulfillmentType)} ${fmtDate(h.at)}`,
@@ -664,8 +708,13 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
     );
   };
 
+  const branchTables = (db.restaurantTables ?? [])
+    .filter((t) => t.tenantId === tenant.id
+      && t.branchId === ctx.branchId && t.active)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+      || a.name.localeCompare(b.name, 'es', { numeric: true }));
   return (
-    <section><h1>Pedidos y cocina</h1>
+    <section><h1>{view === 'mesas' ? 'Mesas' : 'Pedidos y cocina'}</h1>
       <p className="page-intro">
         Bandeja de pedidos de clientes y comandas: orden recibida, aceptada,
         en preparación, listo según entrega y entregado. El cobro es un eje
@@ -674,6 +723,34 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
           ? ' Demostración: datos de ejemplo, nada real se guarda.'
           : ''}
       </p>
+      <div className="pedidos-view-toggle" role="group"
+        aria-label="Vista de pedidos o mesas">
+        <button type="button" aria-pressed={view === 'pedidos'}
+          className={view === 'pedidos' ? 'active' : ''}
+          onClick={() => setView('pedidos')}>Pedidos</button>
+        <button type="button" aria-pressed={view === 'mesas'}
+          className={view === 'mesas' ? 'active' : ''}
+          onClick={() => setView('mesas')}>
+          <Icon name="mesas" size={18} /> Mesas del salón
+        </button>
+      </div>
+      {view === 'mesas' && (
+        <MesasPanel ctx={ctx} ops={ops}
+          onOpenOrder={(t) => {
+            setChannel('mesa'); setTable(t.name); setView('pedidos');
+            ctx.notify(`Pedido nuevo en ${t.name}: elige los productos abajo y toca «Crear pedido».`);
+            window.setTimeout(() => document
+              .getElementById('nuevo-pedido')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+          }}
+          onViewOrder={(op) => {
+            setView('pedidos');
+            window.setTimeout(() => document
+              .getElementById(`pedido-${op.id}`)
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+          }} />
+      )}
+      {view === 'pedidos' && (<>
       <div className="card">
         <h3>
           Bandeja de pedidos
@@ -697,9 +774,9 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
           </div>
         )}
       </div>
-            <div className="card form"><h3>Nuevo pedido</h3>
+            <div className="card form" id="nuevo-pedido"><h3>Nuevo pedido</h3>
         <label>Canal<select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="mesa">Mesa / en establecimiento</option><option value="para_llevar">Para llevar</option><option value="mostrador">Mostrador</option></select></label>
-        {channel === 'mesa' && <label>Mesa<select value={table} onChange={(e) => setTable(e.target.value)}>{[1, 2, 3, 4, 5, 6].map((n) => <option key={n}>Mesa {n}</option>)}</select></label>}
+        {channel === 'mesa' && <label>Mesa<select value={table} onChange={(e) => setTable(e.target.value)}>{branchTables.length > 0 ? branchTables.map((t) => <option key={t.id} value={t.name}>{t.name}</option>) : [1, 2, 3, 4, 5, 6].map((n) => <option key={n}>Mesa {n}</option>)}</select>{branchTables.length === 0 && <span className="field-help">Aún no das de alta tus mesas: en la vista «Mesas del salón» las creas con su nombre.</span>}</label>}
         <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre (opcional)" /></label>
         {cart.map((c, idx) => {
           const p = products.find((x) => x.id === c.productId);
@@ -904,6 +981,12 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
             })}</div>
         ))}
       </div>
+      </>)}
     </section>
   );
+}
+
+/** Entrada «Mesas» del registro: misma bandeja, vista del salón primero. */
+export function MesasView({ ctx }: { ctx: Ctx }) {
+  return <PedidosPanel ctx={ctx} initialView="mesas" />;
 }

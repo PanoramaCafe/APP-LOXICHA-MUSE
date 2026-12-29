@@ -86,3 +86,39 @@
   min-height: var(--toque); padding: 0 var(--e3); font: inherit;
   border: 1px solid var(--linea); border-radius: var(--radio);
 }
+
+/* Bloque D: mesas visuales (teléfono y tableta, compacto). */
+.pedidos-view-toggle { display: flex; gap: var(--e2); margin: var(--e3) 0; }
+.pedidos-view-toggle button { min-height: var(--toque); padding: 0 var(--e4); }
+.pedidos-view-toggle button.active {
+  background: var(--cafe-800); color: #fff; border-color: var(--cafe-800);
+}
+.mesas-grid {
+  display: grid; gap: var(--e3);
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+}
+.mesa-card {
+  border: 1px solid var(--linea); border-radius: var(--radio);
+  background: var(--papel); padding: var(--e3);
+  display: flex; flex-direction: column; gap: var(--e2);
+}
+.mesa-ocupada { border-color: var(--rojo); background: var(--rojo-fondo); }
+.mesa-en_curso { border-color: var(--ambar); background: var(--ambar-fondo); }
+.mesa-main {
+  display: flex; flex-direction: column; align-items: flex-start;
+  gap: var(--e1); text-align: left; background: none; border: none;
+  padding: 0; min-height: var(--toque); cursor: pointer; font: inherit;
+  color: var(--tinta);
+}
+.mesa-name { font-size: var(--texto-lg); font-weight: 800; }
+.mesa-meta { color: var(--tinta-tenue); font-size: var(--texto-xs); }
+.mesa-total { font-weight: 800; color: var(--cafe-800); }
+.mesa-action { color: var(--cafe-800); font-weight: 700; }
+.mesa-cuenta {
+  border-top: 1px solid var(--linea); padding-top: var(--e2);
+  display: flex; flex-direction: column; gap: var(--e1);
+  font-size: var(--texto-sm);
+}
+.mesa-cuenta button { min-height: var(--toque); margin-top: var(--e2); }
+.mesa-tools button, .mesa-edit button { min-height: var(--toque); }
+.mesa-new { margin-top: var(--e4); }

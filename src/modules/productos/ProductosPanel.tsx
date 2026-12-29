@@ -36,6 +36,7 @@ import { ImageUploadField } from '../../shared/ImageUploadField';
 import { useResolvedImage } from '../../shared/useResolvedImage';
 import { iconForCategory } from '../../shared/categoryIcon';
 import { deleteStoreImage } from '../../infrastructure/media';
+import { RecetaEditor } from './RecetaEditor';
 import './productos.css';
 
 interface VariantRow {
@@ -355,6 +356,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
       unit: String(f.get('unit') || 'pieza').trim() || 'pieza',
       imageUrl: imageValue.trim(),
       available: f.get('available') === 'on',
+      trackInventory: f.get('trackInventory') === 'on',
     };
     if (!data.name || !Number.isFinite(data.price) || data.price < 0) {
       return ctx.notify('Nombre y precio válido son obligatorios.');
@@ -376,7 +378,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             name: data.name, description: data.description, kind: data.kind,
             sku: data.sku || null, price: data.price, cost: data.cost,
             min_stock: data.minStock, unit: data.unit,
-            track_inventory: data.kind === 'producto',
+            track_inventory: data.kind === 'producto' && data.trackInventory,
             is_available: data.available,
             is_active: editing?.active ?? true,
             image_url: data.imageUrl || null,
@@ -1163,6 +1165,15 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             })()}
           </fieldset>
 
+          {editing ? (
+            <RecetaEditor ctx={ctx} product={editing} />
+          ) : (
+            <p className="field-help">
+              Receta e ingredientes: guarda primero el producto y luego
+              ábrelo para decir qué lleva (café, leche, pollo…) y cuánto.
+            </p>
+          )}
+
           <details>
             <summary>Datos de inventario y costo</summary>
             <label>Tipo
@@ -1180,6 +1191,17 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
               <input name="minStock" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={editing?.minStock ?? 0} />
             </label>
             <label>Unidad<input name="unit" defaultValue={editing?.unit ?? 'pieza'} /></label>
+            <label className="check">
+              <input name="trackInventory" type="checkbox"
+                defaultChecked={editing?.trackInventory !== false} />
+              Llevar existencias de este producto terminado
+            </label>
+            <p className="field-help">
+              Si tiene receta, normalmente se apaga: no guardas tazas de
+              café ya hechas, se descuentan los ingredientes. Déjalo
+              encendido para productos que compras ya hechos (pan dulce,
+              refresco en lata).
+            </p>
           </details>
 
           <div className="row wrap">

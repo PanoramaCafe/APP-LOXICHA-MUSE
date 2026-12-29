@@ -186,3 +186,9 @@ Límites honestos:
    insumos) y revisa si la utilidad estimada le hace sentido.
 4. Siguiente bloque del roadmap: **D — gastronomía avanzada** (recetas e
    ingredientes con costeo usando estos costos de compra).
+
+## Actualización 29-dic-2026 (Bloque D)
+
+El límite «sin costo de extras/insumos por receta» quedó cerrado en
+local por el Bloque D (migración 018 sin aplicar): la rentabilidad usa
+el costo de receta cuando existe. Detalle: `docs/GASTRONOMIA_AVANZADA.md`.

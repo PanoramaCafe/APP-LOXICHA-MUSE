@@ -19,6 +19,10 @@ export function normalizeDemoDb(db: DB): DB {
   db.expenseCategories ??= [];
   db.expenses ??= [];
   db.recurringExpenses ??= [];
+  db.recipeIngredients ??= [];
+  db.variantRecipeFactors ??= [];
+  db.recipeConsumptions ??= [];
+  db.restaurantTables ??= [];
   for (const tenant of db.tenants) {
     for (const moduleKey of ['compras', 'gastos']) {
       if (!db.tenantModules.some((m) => m.tenantId === tenant.id

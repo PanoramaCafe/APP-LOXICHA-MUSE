@@ -139,6 +139,7 @@ export function mapStorePanelToDb(
       tenantId: store.id,
       branchId: op.branch_id,
       customerId: op.customer_id ?? undefined,
+      tableId: op.table_id ?? undefined,
       items: toItems(op.id),
       subtotal: num(op.subtotal),
       discount: num(op.discount),
@@ -182,6 +183,7 @@ export function mapStorePanelToDb(
       acknowledgedBy: op.acknowledged_by ?? undefined,
       statusReason: op.status_reason || undefined,
       customerId: op.customer_id ?? undefined,
+      tableId: op.table_id ?? undefined,
       items: toItems(op.id),
       total: num(op.total),
       status: op.status as Operation['status'],
@@ -233,6 +235,8 @@ export function mapStorePanelToDb(
       contactWhatsapp: store.contact_whatsapp ?? '',
       coverImageUrl: store.cover_image_url ?? undefined,
       logoImageUrl: store.logo_image_url ?? undefined,
+      recipeStockPolicy: store.recipe_stock_policy === 'bloquear'
+        ? 'bloquear' : 'avisar',
     }],
     branches: data.branches.map((b) => ({
       id: b.id, tenantId: store.id, name: b.name,
@@ -291,6 +295,7 @@ export function mapStorePanelToDb(
       imageUrl: p.image_url ?? undefined,
       featured: p.is_featured === true,
       isSupply: p.is_supply === true,
+      trackInventory: p.track_inventory !== false,
       // Precio final = base + delta guardado (la UI nunca ve el delta).
       variants: (data.productVariants ?? [])
         .filter((v) => v.product_id === p.id)
@@ -364,6 +369,8 @@ export function mapStorePanelToDb(
       purchaseId: m.purchase_id ?? undefined,
       unitCost: m.unit_cost === null || m.unit_cost === undefined
         ? undefined : num(m.unit_cost),
+      operationId: m.operation_id ?? undefined,
+      consumptionId: m.recipe_consumption_id ?? undefined,
     })),
     sales,
     cashSessions: data.cashSessions.map((s) => ({
@@ -474,6 +481,44 @@ export function mapStorePanelToDb(
       cancelledAt: e.cancelled_at ?? undefined,
       cancelReason: e.cancel_reason || undefined,
       userId: e.created_by ?? '', createdAt: e.created_at,
+    })),
+    // Bloque D: recetas y mesas reales ([] si falta la migración 018;
+    // las mesas existen desde la 002 y se mapean siempre).
+    recipeIngredients: (data.recipeIngredients ?? []).map((r) => ({
+      id: r.id, tenantId: store.id, productId: r.product_id,
+      variantId: r.variant_id ?? undefined,
+      extraId: r.extra_id ?? undefined,
+      choiceOptionId: r.choice_option_id ?? undefined,
+      ingredientProductId: r.ingredient_product_id,
+      quantity: num(r.quantity),
+      unit: (['pieza', 'g', 'kg', 'ml', 'L', 'cucharada', 'porcion']
+        .includes(r.unit) ? r.unit : 'pieza') as
+        'pieza' | 'g' | 'kg' | 'ml' | 'L' | 'cucharada' | 'porcion',
+      sortOrder: r.sort_order ?? 0,
+    })),
+    variantRecipeFactors: (data.variantRecipeFactors ?? []).map((f) => ({
+      id: f.id, tenantId: store.id, productId: f.product_id,
+      variantId: f.variant_id, factor: num(f.factor) || 1,
+    })),
+    recipeConsumptions: (data.recipeConsumptions ?? []).map((c) => ({
+      id: c.id, tenantId: store.id, branchId: c.branch_id,
+      operationId: c.operation_id,
+      operationItemId: c.operation_item_id ?? undefined,
+      productId: c.product_id ?? '',
+      ingredientProductId: c.ingredient_product_id,
+      source: c.source, sourceId: c.source_id ?? undefined,
+      sourceName: c.source_name,
+      needed: num(c.needed_quantity), deducted: num(c.deducted_quantity),
+      shortfall: num(c.shortfall_quantity), unit: c.stock_unit,
+      unitCost: c.unit_cost === null || c.unit_cost === undefined
+        ? undefined : num(c.unit_cost),
+      status: c.status, createdAt: c.created_at,
+      reversedAt: c.reversed_at ?? undefined,
+    })),
+    restaurantTables: (data.restaurantTables ?? []).map((t) => ({
+      id: t.id, tenantId: store.id, branchId: t.branch_id, name: t.name,
+      capacity: t.capacity, active: t.is_active,
+      sortOrder: t.sort_order ?? 0,
     })),
     recurringExpenses: (data.recurringExpenses ?? []).map((t) => ({
       id: t.id, tenantId: store.id, branchId: t.branch_id,

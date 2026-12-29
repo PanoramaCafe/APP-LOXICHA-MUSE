@@ -72,7 +72,7 @@ export function seedDB(): DB {
       { id: 'cat-papel', tenantId: T2, name: 'Papelería', active: true },
     ],
     products: [
-      { id: 'p-cafe', tenantId: T1, categoryId: 'cat-bebidas', name: 'Café americano (demo)', featured: true, description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-001', price: 45, cost: 14, stock: 40, minStock: 10, unit: 'pza', available: true, active: true, variants: [], extras: [] },
+      { id: 'p-cafe', tenantId: T1, categoryId: 'cat-bebidas', name: 'Café americano (demo)', featured: true, description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-001', price: 45, cost: 14, stock: 0, minStock: 0, unit: 'pza', available: true, active: true, trackInventory: false, variants: [], extras: [] },
       { id: 'p-capuchino', tenantId: T1, categoryId: 'cat-bebidas', name: 'Capuchino (demo)', description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-002', price: 60, cost: 20, stock: 25, minStock: 8, unit: 'pza', available: true, active: true, variants: [], extras: [] },
       { id: 'p-pan', tenantId: T1, categoryId: 'cat-alimentos', name: 'Pan dulce (demo)', description: 'Pieza del día', kind: 'producto', sku: 'ALI-001', price: 25, cost: 10, stock: 6, minStock: 10, unit: 'pza', available: true, active: true, variants: [], extras: [] },
       { id: 'p-tlayuda', tenantId: T1, categoryId: 'cat-alimentos', name: 'Tlayuda (demo)', featured: true, description: 'Preparada al momento', kind: 'producto', sku: 'ALI-002', price: 95, cost: 38, stock: 15, minStock: 5, unit: 'pza', available: true, active: true, variants: [], extras: [] },
@@ -105,6 +105,10 @@ export function seedDB(): DB {
         { id: 'x-torta-queso', tenantId: T1, productId: 'p-tortas', name: 'queso extra', price: 10, available: true, active: true, sortOrder: 1 },
       ] },
       { id: 'p-cafe-grano', tenantId: T1, categoryId: '', name: 'Café en grano (insumo demo)', description: 'Insumo no vendible de ejemplo', kind: 'producto', sku: 'INS-001', price: 0, cost: 180, stock: 8, minStock: 2, unit: 'kg', available: false, active: true, isSupply: true, variants: [], extras: [] },
+      { id: 'p-leche', tenantId: T1, categoryId: '', name: 'Leche (insumo demo)', description: 'Insumo no vendible de ejemplo', kind: 'producto', sku: 'INS-002', price: 0, cost: 28, stock: 12, minStock: 3, unit: 'L', available: false, active: true, isSupply: true, variants: [], extras: [] },
+      { id: 'p-azucar', tenantId: T1, categoryId: '', name: 'Azúcar (insumo demo)', description: 'Insumo no vendible de ejemplo', kind: 'producto', sku: 'INS-003', price: 0, cost: 24, stock: 5, minStock: 1, unit: 'kg', available: false, active: true, isSupply: true, variants: [], extras: [] },
+      { id: 'p-pollo', tenantId: T1, categoryId: '', name: 'Pollo para alitas (insumo demo)', description: 'Insumo no vendible de ejemplo', kind: 'producto', sku: 'INS-004', price: 0, cost: 95, stock: 10, minStock: 2, unit: 'kg', available: false, active: true, isSupply: true, variants: [], extras: [] },
+      { id: 'p-chorizo', tenantId: T1, categoryId: '', name: 'Chorizo (insumo demo)', description: 'Insumo no vendible de ejemplo', kind: 'producto', sku: 'INS-005', price: 0, cost: 140, stock: 3, minStock: 1, unit: 'kg', available: false, active: true, isSupply: true, variants: [], extras: [] },
       { id: 'p-internet', tenantId: T1, categoryId: 'cat-alimentos', name: 'Renta de mesa con internet 1 h (demo)', description: 'Servicio', kind: 'servicio', sku: 'SER-001', price: 30, cost: 0, stock: 0, minStock: 0, unit: 'h', available: true, active: true, variants: [], extras: [] },
       { id: 'p-cuaderno', tenantId: T2, categoryId: 'cat-papel', name: 'Cuaderno cosido 100 hojas (demo)', description: '', kind: 'producto', sku: 'PAP-001', price: 38, cost: 22, stock: 60, minStock: 12, unit: 'pza', available: true, active: true, variants: [{ id: 'v-cuaderno-rayas', tenantId: T2, productId: 'p-cuaderno', name: 'Rayas', price: 38, available: true, active: true, sortOrder: 0 }, { id: 'v-cuaderno-cuadro', tenantId: T2, productId: 'p-cuaderno', name: 'Cuadro', price: 38, available: true, active: true, sortOrder: 1 }], extras: [] },
     ],
@@ -117,7 +121,7 @@ export function seedDB(): DB {
     ],
     movements: [], sales: [], cashSessions: [], cashMovements: [],
     operations: [
-      { id: 'op-1', tenantId: T1, branchId: 'br-1', type: 'pedido', channel: 'mesa', tableLabel: 'Mesa 3',
+      { id: 'op-1', tenantId: T1, branchId: 'br-1', type: 'pedido', channel: 'mesa', tableLabel: 'Mesa 3', tableId: 'mesa-demo-3',
         customerName: 'Cliente (demo)', items: [{ productId: 'p-cafe', name: 'Café americano (demo)', quantity: 2, unitPrice: 45 }],
         total: 90, status: 'confirmada', paymentStatus: 'pendiente', notes: 'Sin azúcar',
         history: [{ status: 'solicitada', at: ago(0, 11), userId: 'u-staff' }, { status: 'confirmada', at: ago(0, 11), userId: 'u-staff' }],
@@ -164,6 +168,26 @@ export function seedDB(): DB {
     recurringExpenses: [
       { id: 'recexp-demo-1', tenantId: T1, branchId: 'br-1', categoryId: 'expcat-demo-0', categoryName: 'Renta', concept: 'Renta del local (demo)', amount: 3500, paymentMethod: 'transferencia', dayOfMonth: 1, notes: 'Ejemplo demo', active: true },
     ],
+    // Bloque D (demo etiquetada): receta del café, alitas con factor por
+    // tamaño, extra con ingrediente y mesas del salón de ejemplo.
+    recipeIngredients: [
+      { id: 'rec-demo-1', tenantId: T1, productId: 'p-cafe', ingredientProductId: 'p-cafe-grano', quantity: 18, unit: 'g', sortOrder: 0 },
+      { id: 'rec-demo-2', tenantId: T1, productId: 'p-cafe', ingredientProductId: 'p-azucar', quantity: 10, unit: 'g', sortOrder: 1 },
+      { id: 'rec-demo-3', tenantId: T1, productId: 'p-capuchino', ingredientProductId: 'p-cafe-grano', quantity: 18, unit: 'g', sortOrder: 0 },
+      { id: 'rec-demo-4', tenantId: T1, productId: 'p-capuchino', ingredientProductId: 'p-leche', quantity: 150, unit: 'ml', sortOrder: 1 },
+      { id: 'rec-demo-5', tenantId: T1, productId: 'p-alitas', ingredientProductId: 'p-pollo', quantity: 400, unit: 'g', sortOrder: 0 },
+      { id: 'rec-demo-6', tenantId: T1, productId: 'p-tortas', extraId: 'x-torta-chorizo', ingredientProductId: 'p-chorizo', quantity: 30, unit: 'g', sortOrder: 0 },
+    ],
+    variantRecipeFactors: [
+      { id: 'factor-demo-7', tenantId: T1, productId: 'p-alitas', variantId: 'v-alitas-7', factor: 1.4 },
+      { id: 'factor-demo-10', tenantId: T1, productId: 'p-alitas', variantId: 'v-alitas-10', factor: 2 },
+    ],
+    recipeConsumptions: [],
+    restaurantTables: [1, 2, 3, 4, 5, 6].map((n) => ({
+      id: `mesa-demo-${n}`, tenantId: T1, branchId: 'br-1',
+      name: `Mesa ${n}`, capacity: n <= 2 ? 2 : 4, active: true,
+      sortOrder: n,
+    })),
     loyaltyCards: [
       { id: 'lc-1', tenantId: T1, customerId: 'c-1', stamps: 4, goal: 10, rewardsRedeemed: 0, active: true },
     ],

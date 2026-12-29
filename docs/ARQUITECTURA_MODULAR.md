@@ -239,3 +239,18 @@ en servidor y guardan snapshot en `operation_items.extras`. Detalle en
   017 tras los `services.ts` de cada módulo.
 - Estilos compartidos del bloque en `src/shared/finanzas.css` (tokens
   del sistema visual, teléfono primero).
+
+## Actualización 29-dic-2026: Bloque D (recetas y mesas)
+
+- Lógica pura compartida en `src/domain/recetas.ts` (unidades,
+  conversión, costo de receta/margen, necesidades y faltante) y
+  `src/domain/mesas.ts` (estado de mesa derivado del pedido); la usan
+  productos, ventas, pedidos, inventario y rentabilidad sin que los
+  módulos se importen entre sí. Espejo demo en
+  `src/application/recetas.ts`; en real mandan la RPC `save_recipe` y
+  los triggers de consumo/reversa de la migración 018.
+- `productos/RecetaEditor.tsx`: editor dentro del panel del producto
+  (destino base/variante con factor/extra/elección, costo en vivo).
+- `pedidos/MesasPanel.tsx`: vista visual de mesas dentro del módulo
+  pedidos; la entrada «Mesas» del registro abre la misma bandeja con
+  la vista del salón primero (sin duplicar el formulario de pedido).

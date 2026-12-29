@@ -1395,3 +1395,37 @@ paso a paso para el dueño, fórmula y límites:
   aplicar 017, republicar, verificar con cuentas reales y que Jordy
   capture sus primeras compras/gastos; después Bloque D (recetas y
   costeo).
+
+## Actualización 29-dic-2026 (Bloque D gastronomía avanzada, sin aplicar/republicar)
+
+Bloque D construido en local con migración
+`20261229001800_recetas_mesas.sql` **sin aplicar** a Supabase real y sin
+republicar (detalle en `docs/GASTRONOMIA_AVANZADA.md`):
+
+- **Recetas e ingredientes** en el editor del producto: destino base,
+  variante con factor (alitas 5=1, 7=1.4, 10=2), extra o elección;
+  unidades sencillas con conversión documentada (g↔kg, ml↔L,
+  cucharada=15 ml, porción=1 pieza); costo en vivo desde el costo de
+  compra del insumo, margen y % de costo visibles, «sin costo» sin
+  inventar; plantillas rápidas opcionales y ninguna receta inventada
+  para Panorama Café. Interruptor de existencias del producto terminado
+  para platillos con receta.
+- **Descuento de insumos** al cobrar en POS y al entregar el pedido
+  (triggers en BD, espejo demo), con consumo trazable y movimiento;
+  faltante registrado sin negativos silenciosos y sin bloquear por
+  defecto (configurable a bloquear en Inventario); reversa al cancelar
+  la venta. Rentabilidad usa costo de receta cuando existe.
+- **Mesas visuales**: módulo Mesas + vista en Pedidos (libre/ocupada/
+  pedido en curso, cuenta por mesa, abrir pedido en mesa con el mismo
+  formulario, crear/editar mesas con permiso de configuración).
+- Permisos reutilizados (productos/operaciones/configuración), RLS
+  deny-by-default, RPC `save_recipe` atómica, auditoría, aislamiento y
+  superadmin sin acceso; sin la 018 la app avisa en español y no se
+  rompe; demo etiquetada con receta y mesas de ejemplo.
+- Verificado en local: 201/201 pruebas unitarias (22 nuevas), lint
+  0 errores (1 aviso previo), build con base `/APP-LOXICHA-MUSE/`, SQL
+  embebido migraciones 001–018 + todas las pruebas (incl.
+  `recetas_mesas_tests.sql`) e `install.sql` desde cero en verde.
+  Siguiente paso: aplicar 018 (después de la 017), republicar, verificar
+  con cuentas reales y que Jordy capture sus recetas/mesas reales;
+  después Bloque E (agenda y citas).

@@ -19,7 +19,8 @@ export const MODULE_TABLE_MAP: Record<string, string[]> = {
     'product_choice_variant_limits'],
   inventario: ['inventory_stock', 'inventory_movements'],
   ventas: ['operations', 'operation_items', 'payments'],
-  gastronomia: ['operations', 'operation_items', 'restaurant_tables'],
+  gastronomia: ['operations', 'operation_items', 'restaurant_tables',
+    'recipe_ingredients', 'variant_recipe_factors', 'recipe_consumptions'],
   clientes: ['customers', 'loyalty_cards', 'loyalty_ledger'],
   proveedores: ['suppliers'],
   compras: ['purchases', 'purchase_items', 'purchase_payments'],
@@ -50,6 +51,8 @@ export interface StoreRow {
   contact_phone?: string | null; contact_whatsapp?: string | null;
   /** Portada/logo vista cliente (migración 014). */
   cover_image_url?: string | null; logo_image_url?: string | null;
+  /** Política de faltante de receta (migración 018). */
+  recipe_stock_policy?: 'avisar' | 'bloquear';
 }
 export interface BranchRow {
   id: string; store_id: string; name: string; address: string | null;
@@ -160,6 +163,8 @@ export interface InventoryMovementRow {
   created_at: string;
   /** Compra origen y costo unitario (migración 017). */
   purchase_id?: string | null; unit_cost?: number | null;
+  /** Consumo de receta origen (migración 018). */
+  recipe_consumption_id?: string | null;
 }
 export interface CashMovementRow {
   id: string; store_id: string; session_id: string;
@@ -229,6 +234,31 @@ export interface MemberPermissionRow {
 export interface RestaurantTableRow {
   id: string; store_id: string; branch_id: string; name: string;
   capacity: number; is_active: boolean;
+  /** Orden en la vista de mesas (migración 018). */
+  sort_order?: number;
+}
+/** Ingrediente de receta (migración 018, Bloque D). */
+export interface RecipeIngredientRow {
+  id: string; store_id: string; product_id: string;
+  variant_id: string | null; extra_id: string | null;
+  choice_option_id: string | null;
+  ingredient_product_id: string; quantity: number; unit: string;
+  sort_order: number;
+}
+export interface VariantRecipeFactorRow {
+  id: string; store_id: string; product_id: string;
+  variant_id: string; factor: number;
+}
+export interface RecipeConsumptionRow {
+  id: string; store_id: string; branch_id: string; operation_id: string;
+  operation_item_id: string | null; product_id: string | null;
+  ingredient_product_id: string;
+  source: 'base' | 'variante' | 'extra' | 'eleccion';
+  source_id: string | null; source_name: string;
+  needed_quantity: number; deducted_quantity: number;
+  shortfall_quantity: number; stock_unit: string;
+  unit_cost: number | null; status: 'registrado' | 'revertido';
+  created_at: string; reversed_at: string | null;
 }
 export interface SubscriptionRow {
   id: string; store_id: string; plan_id: string; status: string;
@@ -964,6 +994,13 @@ export interface StorePanelData {
   expenses?: ExpenseRow[];
   recurringExpenses?: RecurringExpenseRow[];
   finanzasAvailable?: boolean;
+  /** Bloque D (migración 018). Sin aplicarla, gastronomiaAvanzadaAvailable
+   * =false: recetas/mesas avisan en español y nada se sustituye por demo.
+   * Las mesas (restaurant_tables) existen desde la 002 y sí se leen. */
+  recipeIngredients?: RecipeIngredientRow[];
+  variantRecipeFactors?: VariantRecipeFactorRow[];
+  recipeConsumptions?: RecipeConsumptionRow[];
+  gastronomiaAvanzadaAvailable?: boolean;
 }
 
 /** Invitaciones de la tienda (RLS: solo staff.write). Sin token: solo hash en BD. */
@@ -1065,6 +1102,22 @@ export const supabasePanelRepository: SupabasePanelRepository = {
     } catch {
       finanzasAvailable = false;
     }
+    // Bloque D opcional: sin la migración 018 no hay recetas legibles;
+    // el panel avisa y el resto sigue funcionando igual que hoy.
+    let recipeIngredients: RecipeIngredientRow[] = [];
+    let variantRecipeFactors: VariantRecipeFactorRow[] = [];
+    let recipeConsumptions: RecipeConsumptionRow[] = [];
+    let gastronomiaAvanzadaAvailable = true;
+    try {
+      [recipeIngredients, variantRecipeFactors, recipeConsumptions] =
+        await Promise.all([
+          listRecipeIngredients(storeId),
+          listVariantRecipeFactors(storeId),
+          listRecipeConsumptions(storeId),
+        ]);
+    } catch {
+      gastronomiaAvanzadaAvailable = false;
+    }
     return { store, branches, categories, products, inventory, customers,
       suppliers, operations, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
@@ -1074,7 +1127,9 @@ export const supabasePanelRepository: SupabasePanelRepository = {
       invitations, memberDirectory,
       personasAvailable,
       purchases, purchaseItems, purchasePayments, expenseCategories,
-      expenses, recurringExpenses, finanzasAvailable };
+      expenses, recurringExpenses, finanzasAvailable,
+      recipeIngredients, variantRecipeFactors, recipeConsumptions,
+      gastronomiaAvanzadaAvailable };
   },
 };
 
@@ -1255,4 +1310,99 @@ export async function upsertRecurringExpense(input: {
   else if (input.createdBy) row.created_by = input.createdBy;
   return unwrap(await client().from('recurring_expenses')
     .upsert(row).select('*').single());
+}
+
+// Bloque D: recetas, descuento de insumos y mesas (migración 018) -----------
+export async function listRecipeIngredients(
+  storeId: string,
+): Promise<RecipeIngredientRow[]> {
+  return unwrap(await client().from('recipe_ingredients').select('*')
+    .eq('store_id', storeId).order('sort_order').limit(5000));
+}
+export async function listVariantRecipeFactors(
+  storeId: string,
+): Promise<VariantRecipeFactorRow[]> {
+  return unwrap(await client().from('variant_recipe_factors').select('*')
+    .eq('store_id', storeId).limit(2000));
+}
+export async function listRecipeConsumptions(
+  storeId: string,
+): Promise<RecipeConsumptionRow[]> {
+  return unwrap(await client().from('recipe_consumptions').select('*')
+    .eq('store_id', storeId).order('created_at', { ascending: false })
+    .limit(1000));
+}
+
+/**
+ * Guarda (reemplaza) la receta de un destino por RPC atómica (018):
+ * base, una variante (+ factor), un extra o una opción de elección.
+ * Lista vacía quita la receta de ese destino. Permiso en BD:
+ * products.write. Sin la migración, error claro en español.
+ */
+export async function saveRecipe(input: {
+  storeId: string; productId: string;
+  variantId?: string | null; extraId?: string | null;
+  choiceOptionId?: string | null; factor?: number | null;
+  ingredients: {
+    ingredient_product_id: string; quantity: number; unit: string;
+  }[];
+}): Promise<{ product_id: string; ingredients: number }> {
+  const result = await client().rpc('save_recipe', {
+    p_store_id: input.storeId,
+    p_product_id: input.productId,
+    p_variant_id: input.variantId ?? null,
+    p_extra_id: input.extraId ?? null,
+    p_choice_option_id: input.choiceOptionId ?? null,
+    p_factor: input.factor ?? null,
+    p_ingredients: input.ingredients,
+  });
+  if (result.error) {
+    if (/does not exist|schema cache|could not find/i
+      .test(result.error.message)) {
+      throw new Error('Las recetas aún no están activadas en el servidor '
+        + '(falta aplicar la migración 018). No se guardó nada.');
+    }
+    throw new Error(friendlySupabaseError(result.error.message));
+  }
+  return result.data as { product_id: string; ingredients: number };
+}
+
+/** Mesa del salón: crear/editar/desactivar (RLS settings.write, 002/018). */
+export async function upsertRestaurantTable(input: {
+  id?: string; storeId: string; branchId: string; name: string;
+  capacity?: number; isActive?: boolean; sortOrder?: number;
+}): Promise<RestaurantTableRow> {
+  const row: Record<string, unknown> = {
+    store_id: input.storeId, branch_id: input.branchId, name: input.name,
+    capacity: input.capacity ?? 2, is_active: input.isActive ?? true,
+  };
+  if (input.sortOrder !== undefined) row.sort_order = input.sortOrder;
+  if (input.id) row.id = input.id;
+  const result = await client().from('restaurant_tables')
+    .upsert(row).select('*').single();
+  if (result.error && input.sortOrder !== undefined
+      && /sort_order|schema cache/i.test(result.error.message)) {
+    // Sin la 018 la mesa se guarda sin orden; la vista ordena por nombre.
+    delete row.sort_order;
+    return unwrap(await client().from('restaurant_tables')
+      .upsert(row).select('*').single());
+  }
+  return unwrap(result);
+}
+
+/** Política de faltante de insumos (stores.recipe_stock_policy, 018). */
+export async function setRecipeStockPolicy(
+  storeId: string, policy: 'avisar' | 'bloquear',
+): Promise<void> {
+  const result = await client().from('stores')
+    .update({ recipe_stock_policy: policy }).eq('id', storeId)
+    .select('id').single();
+  if (result.error) {
+    if (/recipe_stock_policy|schema cache|does not exist/i
+      .test(result.error.message)) {
+      throw new Error('Esta opción aún no está activada en el servidor '
+        + '(falta aplicar la migración 018). No se guardó nada.');
+    }
+    throw new Error(friendlySupabaseError(result.error.message));
+  }
 }

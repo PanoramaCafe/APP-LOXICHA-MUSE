@@ -53,8 +53,9 @@ export function ReportesPanel({ ctx }: { ctx: Ctx }) {
       <h1>Reportes</h1>
       <p className="page-intro">
         Cuánto vendiste, cuánto cobraste, cuánto te costó lo vendido y
-        cuánto gastaste. La utilidad es <strong>estimada</strong>: usa el
-        costo promedio vigente de cada producto.
+        cuánto gastaste. La utilidad es <strong>estimada</strong>: si el
+        producto tiene receta usa el costo de sus ingredientes; si no, el
+        costo promedio vigente del producto.
         {ctx.source === 'demo'
           && ' Estás en la demostración con datos de ejemplo.'}
       </p>
@@ -199,10 +200,12 @@ export function ReportesPanel({ ctx }: { ctx: Ctx }) {
           )}
         </div>
         <p className="muted small">
-          Límites: el costo usa el promedio vigente (cambia con cada
-          compra) y no incluye el costo de extras ni de insumos de recetas
-          todavía. Los pedidos cuentan como venta al entregarse; el cobro
-          puede ser antes o después.
+          Límites: el costo usa el promedio vigente de cada insumo o
+          producto (cambia con cada compra) y la receta capturada hoy,
+          no la histórica de cada venta. Extras y elecciones solo suman
+          costo si tienen su propio ingrediente en la receta. Los pedidos
+          cuentan como venta al entregarse; el cobro puede ser antes o
+          después.
         </p>
       </div>
 

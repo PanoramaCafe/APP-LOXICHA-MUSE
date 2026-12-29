@@ -600,3 +600,28 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   `compras_gastos_tests.sql` e `install.sql` desde cero en verde, lint
   0 errores, build con base `/APP-LOXICHA-MUSE/`. Detalle:
   `docs/COMPRAS_GASTOS_RENTABILIDAD.md`.
+
+## [2026-12-29] — Bloque D: gastronomía avanzada (recetas, insumos, mesas)
+
+**Categoría:** Funcionalidad / gastronomía.
+
+### Cambios realizados
+
+- Recetas e ingredientes en el editor del producto: base, variante con
+  factor (alitas 5/7/10), extra y elección con costo opcional; unidades
+  sencillas con conversión documentada; costo en vivo desde compras,
+  margen y % de costo, «sin costo» sin inventar; plantillas rápidas.
+- Descuento trazable de insumos al cobrar en POS y al entregar el
+  pedido; faltante registrado sin negativos silenciosos, aviso previo
+  en POS/pedidos y política configurable avisar/bloquear; reversa al
+  cancelar la venta. Rentabilidad con costo de receta cuando existe.
+- Mesas visuales del salón (libre/ocupada/pedido en curso, cuenta,
+  abrir pedido en mesa, crear/editar mesas) reutilizando Pedidos.
+- Migración `20261229001800_recetas_mesas.sql` (tablas, RLS, RPC
+  `save_recipe`, triggers de consumo/reversa, auditoría) e
+  `install.sql` regenerado (00100–01800). **Sin aplicar** a Supabase
+  real ni republicar: lo hace el agente principal tras verificar.
+- Pruebas: 201/201 unitarias (22 nuevas), SQL embebido 001–018 +
+  `recetas_mesas_tests.sql` e `install.sql` desde cero en verde, lint
+  0 errores, build con base `/APP-LOXICHA-MUSE/`. Detalle:
+  `docs/GASTRONOMIA_AVANZADA.md`.

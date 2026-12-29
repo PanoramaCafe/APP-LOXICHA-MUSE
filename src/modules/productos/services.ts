@@ -6,6 +6,8 @@
 export {
   adjustInventory as adjustInventoryRemote,
   importCatalog,
+  saveRecipe,
+  setRecipeStockPolicy,
   saveCatalogProduct,
   upsertCategory,
   upsertProduct,

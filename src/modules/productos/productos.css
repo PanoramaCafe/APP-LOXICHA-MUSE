@@ -233,3 +233,13 @@
   display: grid; gap: var(--e3); margin-bottom: var(--e3);
   grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
 }
+
+/* Bloque D: editor de receta compacto, teléfono primero. */
+.recipe-editor { display: flex; flex-direction: column; gap: var(--e3); }
+.recipe-row { align-items: end; }
+.recipe-line-cost { font-weight: 800; color: var(--cafe-800); min-width: 64px; }
+.recipe-summary {
+  background: var(--cafe-50); border: 1px solid var(--linea-suave);
+  border-radius: var(--radio-sm); padding: var(--e3);
+  font-size: var(--texto-sm);
+}

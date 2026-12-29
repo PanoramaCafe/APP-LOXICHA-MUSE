@@ -8,9 +8,11 @@
 //   (entregados), por fecha de la operación. Es lo vendido, no lo cobrado.
 // * Cobros del periodo: pagos registrados (payments) en el periodo, por
 //   fecha de cobro y método. Un pedido puede cobrarse antes de entregarse.
-// * Costo de lo vendido: cantidad vendida × costo promedio ponderado
-//   VIGENTE del producto (products.cost). Es estimado: el promedio cambia
-//   con cada compra y no incluye costo de extras/elecciones (Bloque D).
+// * Costo de lo vendido: cantidad vendida × costo por unidad. Con receta
+//   (Bloque D) manda el costo de la receta (ingredientes × costo de
+//   compra vigente, factor de variante y extras/elecciones con receta);
+//   sin receta, el costo promedio ponderado VIGENTE del producto
+//   (products.cost). Es estimado: el promedio cambia con cada compra.
 // * Gastos: gastos registrados (no cancelados) por fecha del gasto.
 // * Utilidad estimada = ventas − costo de lo vendido conocido − gastos.
 //   Si algún producto vendido no tiene costo registrado, la utilidad real
@@ -21,9 +23,10 @@
 //   + gastos). El movimiento neto de caja es solo el efectivo registrado
 //   en caja (cash_movements), otra cifra distinta.
 import type {
-  DB, Expense, Operation, Product, Purchase, Sale,
+  DB, Expense, Operation, Product, Purchase, Sale, SaleItem,
 } from './types';
 import { round2 } from './types';
+import { soldLineUnitCost } from './recetas';
 
 export const DEFAULT_EXPENSE_CATEGORIES = [
   'Renta', 'Luz', 'Agua', 'Gas', 'Nómina', 'Transporte',
@@ -140,6 +143,7 @@ const inPeriod = (date: string, from: string, to: string): boolean =>
 
 interface SoldLine {
   productId: string; name: string; quantity: number; amount: number;
+  item: SaleItem;
 }
 
 /**
@@ -199,7 +203,7 @@ export function profitabilityReport(
     for (const i of s.items) {
       lines.push({
         productId: i.productId, name: i.name, quantity: i.quantity,
-        amount: round2(i.quantity * i.unitPrice),
+        amount: round2(i.quantity * i.unitPrice), item: i,
       });
     }
   }
@@ -207,7 +211,7 @@ export function profitabilityReport(
     for (const i of o.items) {
       lines.push({
         productId: i.productId, name: i.name, quantity: i.quantity,
-        amount: round2(i.quantity * i.unitPrice),
+        amount: round2(i.quantity * i.unitPrice), item: i,
       });
     }
   }
@@ -216,9 +220,13 @@ export function profitabilityReport(
   let costOfGoods = 0;
   for (const line of lines) {
     const product = productById.get(line.productId);
-    const hasCost = !!product && product.cost > 0;
+    // Bloque D: receta cuando existe; si no, costo directo; si falta
+    // algún costo, la línea queda «sin costo registrado» (no se inventa).
+    const unitCost = product
+      ? soldLineUnitCost(db, tenantId, line.item) : null;
+    const hasCost = unitCost !== null;
     const lineCost = hasCost
-      ? round2(line.quantity * (product?.cost ?? 0)) : 0;
+      ? round2(line.quantity * (unitCost ?? 0)) : 0;
     costOfGoods = round2(costOfGoods + lineCost);
     const key = line.productId || line.name;
     const cur = byProduct.get(key) ?? {

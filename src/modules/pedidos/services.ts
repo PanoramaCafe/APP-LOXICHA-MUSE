@@ -10,4 +10,5 @@ export {
   refundOperationRemote,
   transitionOperation as transitionOperationRemote,
   upsertProduct,
+  upsertRestaurantTable,
 } from '../../infrastructure/supabaseRepository';

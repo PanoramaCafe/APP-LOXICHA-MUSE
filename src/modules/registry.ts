@@ -16,7 +16,7 @@ import { catalogLabel } from '../shared/catalogLabels';
 import { DashboardPanel } from './resumen';
 import { InventarioPanel, ProductosPanel } from './productos';
 import { PosPanel } from './ventas';
-import { PedidosPanel } from './pedidos';
+import { MesasView, PedidosPanel } from './pedidos';
 import { ClientesPanel, LealtadPanel } from './clientes';
 import { ProveedoresPanel } from './proveedores';
 import { ComprasPanel } from './compras';
@@ -32,6 +32,8 @@ export const PANEL_MODULES: PanelModuleDef[] = [
   { id: 'inventario', label: 'Inventario', shortLabel: 'Inventario', icon: 'inventario', moduleKey: 'inventario', permission: 'inventario.ver', component: InventarioPanel },
   { id: 'ventas', label: 'Ventas / POS', shortLabel: 'Vender', icon: 'ventas', moduleKey: 'ventas', permission: 'ventas.ver', primary: true, component: PosPanel },
   { id: 'gastronomia', label: 'Pedidos y cocina', shortLabel: 'Pedidos', icon: 'gastronomia', moduleKey: 'gastronomia', permission: 'operaciones.ver', primary: true, component: PedidosPanel },
+  // Bloque D: mesas del salón (misma bandeja de pedidos, vista visual).
+  { id: 'mesas', label: 'Mesas', shortLabel: 'Mesas', icon: 'mesas', moduleKey: 'gastronomia', permission: 'operaciones.ver', component: MesasView },
   { id: 'clientes', label: 'Clientes', shortLabel: 'Clientes', icon: 'clientes', moduleKey: 'clientes', permission: 'clientes.ver', component: ClientesPanel },
   { id: 'lealtad', label: 'Lealtad / Sellos', shortLabel: 'Sellos', icon: 'lealtad', moduleKey: 'clientes', permission: 'clientes.ver', component: LealtadPanel },
   { id: 'proveedores', label: 'Proveedores', shortLabel: 'Proveedores', icon: 'proveedores', moduleKey: 'proveedores', permission: 'proveedores.ver', ownerOnly: true, component: ProveedoresPanel },

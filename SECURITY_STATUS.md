@@ -870,3 +870,20 @@ La auditoría podrá considerarse cerrada cuando:
   verificar RLS/RPC/storage con cuentas reales (owner/admin/staff/
   inventario/cliente/anon) contra PostgREST. Seguridad sigue sin
   certificar.
+
+## Actualización 29-dic-2026 (Bloque D, migración 018 sin aplicar)
+
+- Recetas/consumos: RLS deny-by-default con solo lectura por permiso
+  reutilizado (`products.read`/`inventory.read`/`operations.read`);
+  escritura solo por RPC `save_recipe` (`products.write`, atómica,
+  pertenencia multiempresa, unidad convertible, sin ciclos) y por
+  triggers `security definer` de consumo/reversa con `search_path`
+  fijo. Mesas: lectura `operations.read`, edición `settings.write`
+  (políticas existentes desde la 002). Política de faltante:
+  `settings.write`. Superadministrador y anon sin acceso a recetas,
+  consumos ni factores (probado en Postgres embebido junto con
+  aislamiento entre tiendas y staff sin permiso).
+- Sin la migración aplicada, la app avisa en español y no sustituye
+  datos reales por demo. Pendiente: aplicar 018 al proyecto real y
+  verificar RLS/RPC/triggers con cuentas reales. Seguridad sigue sin
+  certificar.

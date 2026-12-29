@@ -29,9 +29,9 @@ interface DashboardLayoutProps {
 // Solo se fija aquí el orden visual de la barra lateral (ventas y pedidos
 // primero, como en una app de delivery).
 const NAV_ORDER: PanelTab[] = [
-  "dashboard", "ventas", "gastronomia", "productos", "inventario",
-  "clientes", "lealtad", "proveedores", "caja", "reportes", "personal",
-  "planes", "configuracion",
+  "dashboard", "ventas", "gastronomia", "mesas", "productos", "inventario",
+  "compras", "gastos", "clientes", "lealtad", "proveedores", "caja",
+  "reportes", "personal", "planes", "configuracion",
 ];
 
 const NAV_ITEMS: PanelModuleDef[] = NAV_ORDER

@@ -68,15 +68,20 @@ describe('RBAC + ABAC', () => {
 describe('ventas, inventario y caja', () => {
   it('confirmar venta descuenta inventario y deja movimiento; cancelar revierte', () => {
     const db = seedDB();
-    const before = db.products.find((p) => p.id === 'p-cafe')!.stock;
+    // Bloque D: el café demo lleva receta y no existencias de tazas;
+    // se descuentan grano (18 g × 2) y azúcar (10 g × 2).
+    const granoBefore = db.products.find((p) => p.id === 'p-cafe-grano')!.stock;
     const sale = createSale(db, { tenantId: T1, branchId: 'br-1', userId: 'u-staff', discount: 5,
       paymentMethod: 'efectivo', taxRate: 0,
       items: [{ productId: 'p-cafe', name: 'Café', quantity: 2, unitPrice: 45 }] });
     expect(sale.total).toBe(85);
-    expect(db.products.find((p) => p.id === 'p-cafe')!.stock).toBe(before - 2);
-    expect(db.movements.some((m) => m.type === 'venta' && m.quantity === -2)).toBe(true);
+    expect(db.products.find((p) => p.id === 'p-cafe-grano')!.stock)
+      .toBeCloseTo(granoBefore - 0.036, 6);
+    expect(db.movements.some((m) => m.type === 'receta'
+      && m.productId === 'p-cafe-grano')).toBe(true);
     cancelSale(db, T1, sale.id, 'u-owner');
-    expect(db.products.find((p) => p.id === 'p-cafe')!.stock).toBe(before);
+    expect(db.products.find((p) => p.id === 'p-cafe-grano')!.stock)
+      .toBeCloseTo(granoBefore, 6);
     expect(() => cancelSale(db, T1, sale.id, 'u-owner')).toThrow(/ya está cancelada/);
   });
   it('venta sin existencias se rechaza sin tocar inventario', () => {

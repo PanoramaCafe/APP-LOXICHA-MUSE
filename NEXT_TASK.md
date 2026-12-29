@@ -879,3 +879,27 @@ modificadores operativos, mesas visuales, disponibilidad por horario),
 salvo que Jordy priorice otra cosa. Pendiente anotado sin fingir:
 paginar compras/gastos por periodo en servidor cuando un negocio supere
 los 1,000 registros recientes que hoy carga el panel.
+
+## Actualización 29-dic-2026 — Bloque D construido en local (sin aplicar)
+
+Gastronomía avanzada construida y probada en local (migración
+`20261229001800_recetas_mesas.sql`, 201/201 unitarias, SQL embebido e
+`install.sql` en verde; detalle en `docs/GASTRONOMIA_AVANZADA.md`).
+**Pendiente del coordinador/agente principal, en orden:**
+
+1. Aplicar la migración 018 a MUSE APP (después de la 017).
+2. Republicar la app y entregar el link.
+3. Verificar con cuentas reales (owner/admin/staff/cliente/anon):
+   receta de un producto real, venta POS con descuento de insumos,
+   pedido en mesa entregado, cancelación de venta con reversa,
+   faltante registrado y mesas del salón.
+4. Jordy captura sus primeras recetas reales (cantidades suyas, sin
+   inventar) y da de alta las mesas de Panorama Café; revisa el margen
+   por platillo y si la política de faltante queda en «avisar».
+
+**Siguiente bloque de desarrollo: E — agenda y citas** (servicios con
+duración, profesionales, disponibilidad, citas con estados propios,
+sin expediente clínico), salvo que Jordy priorice otra cosa.
+Pendientes anotados sin fingir: disponibilidad por horario,
+descuento al preparar (hoy al cobrar/entregar) y paginar
+compras/gastos/consumos por periodo en servidor.
