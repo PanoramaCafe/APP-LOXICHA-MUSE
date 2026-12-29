@@ -16,7 +16,7 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--toque);
-  padding: 10px 18px;
+  padding: var(--e2) var(--e4);
   border-radius: var(--radio-pill);
   background: var(--cafe-700);
   color: #fff;

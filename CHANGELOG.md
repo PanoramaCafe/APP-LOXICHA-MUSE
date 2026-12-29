@@ -522,3 +522,31 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   pedido + detalle completo con llamar/WhatsApp y siguiente estado.
 - CSV agrupado de Panorama Café y script idempotente de desactivación de
   originales. Detalle: `docs/MENU_AGRUPADO_EXTRAS.md`.
+
+## [2026-12-29] — Rediseño visual compacto (panel y menú)
+
+**Categoría:** Presentación / experiencia de uso.
+
+### Cambios realizados
+
+- Tokens compactos en `src/index.css`: fondo claro, bordes finos, sombras
+  mínimas, sin degradados, esquinas 8–12px, texto base 14–16px, títulos
+  de página 20–22px, espaciado en múltiplos de 4px, toque mínimo 44px.
+  Café/terracota solo en acentos y acciones. Una familia tipográfica y
+  el juego de iconos SVG propio (`atras` y `chevron` nuevos).
+- Panel: un solo encabezado con nombre del negocio y menú de usuario;
+  fuera saludos duplicados, banner, «Datos reales · Supabase» y texto
+  sobre RLS (la demo conserva su etiqueta de demostración). Lateral
+  angosto claro; teléfono con 4 accesos + «Más». Indicadores 4 en
+  computadora y 2×2 en teléfono. Stock: solo total + «Ver inventario»;
+  mínimo 0 (sin configurar) ya no se marca «por acabarse».
+- Tienda pública y primera pantalla: lista compacta con «+» (agrega
+  directo si es simple; despliega opciones/extras/comentarios si los
+  tiene), descripción máx. 2 líneas, sin inicial si no hay foto, nombre
+  y «Abierto» una sola vez, agrupado por categoría con buscador y
+  pestañas fijas. Promociones y sucursales debajo del menú.
+- Nuevo `docs/SISTEMA_VISUAL.md` con tokens, contraste y cálculo de
+  alturas (5 productos sin desplazarse en 360×740).
+- Sin cambios de lógica, datos, rutas, permisos ni textos de cobro.
+  Verificación: 107/107 pruebas, lint 0 errores, build con base
+  `/APP-LOXICHA-MUSE/` y preview local 200. Sin aplicar ni republicar.

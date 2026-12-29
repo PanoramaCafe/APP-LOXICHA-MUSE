@@ -53,7 +53,7 @@ function DemoAccount() {
     () => loadDemoFavorites());
   return (
     <main className="wrap">
-      <p><Link to="/marketplace">← Todas las tiendas</Link></p>
+      <p><Link to="/marketplace"><Icon name="atras" size={18} /> Todas las tiendas</Link></p>
       <section className="card">
         <h1>Mi cuenta <span className="badge">Demostración</span></h1>
         <p className="muted">
@@ -121,7 +121,7 @@ function AccountAuth() {
 
   return (
     <main className="wrap">
-      <p><Link to="/marketplace">← Todas las tiendas</Link></p>
+      <p><Link to="/marketplace"><Icon name="atras" size={18} /> Todas las tiendas</Link></p>
       <section className="card">
         <h1>Mi cuenta</h1>
         <p className="muted">
@@ -274,7 +274,7 @@ function AccountHome({ userId, email, metadataName }: {
 
   return (
     <main className="wrap">
-      <p><Link to="/marketplace">← Todas las tiendas</Link></p>
+      <p><Link to="/marketplace"><Icon name="atras" size={18} /> Todas las tiendas</Link></p>
       <section className="card">
         <div className="row spread">
           <h1>Mi cuenta</h1>

@@ -45,6 +45,8 @@ interface PanelAppProps {
   hideNav?: boolean;
   /** Pedido a enfocar en Pedidos y cocina (desde la alarma). */
   focusOperationId?: string | null;
+  /** Navegación del layout que lo embebe (panel real): accesos del resumen. */
+  onNavigateTab?: (tab: PanelTabKey) => void;
 }
 
 /**
@@ -58,6 +60,7 @@ export default function PanelApp({
   initialTab = 'dashboard', embedded = false, storeName, userRole,
   storeId, userId: remoteUserId, userEmail = '', isPlatformAdmin = false,
   forceDemo = false, hideNav = false, focusOperationId = null,
+  onNavigateTab,
 }: PanelAppProps) {
   const source = selectPanelDataSource({
     supabaseConfigured: isSupabaseConfigured,
@@ -148,18 +151,18 @@ export default function PanelApp({
   if (isRemote && loading && !raw) {
     return <main className="wrap" aria-busy="true">
       <h1>{storeName ?? 'Tu establecimiento'}</h1>
-      <p role="status"><span className="spinner" aria-hidden="true" /> Cargando datos reales desde Supabase…</p>
+      <p role="status"><span className="spinner" aria-hidden="true" /> Cargando tu negocio…</p>
       <div className="skeleton" aria-hidden="true">
+        <div className="skeleton-block" style={{ height: 72 }} />
         <div className="skeleton-block" style={{ height: 120 }} />
-        <div className="skeleton-block" style={{ height: 220 }} />
-        <div className="skeleton-block" style={{ height: 160 }} />
+        <div className="skeleton-block" style={{ height: 96 }} />
       </div></main>;
   }
   if (isRemote && loadError && !raw) {
     return <main className="wrap"><h1>APP RESTAURANTE</h1>
       <section className="card"><h2>No se pudieron cargar los datos</h2>
         <div className="notice error" role="alert"><Icon name="alerta" /><span>{loadError}</span></div>
-        <p className="muted">No se mostraron datos de demostración en su lugar: tus datos reales y la demo nunca se mezclan. Revisa tu conexión e inténtalo de nuevo.</p>
+        <p className="muted">No se mostraron datos de ejemplo en su lugar. Revisa tu conexión e inténtalo de nuevo.</p>
         <button className="primary" onClick={() => { setLoading(true); void reload(); }}>Reintentar</button>
       </section></main>;
   }
@@ -199,7 +202,7 @@ export default function PanelApp({
   if (!branch) return (
     <main className="wrap"><h1>{tenant.name}</h1>
       <section className="card"><h2>Sin sucursal activa</h2>
-        <p>Este establecimiento aún no tiene sucursales en Supabase. Crea la primera desde Configuración.</p>
+        <p>Este establecimiento aún no tiene sucursales. Crea la primera desde Configuración.</p>
         <ConfiguracionPanel ctx={{
           db, userId: user.id, tenant, branchId: '', mutate, notify, canDo,
           source, runRemote: isRemote ? runRemote : null, raw,
@@ -213,7 +216,8 @@ export default function PanelApp({
     source, runRemote: isRemote ? runRemote : null, raw,
     refreshRemote: isRemote ? reload : null,
     focusOperationId: focusOperationId ?? demoFocusOperationId,
-    onNavigate: hideNav ? undefined : (key) => { setTab(key); setMoreOpen(false); window.scrollTo({ top: 0 }); },
+    onNavigate: onNavigateTab ?? (hideNav ? undefined
+      : (key) => { setTab(key); setMoreOpen(false); window.scrollTo({ top: 0 }); }),
   };
 
   // Navegación y guardas salen del registro central de módulos: un módulo
@@ -230,45 +234,50 @@ export default function PanelApp({
     ?? visible[0]
     ?? (panelModuleById('configuracion') as PanelModuleDef);
   const activeTab = activeDef.id;
-  const primaryNav = visible.filter((def) => def.primary);
-  const roleLabel = user.isSuperAdmin ? 'Admin de plataforma'
-    : membership?.role === 'owner' ? 'Propietario'
-    : membership?.role === 'admin' ? 'Administrador'
-    : membership?.role === 'staff' ? 'Personal' : 'Sin membresía';
+  const primaryNav = visible.filter((def) => def.primary).slice(0, 4);
   const goTab = (key: PanelTabKey) => { setTab(key); setMoreOpen(false); window.scrollTo({ top: 0 }); };
   const ActiveModule = activeDef.component;
 
   return (
     <div className="shell">
-      <header className="topbar">
-        <div className="topbar-main">
-          <div className="topbar-brand">
-            <span className="topbar-mark" aria-hidden="true">AR</span>
-            <div>
-              <div className="topbar-title">Hola, {tenant.name}</div>
-              <div className="topbar-subtitle">
-                {tenant.sector} · {tenant.municipality}, {tenant.state} · {roleLabel}
+      {!embedded && (
+        <header className="topbar">
+          <div className="topbar-main">
+            <div className="topbar-brand">
+              <div>
+                <div className="topbar-title">{tenant.name}</div>
+                {!isRemote && (
+                  <div className="topbar-subtitle">
+                    Demostración: datos de ejemplo, se guardan solo en este navegador.
+                  </div>
+                )}
               </div>
+              {!isRemote && (
+                <span className="source-badge demo">
+                  Demostración · datos de ejemplo
+                </span>
+              )}
             </div>
-            <span className={`source-badge ${isRemote ? 'real' : 'demo'}`}>
-              {isRemote ? 'Datos reales · Supabase' : 'Demostración · datos de ejemplo'}
-            </span>
+            {!isRemote && (
+              <div className="top-controls">
+                <label>Ver como (demo, sin cuenta real)
+                  <select value={user.id} onChange={(e) => setDemoUserId(e.target.value)}>
+                    {db.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                </label>
+                <label>Establecimiento
+                  <select value={tenant.id} onChange={(e) => setTenantId(e.target.value)}>
+                    {tenants.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  </select>
+                </label>
+              </div>
+            )}
           </div>
-          {!embedded && !isRemote && (
-            <div className="top-controls">
-              <label>Ver como (demo, sin cuenta real)
-                <select value={user.id} onChange={(e) => setDemoUserId(e.target.value)}>
-                  {db.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                </select>
-              </label>
-              <label>Establecimiento
-                <select value={tenant.id} onChange={(e) => setTenantId(e.target.value)}>
-                  {tenants.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                </select>
-              </label>
-            </div>
-          )}
-          {isRemote && db.branches.length > 1 && (
+        </header>
+      )}
+      {isRemote && (db.branches.length > 1 || (loadError && raw)) && (
+        <div className="panel-toolbar">
+          {db.branches.length > 1 && (
             <div className="top-controls">
               <label>Sucursal activa
                 <select value={branch.id} onChange={(e) => setBranchId(e.target.value)}>
@@ -280,14 +289,11 @@ export default function PanelApp({
               </button>
             </div>
           )}
+          {loadError && raw && (
+            <p className="notice error" role="alert">La última actualización falló: {loadError}</p>
+          )}
         </div>
-        <p className="topbar-meta">
-          {isRemote
-            ? 'Estás trabajando con la información real de tu negocio. La seguridad la impone la base de datos (RLS + funciones protegidas).'
-            : 'Modo demostración: todo se guarda solo en este navegador y son datos de ejemplo, no de tu negocio.'}
-          {loadError && raw ? ` La última actualización falló: ${loadError}` : ''}
-        </p>
-      </header>
+      )}
       {!hideNav && (
         <>
           <nav className="nav" aria-label="Módulos">
@@ -321,7 +327,7 @@ export default function PanelApp({
               onClick={() => setMoreOpen(false)}>
               <div className="more-panel" onClick={(e) => e.stopPropagation()}>
                 <h2>Todos los módulos</h2>
-                <p className="muted small">{tenant.name} · {isRemote ? 'Datos reales' : 'Demostración'}</p>
+                {!isRemote && <p className="muted small">{tenant.name} · Demostración</p>}
                 <div className="more-grid">
                   {visible.map((def) => (
                     <button key={def.id} type="button" className={activeTab === def.id ? 'active' : ''}
@@ -331,7 +337,7 @@ export default function PanelApp({
                     </button>
                   ))}
                 </div>
-                <button type="button" style={{ width: '100%', marginTop: 16 }} onClick={() => setMoreOpen(false)}>Cerrar</button>
+                <button type="button" style={{ width: '100%', marginTop: 12 }} onClick={() => setMoreOpen(false)}>Cerrar</button>
               </div>
             </div>
           )}
@@ -415,7 +421,6 @@ export default function PanelApp({
           />
         </ModuleGuard>
       </main>
-      <footer className="wrap muted small">Plataforma SaaS multisectorial en construcción por etapas. Sin cobros reales ni integraciones conectadas en este bloque.</footer>
     </div>
   );
 }

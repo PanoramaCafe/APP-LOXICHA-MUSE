@@ -148,21 +148,20 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
                     ? `Elegir variante de ${x.name}, desde ${money(from, tenant.currency)}`
                     : `Agregar ${x.name}, ${money(x.price, tenant.currency)}`}>
                   {inCart > 0 && <span className="p-in-cart" aria-label={`${inCart} en el carrito`}>{inCart}</span>}
-                  <span className="p-visual" aria-hidden="true">{x.name.trim().charAt(0).toLocaleUpperCase('es-MX')}</span>
                   <span className="p-body">
                     <span className="p-name">{x.name}</span>
-                    <span className={`p-stock${x.kind === 'producto' && x.stock <= x.minStock ? ' low' : ''}`}>
+                    <span className={`p-stock${x.kind === 'producto' && x.minStock > 0 && x.stock <= x.minStock ? ' low' : ''}`}>
                       {x.kind === 'producto' ? (x.stock <= 0 ? 'Sin existencias' : `Quedan ${x.stock} ${x.unit}`) : 'Servicio'}
                     </span>
-                    <span className="p-price">{variants.length > 0 ? `desde ${money(from, tenant.currency)}` : money(x.price, tenant.currency)}</span>
                   </span>
+                  <span className="p-price">{variants.length > 0 ? `desde ${money(from, tenant.currency)}` : money(x.price, tenant.currency)}</span>
                   <span className="p-add" aria-hidden="true">+</span>
                 </button>
               );
             })}</div>
           ) : (
             <div className="empty-state">
-              <span className="empty-ico"><Icon name="productos" size={36} /></span>
+              <span className="empty-ico"><Icon name="productos" size={28} /></span>
               <strong>{products.length === 0 ? 'Aún no hay productos para vender' : 'Ningún producto coincide'}</strong>
               <p>{products.length === 0
                 ? 'Agrega tu primer producto en Menú / Catálogo y aparecerá aquí para venderlo.'
@@ -245,7 +244,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
           ))}
           {items.length === 0 && (
             <div className="empty-state">
-              <span className="empty-ico"><Icon name="ventas" size={32} /></span>
+              <span className="empty-ico"><Icon name="ventas" size={28} /></span>
               <strong>El carrito está vacío</strong>
               <p>Toca un producto de la lista para empezar la venta.</p>
             </div>
@@ -318,7 +317,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
           }}>Cancelar venta</button>}</td></tr>)}</tbody></table><p className="table-hint">Desliza la tabla hacia los lados para ver todas las columnas.</p>
         {sales.length === 0 && (
           <div className="empty-state">
-            <span className="empty-ico"><Icon name="ventas" size={32} /></span>
+            <span className="empty-ico"><Icon name="ventas" size={28} /></span>
             <strong>Sin ventas todavía</strong>
             <p>Tu primera venta aparecerá aquí con su folio, total y método de pago.</p>
           </div>

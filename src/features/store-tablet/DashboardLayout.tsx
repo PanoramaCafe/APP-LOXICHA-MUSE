@@ -62,9 +62,8 @@ export function DashboardLayout({
   const visibleItems = NAV_ITEMS.filter(
     (item) => !item.ownerOnly || isOwnerOrAdmin
   );
-  const primaryItems = visibleItems.filter((item) => item.primary);
+  const primaryItems = visibleItems.filter((item) => item.primary).slice(0, 4);
   const moreItems = visibleItems.filter((item) => !item.primary);
-  const activeItem = visibleItems.find((item) => item.id === activeTab);
   const activeInMore = moreItems.some((item) => item.id === activeTab);
 
   async function handleSignOut() {
@@ -88,27 +87,7 @@ export function DashboardLayout({
       style={accentColor ? ({ "--dashboard-accent": accentColor } as React.CSSProperties) : undefined}
     >
       <aside className="dashboard-sidebar">
-        <div className="dashboard-brand">
-          <div className="dashboard-brand-mark" aria-hidden="true">AR</div>
-          <div>
-            <strong>APP RESTAURANTE</strong>
-            <span>Panel de gestión</span>
-          </div>
-        </div>
-
-        <div className="dashboard-store">
-          <span className="dashboard-section-label">Tu negocio</span>
-          <strong>{storeName}</strong>
-          <span className="dashboard-role">
-            {ROLE_LABEL[userRole]}{isPlatformAdmin ? " · Admin de plataforma" : ""}
-          </span>
-          <span className="source-badge real" style={{ alignSelf: "flex-start" }}>
-            Datos reales · Supabase
-          </span>
-        </div>
-
         <nav className="dashboard-navigation" aria-label="Módulos del panel">
-          <span className="dashboard-section-label">Menú principal</span>
           {visibleItems.map((item) => (
             <button
               key={item.id}
@@ -122,33 +101,31 @@ export function DashboardLayout({
             </button>
           ))}
         </nav>
-
-        <div className="dashboard-sidebar-footer">
-          <span>{userEmail}</span>
-          <span>Establecimiento activo · ID {storeId.slice(0, 8)}</span>
-        </div>
       </aside>
 
       <div className="dashboard-main">
         <header className="dashboard-header">
-          <div>
-            <span className="dashboard-header-caption">{storeName}</span>
-            <h1>{activeItem ? moduleLabel(activeItem, storeSector) : "Panel"}</h1>
-          </div>
-          <div className="dashboard-account">
-            <div className="dashboard-account-info">
-              <strong>{userEmail}</strong>
-              <span>{ROLE_LABEL[userRole]} · Datos reales</span>
+          <strong className="dashboard-store-name">{storeName}</strong>
+          <details className="dashboard-user-menu">
+            <summary aria-label="Menú de usuario">
+              <Icon name="personal" size={20} />
+              <span className="dashboard-user-label">{userEmail}</span>
+            </summary>
+            <div className="dashboard-user-panel">
+              <span className="dashboard-user-email">{userEmail}</span>
+              <span className="dashboard-user-role">
+                {ROLE_LABEL[userRole]}{isPlatformAdmin ? " · Admin de plataforma" : ""}
+              </span>
+              <button
+                type="button"
+                className="dashboard-logout"
+                onClick={() => void handleSignOut()}
+                disabled={signingOut}
+              >
+                {signingOut ? "Saliendo…" : "Cerrar sesión"}
+              </button>
             </div>
-            <button
-              type="button"
-              className="dashboard-logout"
-              onClick={() => void handleSignOut()}
-              disabled={signingOut}
-            >
-              {signingOut ? "Saliendo…" : "Cerrar sesión"}
-            </button>
-          </div>
+          </details>
         </header>
 
         <main className="dashboard-content">
@@ -173,6 +150,7 @@ export function DashboardLayout({
             isPlatformAdmin={isPlatformAdmin}
             initialTab={activeTab}
             focusOperationId={focusOperationId}
+            onNavigateTab={goTo}
           />
         </main>
       </div>
@@ -212,7 +190,6 @@ export function DashboardLayout({
         >
           <div className="dashboard-more-panel" onClick={(e) => e.stopPropagation()}>
             <h2>Todos los módulos</h2>
-            <p className="more-store">{storeName} · {ROLE_LABEL[userRole]} · Datos reales</p>
             <div className="dashboard-more-grid">
               {visibleItems.map((item) => (
                 <button
@@ -241,7 +218,7 @@ export function DashboardLayout({
             <button
               type="button"
               className="dashboard-logout"
-              style={{ width: "100%", marginTop: 16 }}
+              style={{ width: "100%", marginTop: 12 }}
               onClick={() => setMoreOpen(false)}
             >
               Cerrar

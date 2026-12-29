@@ -37,7 +37,7 @@ export function ReportesPanel({ ctx }: { ctx: Ctx }) {
         <button onClick={csv}>Exportar ventas CSV</button>
         <button onClick={() => download(`reporte-${from}-a-${to}.json`, JSON.stringify(report, null, 2), 'application/json')}>Exportar reporte JSON</button>
       </div>
-      <div className="grid">
+      <div className="grid kpi-grid">
         <div className="card kpi-card verde"><p className="kpi-label"><Icon name="ventas" size={18} /> Ventas confirmadas</p><p className="kpi">{report.salesCount}</p><p className="muted">Canceladas: {report.cancelledCount}</p></div>
         <div className="card kpi-card"><p className="kpi-label"><Icon name="reportes" size={18} /> Ingresos brutos</p><p className="kpi">{money(report.grossIncome, tenant.currency)}</p><p className="muted">No son utilidades: no se restan costos ni gastos.</p></div>
         <div className="card kpi-card ambar"><p className="kpi-label"><Icon name="caja" size={18} /> Descuentos</p><p className="kpi">{money(report.discounts, tenant.currency)}</p><p className="muted">Impuesto incluido/cobrado: {money(report.tax, tenant.currency)}</p></div>
@@ -47,7 +47,7 @@ export function ReportesPanel({ ctx }: { ctx: Ctx }) {
         {report.topProducts.map((p) => <p key={p.name}>{p.name}: {p.quantity} · {money(p.amount, tenant.currency)}</p>)}
         {report.topProducts.length === 0 && <p className="muted">Sin ventas en el periodo.</p>}</div>
       <div className="card"><h3>Inventario y clientes (actual)</h3>
-        <p>Productos activos: {products.filter((p) => p.active).length} · Con stock bajo: {products.filter((p) => p.kind === 'producto' && p.stock <= p.minStock).length} · Clientes registrados: {customers.length}</p></div>
+        <p>Productos activos: {products.filter((p) => p.active).length} · Con stock bajo: {products.filter((p) => p.kind === 'producto' && p.minStock > 0 && p.stock <= p.minStock).length} · Clientes registrados: {customers.length}</p></div>
     </section>
   );
 }

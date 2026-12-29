@@ -76,13 +76,6 @@ export function StoreCard({ store, favorites, onNeedsLogin }: {
   return (
     <article className="market-store-card-wrap">
       <Link className="market-store-card" to={`/marketplace/${store.slug}`}>
-        <span
-          className="market-store-art"
-          style={store.accentColor ? { background: store.accentColor } : undefined}
-          aria-hidden="true"
-        >
-          {store.name.trim().charAt(0).toUpperCase()}
-        </span>
         <span className="market-store-body">
           <span className="market-store-top">
             <strong>{store.name}</strong>
@@ -171,7 +164,7 @@ function MarketplaceInner({ paramQuery, paramGroup }: {
     <main className="market-page">
       <header className="market-header">
         <div className="market-header-row">
-          <Link className="market-back" to="/">← Comida</Link>
+          <Link className="market-back" to="/"><Icon name="atras" size={18} /> Comida</Link>
           {demo && <span className="market-demo-badge">Demostración · tiendas de ejemplo</span>}
           <Link className="market-account-link" to="/cuenta">
             <Icon name="personal" size={18} /> Mi cuenta
@@ -355,7 +348,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   const catalog = demo ? demoMarketCatalog(slug)
     : (result.key === key ? result.catalog : undefined);
   const error = demo || result.key !== key ? null : result.error;
-  const [category, setCategory] = useState<string | null>(null);
+  const [menuQuery, setMenuQuery] = useState('');
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
   // Carrito de UNA sola tienda, persistido: si hay productos de otra
   // tienda, agregar aquí pide confirmar vaciar ese carrito (nunca mezcla).
@@ -452,7 +446,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   if (error) {
     return (
       <main className="market-page">
-        <Link className="market-back" to="/marketplace">← Todas las tiendas</Link>
+        <Link className="market-back" to="/marketplace"><Icon name="atras" size={18} /> Todas las tiendas</Link>
         <section className="market-state" role="alert">
           <h2>Algo salió mal</h2>
           <p>{error}</p>
@@ -467,7 +461,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   if (catalog === undefined) {
     return (
       <main className="market-page">
-        <Link className="market-back" to="/marketplace">← Todas las tiendas</Link>
+        <Link className="market-back" to="/marketplace"><Icon name="atras" size={18} /> Todas las tiendas</Link>
         <section className="market-state" aria-busy="true"><p>Cargando tienda…</p></section>
       </main>
     );
@@ -476,7 +470,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   if (catalog === null) {
     return (
       <main className="market-page">
-        <Link className="market-back" to="/marketplace">← Todas las tiendas</Link>
+        <Link className="market-back" to="/marketplace"><Icon name="atras" size={18} /> Todas las tiendas</Link>
         <section className="market-state">
           <h2>Esta tienda no está disponible</h2>
           <p>Puede que aún no active su tienda pública o que la dirección haya cambiado.</p>
@@ -489,9 +483,23 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   const { store } = catalog;
   const place = [store.locality, store.municipality, store.state].filter(Boolean).join(', ');
   const promotions = activePromotions(catalog.promotions);
-  const products = category
-    ? catalog.products.filter((p) => p.categoryId === category)
-    : catalog.products;
+  const menuNeedle = menuQuery.trim().toLocaleLowerCase('es-MX');
+  const matchesMenu = (p: (typeof catalog.products)[number]) => !menuNeedle
+    || p.name.toLocaleLowerCase('es-MX').includes(menuNeedle)
+    || (p.description ?? '').toLocaleLowerCase('es-MX').includes(menuNeedle);
+  const groupedProducts = [
+    ...catalog.categories.map((cat) => ({
+      id: cat.id, name: cat.name,
+      items: catalog.products.filter(
+        (p) => p.categoryId === cat.id && matchesMenu(p)),
+    })),
+    {
+      id: 'sin-categoria', name: 'Otros',
+      items: catalog.products.filter((p) => matchesMenu(p)
+        && !catalog.categories.some((c) => c.id === p.categoryId)),
+    },
+  ].filter((group) => group.items.length > 0);
+  const products = groupedProducts.flatMap((group) => group.items);
   const canOrder = canRequestFromStore(store);
   const paymentMethod: PublicPaymentMethod = selectedMethod
     && store.paymentMethods.includes(selectedMethod)
@@ -637,106 +645,73 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   return (
     <main className="market-page">
       <div className="market-header-row">
-        <Link className="market-back" to="/marketplace">← Todas las tiendas</Link>
-        <Link className="market-account-link" to="/cuenta">
-          <Icon name="personal" size={18} /> Mi cuenta
-        </Link>
+        <Link className="market-back" to="/marketplace"><Icon name="atras" size={18} /> Todas las tiendas</Link>
+        <span className="market-header-actions">
+          <FavoriteButton
+            storeId={store.id} storeName={store.name} storeSlug={store.slug}
+            favorites={favorites} onNeedsLogin={() => navigate('/cuenta')}
+          />
+          <Link className="market-account-link" to="/cuenta">
+            <Icon name="personal" size={18} /> Mi cuenta
+          </Link>
+        </span>
       </div>
 
-      <header className="market-store-hero">
-        <span
-          className="market-store-art large"
-          style={store.accentColor ? { background: store.accentColor } : undefined}
-          aria-hidden="true"
-        >
-          {store.name.trim().charAt(0).toUpperCase()}
-        </span>
-        <div>
-          <div className="market-store-top">
-            <h1>{store.name}</h1>
-            <StoreBadge store={store} />
-          </div>
-          <p className="market-store-meta">{sectorLabel(store.sector)}{place ? ` · ${place}` : ''}</p>
-          {store.description && <p>{store.description}</p>}
-          {store.schedule && <p className="market-store-schedule">Horario: {store.schedule}</p>}
-          {canOrder && (
-            <span className="market-requests-badge">Acepta pedidos en línea</span>
-          )}
-          {offered.length > 0 && (
-            <p className="market-delivery-info">
-              {offered.map((f) => FULFILLMENT_SHORT_LABELS[f]).join(' · ')}
-              {store.offersDelivery && (
-                <> · Envío {money(store.deliveryFee)}
-                  {store.deliveryMinimum > 0
-                    ? ` · Mínimo ${money(store.deliveryMinimum)}` : ''}
-                  {store.deliveryZones
-                    ? ` · Zonas: ${store.deliveryZones}` : ''}</>
-              )}
-              {store.prepTimeMinutes !== null
-                ? ` · Preparación aprox. ${store.prepTimeMinutes} min` : ''}
-            </p>
-          )}
-          {(telLink(store.contactPhone)
-            || whatsappLink(store.contactWhatsapp, '')) && (
-            <p className="market-contact-actions">
-              {telLink(store.contactPhone) && (
-                <a className="market-secondary-btn"
-                  href={telLink(store.contactPhone) ?? undefined}>
-                  Llamar al negocio
-                </a>
-              )}
-              {whatsappLink(
-                store.contactWhatsapp,
-                `Hola ${store.name}, tengo una duda.`) && (
-                <a className="market-secondary-btn" target="_blank"
-                  rel="noreferrer"
-                  href={whatsappLink(
-                    store.contactWhatsapp,
-                    `Hola ${store.name}, tengo una duda.`) ?? undefined}>
-                  WhatsApp
-                </a>
-              )}
-            </p>
-          )}
-          {demo && <span className="market-demo-badge">Demostración · tienda de ejemplo</span>}
+      <header className="market-store-head">
+        <div className="market-store-top">
+          <h1>{store.name}</h1>
+          <StoreBadge store={store} />
         </div>
-        <FavoriteButton
-          storeId={store.id} storeName={store.name} storeSlug={store.slug}
-          favorites={favorites} onNeedsLogin={() => navigate('/cuenta')}
-        />
+        <p className="market-store-meta">
+          {sectorLabel(store.sector)}{place ? ` · ${place}` : ''}
+          {store.schedule ? ` · ${store.schedule}` : ''}
+        </p>
+        {store.description && (
+          <p className="market-store-desc">{store.description}</p>
+        )}
+        {(canOrder || offered.length > 0) && (
+          <p className="market-delivery-info">
+            {canOrder ? 'Acepta pedidos en línea' : ''}
+            {canOrder && offered.length > 0 ? ' · ' : ''}
+            {offered.map((f) => FULFILLMENT_SHORT_LABELS[f]).join(' · ')}
+            {store.offersDelivery && (
+              <> · Envío {money(store.deliveryFee)}
+                {store.deliveryMinimum > 0
+                  ? ` · Mínimo ${money(store.deliveryMinimum)}` : ''}
+                {store.deliveryZones
+                  ? ` · Zonas: ${store.deliveryZones}` : ''}</>
+            )}
+            {store.prepTimeMinutes !== null
+              ? ` · Preparación aprox. ${store.prepTimeMinutes} min` : ''}
+          </p>
+        )}
+        {(telLink(store.contactPhone)
+          || whatsappLink(store.contactWhatsapp, '')) && (
+          <p className="market-contact-actions">
+            {telLink(store.contactPhone) && (
+              <a className="market-secondary-btn"
+                href={telLink(store.contactPhone) ?? undefined}>
+                Llamar al negocio
+              </a>
+            )}
+            {whatsappLink(
+              store.contactWhatsapp,
+              `Hola ${store.name}, tengo una duda.`) && (
+              <a className="market-secondary-btn" target="_blank"
+                rel="noreferrer"
+                href={whatsappLink(
+                  store.contactWhatsapp,
+                  `Hola ${store.name}, tengo una duda.`) ?? undefined}>
+                WhatsApp
+              </a>
+            )}
+          </p>
+        )}
+        {demo && <span className="market-demo-badge">Demostración · tienda de ejemplo</span>}
       </header>
 
-      {catalog.branches.length > 0 && (
-        <section className="market-branches" aria-label="Sucursales">
-          {catalog.branches.map((branch) => (
-            <p key={branch.id}>
-              <strong>{branch.name}</strong>{branch.address ? ` — ${branch.address}` : ''}
-            </p>
-          ))}
-        </section>
-      )}
-
-      {promotions.length > 0 && (
-        <section aria-label="Promociones vigentes">
-          <h2 className="market-section-title">Promociones</h2>
-          <div className="market-promos">
-            {promotions.map((promo) => (
-              <article key={promo.id} className="market-promo-card">
-                <strong>
-                  {promo.discountType === 'porcentaje'
-                    ? `${promo.discountValue}% de descuento`
-                    : `${money(promo.discountValue)} de descuento`}
-                </strong>
-                <span>{promo.name}</span>
-                {promo.description && <small>{promo.description}</small>}
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
       {!canOrder && (
-        <p className="market-note" role="note">
+        <p className="market-closed-note" role="note">
           {!store.isOpen
             ? 'La tienda está cerrada en este momento: puedes ver su catálogo y precios, pero los pedidos se envían cuando abra.'
             : 'Esta tienda aún no acepta pedidos en línea: puedes ver su catálogo y precios, y tu compra se hace directamente en el negocio.'}
@@ -793,98 +768,162 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         </section>
       )}
 
-      <h2 className="market-section-title">{catalogLabel(store.sector)}</h2>
-      {catalog.categories.length > 0 && (
-        <div className="market-chips" role="group" aria-label="Filtrar por categoría">
-          <button type="button" className={!category ? 'active' : ''} onClick={() => setCategory(null)}>
-            Todo
-          </button>
-          {catalog.categories.map((cat) => (
-            <button
-              key={cat.id} type="button"
-              className={category === cat.id ? 'active' : ''}
-              onClick={() => setCategory(category === cat.id ? null : cat.id)}
-            >
-              {cat.name}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="market-menu-tools">
+        <label className="market-search">
+          <Icon name="buscar" size={20} />
+          <span className="sr-only">
+            Buscar en {catalogLabel(store.sector).toLowerCase()} de {store.name}
+          </span>
+          <input
+            type="search" value={menuQuery}
+            onChange={(e) => setMenuQuery(e.target.value)}
+            placeholder={`Buscar en ${catalogLabel(store.sector).toLowerCase()}…`}
+          />
+        </label>
+        {groupedProducts.length > 1 && (
+          <div className="market-tabs" role="group" aria-label="Categorías">
+            {groupedProducts.map((group) => (
+              <button
+                key={group.id} type="button"
+                className={activeCategory === group.id ? 'active' : ''}
+                aria-current={activeCategory === group.id ? 'true' : undefined}
+                onClick={() => {
+                  setActiveCategory(group.id);
+                  document.getElementById(`categoria-${group.id}`)
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              >
+                {group.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {products.length === 0 ? (
         <section className="market-state">
-          <h2>Aún no hay productos publicados</h2>
-          <p>Esta tienda todavía no publica su {catalogLabel(store.sector).toLowerCase()}. Visítala en su local para conocer sus productos.</p>
+          <h2>{menuNeedle ? 'Nada coincide con tu búsqueda' : 'Aún no hay productos publicados'}</h2>
+          <p>{menuNeedle
+            ? 'Prueba con otro nombre o borra la búsqueda para ver todo.'
+            : `Esta tienda todavía no publica su ${catalogLabel(store.sector).toLowerCase()}. Visítala en su local para conocer sus productos.`}</p>
+          {menuNeedle && (
+            <button type="button" className="market-primary-btn"
+              onClick={() => setMenuQuery('')}>
+              Ver todo
+            </button>
+          )}
         </section>
-      ) : (
-        <section className="market-products" aria-label="Menú por grupos">
-          {products.map((product) => {
-            const expanded = expandedProductId === product.id;
-            const selection = selectionOf(product.id);
-            const inCart = cartGroupQuantity(cart, product.id);
-            const groupTotal = cartGroupTotal(cart, catalog.products, product.id);
-            const options = product.variants.length > 0
-              ? product.variants.map((v) => ({
-                id: v.id as string | null, name: v.name,
-                price: v.price, available: v.available,
-              }))
-              : [{
-                id: null as string | null, name: product.name,
-                price: product.price, available: product.available,
-              }];
-            return (
-              <article key={product.id} id={`grupo-${product.id}`}
-                className={`market-product-card market-group-card${product.available ? '' : ' unavailable'}${expanded ? ' expanded' : ''}`}>
-                <button
-                  type="button" className="market-group-head"
-                  aria-expanded={expanded}
-                  aria-controls={`grupo-detalle-${product.id}`}
-                  onClick={() => setExpandedProductId(
-                    expanded ? null : product.id)}
-                >
-                  {product.imageUrl ? (
-                    <img className="market-product-art" src={product.imageUrl} alt="" loading="lazy" />
-                  ) : (
-                    <span className="market-product-art initial" aria-hidden="true">
-                      {product.name.trim().charAt(0).toUpperCase()}
-                    </span>
-                  )}
-                  <span className="market-product-body">
-                    <strong>{product.name}</strong>
-                    {product.description && <small>{product.description}</small>}
-                    <span className="market-price">
-                      {product.variants.length > 0
-                        ? `desde ${money(marketFromPrice(product))}`
-                        : money(product.price)}
-                      {product.variants.length === 0 && product.unit && product.unit !== 'pieza'
-                        ? <small> / {product.unit}</small> : null}
-                    </span>
-                    <span className="market-group-meta">
-                      {product.variants.length > 0
-                        ? `${product.variants.length} opciones`
-                        : '1 opción'}
-                      {product.extras.length > 0
-                        ? ` · extras desde +${money(Math.min(...product.extras.map((e) => e.price)))}`
-                        : ''}
-                      {!product.available && (
-                        <span className="market-unavailable-badge"> No disponible</span>
+      ) : groupedProducts.map((group) => (
+        <section
+          key={group.id} id={`categoria-${group.id}`}
+          className="market-category" aria-label={group.name}
+        >
+          <h2 className="market-category-title">{group.name}</h2>
+          <div className="market-products">
+            {group.items.map((product) => {
+              const expanded = expandedProductId === product.id;
+              const selection = selectionOf(product.id);
+              const inCart = cartGroupQuantity(cart, product.id);
+              const groupTotal = cartGroupTotal(cart, catalog.products, product.id);
+              const options = product.variants.length > 0
+                ? product.variants.map((v) => ({
+                  id: v.id as string | null, name: v.name,
+                  price: v.price, available: v.available,
+                }))
+                : [{
+                  id: null as string | null, name: product.name,
+                  price: product.price, available: product.available,
+                }];
+              const simple = product.variants.length === 0
+                && product.extras.length === 0;
+              return (
+                <article key={product.id} id={`grupo-${product.id}`}
+                  className={`market-product-card market-group-card${product.available ? '' : ' unavailable'}${expanded ? ' expanded' : ''}`}>
+                  <div className="market-group-head">
+                    <button
+                      type="button" className="market-group-main"
+                      aria-expanded={expanded}
+                      aria-controls={`grupo-detalle-${product.id}`}
+                      onClick={() => setExpandedProductId(
+                        expanded ? null : product.id)}
+                    >
+                      {product.imageUrl && (
+                        <img className="market-product-art" src={product.imageUrl} alt="" loading="lazy" />
                       )}
-                      {inCart > 0 && (
-                        <span className="market-in-cart-badge">
-                          {' '}· {inCart} en tu pedido · {money(groupTotal)}
+                      <span className="market-product-body">
+                        <span className="market-product-line">
+                          <strong>{product.name}</strong>
+                          <span className="market-price">
+                            {product.variants.length > 0
+                              ? `desde ${money(marketFromPrice(product))}`
+                              : money(product.price)}
+                            {product.variants.length === 0 && product.unit && product.unit !== 'pieza'
+                              ? <small> / {product.unit}</small> : null}
+                          </span>
                         </span>
+                        {(product.description || product.variants.length > 0
+                          || product.extras.length > 0
+                          || !product.available || inCart > 0) && (
+                          <small className="market-product-desc">
+                            {product.description}
+                            {product.variants.length > 0 && (
+                              <span className="market-group-meta">
+                                {product.description ? ' · ' : ''}
+                                {product.variants.length} opciones
+                              </span>
+                            )}
+                            {product.extras.length > 0 && (
+                              <span className="market-group-meta">
+                                {(product.description || product.variants.length > 0) ? ' · ' : ''}
+                                extras desde +{money(Math.min(...product.extras.map((e) => e.price)))}
+                              </span>
+                            )}
+                            {!product.available && (
+                              <span className="market-unavailable-badge">
+                                {(product.description || product.variants.length > 0 || product.extras.length > 0) ? ' · ' : ''}
+                                No disponible
+                              </span>
+                            )}
+                            {inCart > 0 && (
+                              <span className="market-in-cart-badge">
+                                {(product.description || product.variants.length > 0 || product.extras.length > 0 || !product.available) ? ' · ' : ''}
+                                {inCart} en tu pedido · {money(groupTotal)}
+                              </span>
+                            )}
+                          </small>
+                        )}
+                      </span>
+                    </button>
+                    <button
+                      type="button" className="market-add-btn"
+                      aria-expanded={simple && canOrder ? undefined : expanded}
+                      aria-controls={simple && canOrder ? undefined : `grupo-detalle-${product.id}`}
+                      aria-label={simple && canOrder && product.available
+                        ? `Agregar ${product.name} a tu pedido`
+                        : `Ver opciones de ${product.name}`}
+                      disabled={!product.available && simple}
+                      onClick={() => {
+                        if (simple && canOrder && product.available) {
+                          changeQuantity(
+                            product.id, null,
+                            cartQuantityOf(cart, product.id, null, []) + 1,
+                            product.name);
+                        } else {
+                          setExpandedProductId(expanded ? null : product.id);
+                        }
+                      }}
+                    >
+                      <span aria-hidden="true">+</span>
+                      {inCart > 0 && (
+                        <span className="market-add-count" aria-hidden="true">{inCart}</span>
                       )}
-                    </span>
-                  </span>
-                  <span className="market-group-chevron" aria-hidden="true">
-                    {expanded ? '▴' : '▾'}
-                  </span>
-                </button>
+                    </button>
+                  </div>
                 {expanded && (
                   <div className="market-group-detail"
                     id={`grupo-detalle-${product.id}`}>
                     {!canOrder && (
-                      <p className="market-note">
+                      <p className="market-closed-note">
                         Puedes ver opciones y precios; los pedidos se envían
                         cuando la tienda acepte pedidos en línea.
                       </p>
@@ -969,9 +1008,39 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                     )}
                   </div>
                 )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+
+      {catalog.branches.length > 0 && (
+        <section className="market-branches" aria-label="Sucursales">
+          {catalog.branches.map((branch) => (
+            <p key={branch.id}>
+              <strong>{branch.name}</strong>{branch.address ? ` — ${branch.address}` : ''}
+            </p>
+          ))}
+        </section>
+      )}
+
+      {promotions.length > 0 && (
+        <section aria-label="Promociones vigentes">
+          <h2 className="market-section-title">Promociones</h2>
+          <div className="market-promos">
+            {promotions.map((promo) => (
+              <article key={promo.id} className="market-promo-card">
+                <strong>
+                  {promo.discountType === 'porcentaje'
+                    ? `${promo.discountValue}% de descuento`
+                    : `${money(promo.discountValue)} de descuento`}
+                </strong>
+                <span>{promo.name}</span>
+                {promo.description && <small>{promo.description}</small>}
               </article>
-            );
-          })}
+            ))}
+          </div>
         </section>
       )}
 
@@ -1325,7 +1394,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                 {cartCount(cart) === 1 ? 'producto' : 'productos'}
               </span>
               <strong>{money(subtotal)}</strong>
-              <span aria-hidden="true">{cartOpen ? '▾' : '▴'}</span>
+              <span className={cartOpen ? 'market-chevron open' : 'market-chevron'} aria-hidden="true"><Icon name="chevron" size={20} /></span>
             </button>
             {cartOpen && (
               <div className="market-cart-sheet-body"

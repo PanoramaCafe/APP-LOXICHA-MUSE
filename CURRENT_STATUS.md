@@ -1230,3 +1230,23 @@ agente principal: aplicar 012, republicar, importar
 `docs/menus/panorama-cafe-2026-agrupado.csv`, verificar Tortas/cocina y
 ejecutar el script de desactivación de originales. Detalle y límites:
 `docs/MENU_AGRUPADO_EXTRAS.md`.
+
+## Actualización 29-dic-2026 (rediseño visual, sin aplicar/republicar)
+
+Rediseño visual compacto, limpio y cálido pedido por Jordy tras probar el
+piloto Panorama Café: solo presentación, sin cambios de lógica, base de
+datos, rutas, permisos ni textos de cobro. Panel con un solo encabezado
+(negocio + menú de usuario), sin saludos duplicados, banner ni etiquetas
+técnicas en datos reales (la demo sigue etiquetada como demostración),
+lateral angosto claro, barra inferior de 4 accesos + «Más», indicadores
+4 en computadora y 2×2 en teléfono, alerta de stock solo con total y
+«Ver inventario» y sin marcar mínimo 0 como «por acabarse». Menú de la
+tienda pública y primera pantalla en lista compacta (filas 64–75px,
+nombre/precio, descripción máx. 2 líneas, botón «+», sin cuadro con
+inicial si no hay foto), agrupado por categoría con buscador y pestañas
+fijas; cálculo documentado de 5 productos sin desplazarse en 360×740.
+Sistema y cálculo: `docs/SISTEMA_VISUAL.md`. Verificado localmente:
+107/107 pruebas, lint 0 errores (1 aviso previo en `useAuthStore.ts`),
+build con `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` y preview 200 en `/`,
+tienda pública, `/demo` y `/marketplace`. Sin push ni migraciones: el
+coordinador verifica y el agente principal republica.

@@ -25,11 +25,11 @@
   outline-offset: 2px;
 }
 .cuenta-row {
-  padding: 10px 0;
+  padding: var(--e2) 0;
   border-bottom: 1px solid var(--linea-suave);
 }
 .cuenta-request {
-  padding: 14px;
+  padding: var(--e3);
   margin-bottom: 12px;
   border: 1px solid var(--linea-suave);
   border-radius: var(--radio);

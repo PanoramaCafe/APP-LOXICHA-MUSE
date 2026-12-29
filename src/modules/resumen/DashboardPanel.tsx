@@ -13,7 +13,10 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
   const sales = scoped(db, user, tenant.id, db.sales).filter((s) => s.status === 'confirmada');
   const today = new Date().toDateString();
   const todaySales = sales.filter((s) => new Date(s.createdAt).toDateString() === today);
-  const low = scoped(db, user, tenant.id, db.products).filter((p) => p.active && p.kind === 'producto' && p.stock <= p.minStock);
+  // Solo alerta quien configuró un mínimo (> 0): mínimo 0 es «sin
+  // configurar», no «por acabarse».
+  const low = scoped(db, user, tenant.id, db.products).filter(
+    (p) => p.active && p.kind === 'producto' && p.minStock > 0 && p.stock <= p.minStock);
   const pendingOps = scoped(db, user, tenant.id, db.operations).filter((o) => ['solicitada', 'confirmada', 'en_ejecucion', 'lista'].includes(o.status));
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(); d.setDate(d.getDate() - (6 - i));
@@ -24,41 +27,45 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
   const hasSales = sales.length > 0;
   return (
     <section>
-      <h1>Hola, {tenant.name}</h1>
-      <p className="page-intro">Así va tu negocio hoy. ¿Qué quieres hacer?</p>
+      <h1>Resumen</h1>
       {ctx.onNavigate && (
         <div className="quick-grid" role="group" aria-label="Accesos rápidos">
           {([['ventas', 'Vender'], ['gastronomia', 'Pedidos'], ['productos', 'Productos'], ['caja', 'Caja']] as [PanelTabKey, string][]).map(([key, label]) => (
             <button key={key} type="button" className="quick-action" onClick={() => ctx.onNavigate?.(key)}>
-              <span className="qa-ico"><Icon name={key} size={26} /></span>
+              <span className="qa-ico"><Icon name={key} size={20} /></span>
               {label}
             </button>
           ))}
         </div>
       )}
-      <div className="grid">
+      <div className="grid kpi-grid">
         <div className="card kpi-card verde">
           <p className="kpi-label"><Icon name="ventas" size={18} /> Ventas de hoy</p>
           <p className="kpi">{money(todaySales.reduce((a, s) => a + s.total, 0), tenant.currency)}</p>
-          <p className="muted small">{todaySales.length === 1 ? '1 venta registrada hoy' : `${todaySales.length} ventas registradas hoy`}</p>
+          <p className="muted small">{todaySales.length === 1 ? '1 venta hoy' : `${todaySales.length} ventas hoy`}</p>
         </div>
         <div className="card kpi-card">
           <p className="kpi-label"><Icon name="reportes" size={18} /> Ingresos brutos</p>
           <p className="kpi">{money(sales.reduce((a, s) => a + s.total, 0), tenant.currency)}</p>
-          <p className="muted small">Total vendido histórico. Son ingresos, no utilidades.</p>
+          <p className="muted small">Histórico; no son utilidades.</p>
         </div>
         <div className="card kpi-card ambar">
           <p className="kpi-label"><Icon name="gastronomia" size={18} /> Pedidos en curso</p>
           <p className="kpi">{pendingOps.length}</p>
-          <p className="muted small">{pendingOps.length > 0 ? 'Revísalos en Pedidos y cocina.' : 'No hay pedidos pendientes.'}</p>
+          <p className="muted small">{pendingOps.length > 0 ? 'Revísalos en Pedidos.' : 'Sin pedidos pendientes.'}</p>
         </div>
         <div className="card kpi-card ambar">
           <p className="kpi-label"><Icon name="inventario" size={18} /> Stock por acabarse</p>
           <p className="kpi">{low.length}</p>
           {low.length === 0
-            ? <p className="muted small">Todo tu inventario está por encima del mínimo.</p>
-            : low.slice(0, 4).map((x) => <p key={x.id} className="small"><span className="alert">{x.name}</span>: quedan {x.stock} {x.unit} (mínimo {x.minStock})</p>)}
-          {low.length > 4 && <p className="muted small">y {low.length - 4} más en Inventario.</p>}
+            ? <p className="muted small">Nada por debajo del mínimo.</p>
+            : <p className="muted small">Por debajo del mínimo configurado.</p>}
+          {ctx.onNavigate && (
+            <button type="button" className="kpi-link"
+              onClick={() => ctx.onNavigate?.('inventario')}>
+              Ver inventario
+            </button>
+          )}
         </div>
       </div>
       <div className="card">
@@ -75,7 +82,7 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
           </div>
         ) : (
           <div className="empty-state">
-            <span className="empty-ico"><Icon name="ventas" size={36} /></span>
+            <span className="empty-ico"><Icon name="ventas" size={28} /></span>
             <strong>Aún no hay ventas registradas</strong>
             <p>Cuando hagas tu primera venta en Ventas / POS, aquí verás cómo va tu semana.</p>
           </div>
@@ -85,7 +92,7 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
         {scoped(db, user, tenant.id, db.audit).slice(0, 8).map((a) => <p key={a.id} className="small">{fmtDate(a.createdAt)} · {a.action} · {a.detail}</p>)}
         {db.audit.length === 0 && (
           <div className="empty-state">
-            <span className="empty-ico"><Icon name="ok" size={32} /></span>
+            <span className="empty-ico"><Icon name="ok" size={28} /></span>
             <strong>Sin actividad todavía</strong>
             <p>Empieza agregando tus productos y haciendo tu primera venta; cada movimiento quedará registrado aquí.</p>
           </div>

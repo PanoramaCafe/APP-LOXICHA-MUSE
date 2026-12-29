@@ -44,10 +44,10 @@ export function InventarioPanel({ ctx }: { ctx: Ctx }) {
         </form>
       )}
       <div className="card"><h3>Existencias y alertas</h3>
-        {products.map((p) => <p key={p.id}>{p.name}: <strong>{p.stock} {p.unit}</strong> {p.stock <= p.minStock && <span className="alert">⚠ stock mínimo ({p.minStock})</span>}</p>)}
+        {products.map((p) => <p key={p.id}>{p.name}: <strong>{p.stock} {p.unit}</strong> {p.minStock > 0 && p.stock <= p.minStock && <span className="alert">por debajo del mínimo ({p.minStock})</span>}</p>)}
         {products.length === 0 && (
           <div className="empty-state">
-            <span className="empty-ico"><Icon name="inventario" size={36} /></span>
+            <span className="empty-ico"><Icon name="inventario" size={28} /></span>
             <strong>Sin productos con inventario</strong>
             <p>Agrega productos físicos en el módulo Productos y aquí controlarás sus existencias y movimientos.</p>
           </div>

@@ -1,13 +1,12 @@
 /* Módulo pedidos: bandeja entrante y alarma persistente.
    Objetivos táctiles ≥44px (var(--toque)) en todas las acciones. */
 .pedidos-alarm {
-  border: 1px solid var(--linea-suave); border-radius: var(--radio-lg);
-  background: var(--papel); padding: var(--e4) var(--e5);
-  margin: var(--e4) auto; max-width: 1100px;
+  border: 1px solid var(--linea); border-radius: var(--radio);
+  background: var(--papel); padding: var(--e3) var(--e4);
+  margin: var(--e3) auto; max-width: 1080px;
 }
 .pedidos-alarm.urgent {
   border-color: var(--rojo); background: var(--rojo-fondo);
-  box-shadow: var(--sombra);
 }
 .pedidos-alarm-bar {
   display: flex; flex-wrap: wrap; align-items: center;
@@ -40,14 +39,14 @@
   color: var(--cafe-800); font-weight: 700; text-decoration: none;
 }
 .op-reason-box {
-  border: 1px solid var(--rojo); border-radius: var(--radio);
-  padding: var(--e4); margin: var(--e3) 0; display: grid; gap: var(--e3);
+  border: 1px solid var(--rojo); border-radius: var(--radio-sm);
+  padding: var(--e3); margin: var(--e2) 0; display: grid; gap: var(--e3);
 }
 .op-reason-box label {
   display: flex; flex-direction: column; gap: var(--e1); font-weight: 600;
 }
 .op-reason-box input {
-  min-height: 52px; padding: 0 var(--e4); font: inherit;
+  min-height: var(--toque); padding: 0 var(--e3); font: inherit;
   border: 1px solid var(--linea); border-radius: var(--radio);
   background: var(--papel); color: var(--tinta);
 }
@@ -57,11 +56,11 @@
 }
 .op-pay-box select { min-height: var(--toque); font: inherit; }
 .op-pay-box button { min-height: var(--toque); }
-.op.focused { border: 2px solid var(--cafe-800); box-shadow: var(--sombra); }
+.op.focused { border: 2px solid var(--cafe-800); }
 .op:focus { outline: 3px solid var(--cafe-100); }
 .op-focused-note {
   background: var(--cafe-100); color: var(--cafe-800); font-weight: 700;
-  border-radius: var(--radio); padding: var(--e3) var(--e4);
+  border-radius: var(--radio-sm); padding: var(--e2) var(--e3);
 }
 .op-detail-title { margin: var(--e4) 0 var(--e2); }
 .op-items { list-style: none; margin: 0; padding: 0; }
@@ -77,11 +76,11 @@
 }
 .op-detail-grid dt { color: var(--tinta-suave); font-size: var(--texto-sm); font-weight: 700; }
 .op-detail-grid dd { margin: 0; }
-.op-actions button { min-height: 52px; }
-.op-next-action { font-size: var(--texto-lg); padding: 0 var(--e6); }
+.op-actions button { min-height: 48px; }
+.op-next-action { font-size: var(--texto-base); padding: 0 var(--e4); }
 .op-menu-extras {
   display: flex; flex-wrap: wrap; gap: var(--e2) var(--e4);
-  align-items: center; margin: 0 0 10px;
+  align-items: center; margin: 0 0 var(--e2);
 }
 .op-menu-extras input[type="text"] {
   min-height: var(--toque); padding: 0 var(--e3); font: inherit;

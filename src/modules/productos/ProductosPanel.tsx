@@ -620,9 +620,9 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             {items.map((p) => (
               <article key={p.id} className={`catalog-item${p.active ? '' : ' inactive'}${p.available ? '' : ' unavailable'}`}>
                 <div className="catalog-item-main">
-                  {p.imageUrl
-                    ? <img className="catalog-thumb" src={p.imageUrl} alt="" loading="lazy" />
-                    : <span className="catalog-thumb initial" aria-hidden="true">{p.name.trim().charAt(0).toUpperCase()}</span>}
+                  {p.imageUrl && (
+                    <img className="catalog-thumb" src={p.imageUrl} alt="" loading="lazy" />
+                  )}
                   <div className="catalog-item-body">
                     <strong>{p.name}</strong>
                     {p.description && <small className="muted">{p.description}</small>}
@@ -635,7 +635,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                     {p.kind === 'producto' && (
                       <small className="muted">
                         Existencias: {p.stock} {p.unit}
-                        {p.stock <= p.minStock && <span className="alert"> · bajo</span>}
+                        {p.minStock > 0 && p.stock <= p.minStock && <span className="alert"> · bajo</span>}
                       </small>
                     )}
                   </div>
