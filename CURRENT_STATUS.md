@@ -1266,3 +1266,28 @@ agrupado de Panorama actualizado y SQL idempotente
 principal: aplicar 012/013 en orden, republicar, importar el CSV,
 ejecutar el SQL de elecciones y verificar. Detalle y límites:
 `docs/GRUPOS_ELECCION.md`.
+
+## Actualización 29-dic-2026 (menú desde cero + rediseño cliente, sin aplicar/republicar)
+
+Asistente de arranque de menú en el panel (pasos en español sencillo,
+plantillas por giro cafetería/restaurante/taquería/comida rápida/
+pizzería que nacen en $0 y no disponibles, patrones de elección
+editables —salsas según tamaño, salsa para dippear en tenders, base de
+crepa/waffle/hot cakes máximo 2, sabor al mismo precio—, vista previa
+del cliente y checklist de publicación con datos reales) y rediseño de
+la vista del cliente tipo delivery con identidad propia (portada/logo,
+buscador grande redondeado, carrusel de categorías con foto/icono fijo
+y scrollspy, promociones y destacados solo reales, filas con foto
+cuadrada a la derecha y «+» encima o icono de categoría, panel de
+producto desde abajo con «Agregar · $total», barra flotante «Ver
+pedido», animaciones cortas y esqueletos). Subida de fotos a bucket
+privado `store-media` con políticas por tienda y lectura pública solo
+de fotos referenciadas por negocios públicos (migración
+`20261229001400_menu_media_featured.sql` sin aplicar; `install.sql`
+regenerado 00100–01400). Sin push, sin tocar datos reales de Panorama
+Café y sin cargar tenders/base/helados hasta confirmar reglas. Jordy
+quiere capturas en teléfono antes de continuar: lista de pantallas en
+`docs/REDISENO_CLIENTE.md`. Detalle: `docs/MENU_DESDE_CERO.md` y
+`docs/REDISENO_CLIENTE.md`. Siguiente paso del agente principal:
+aplicar 012/013/014 en orden, republicar, capturar las pantallas
+listadas y verificar subida de foto real con la cuenta de Jordy.

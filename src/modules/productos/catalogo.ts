@@ -586,11 +586,20 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
   for (const entry of plan.products) {
     let categoryId = entry.categoryId;
     if (!categoryId) {
-      const created: Category = {
-        id: uid(), tenantId, name: entry.category, active: true,
-      };
-      db.categories.push(created);
-      categoryId = created.id;
+      // Reutilizar la categoría creada en este mismo plan (plantilla/CSV
+      // con varios productos por categoría nueva): no duplicarla.
+      const existing = db.categories.find((c) => c.tenantId === tenantId
+        && c.active
+        && normalizeName(c.name) === normalizeName(entry.category));
+      if (existing) {
+        categoryId = existing.id;
+      } else {
+        const created: Category = {
+          id: uid(), tenantId, name: entry.category, active: true,
+        };
+        db.categories.push(created);
+        categoryId = created.id;
+      }
     }
     let product = entry.productId
       ? db.products.find((p) => p.id === entry.productId) : undefined;

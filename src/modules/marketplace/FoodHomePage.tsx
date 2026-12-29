@@ -17,7 +17,10 @@ import {
 import { Icon } from '../../shared/icons';
 import { useSession } from '../../shared/auth';
 import { useFavorites } from '../cuenta-cliente';
-import { StoreCard } from './Marketplace';
+import {
+  MarketSkeleton, ProductThumb, PromoCarousel, StoreCard,
+} from './Marketplace';
+import { iconForCategory } from '../../shared/categoryIcon';
 import { activeChoiceGroups } from '../../domain/choiceGroups';
 import { friendlyError, money } from './format';
 import './Marketplace.css';
@@ -34,12 +37,31 @@ function FoodProductCard({ item }: { item: MarketFoodProduct }) {
   const canOrder = canRequestFromStore(store);
   return (
     <article className="food-product-card">
-      {product.imageUrl && (
-        <img className="food-product-art" src={product.imageUrl} alt="" loading="lazy" />
-      )}
-      <div className="food-product-body">
-        <div className="market-product-line">
-          <strong>{product.name}</strong>
+      <Link
+        className="food-product-main"
+        to={`/marketplace/${store.slug}?producto=${encodeURIComponent(product.id)}`}
+        aria-label={`Ver ${product.name} en ${store.name}`}
+      >
+        <span className="food-product-body">
+          <strong className="market-product-name">
+            {product.name}
+            {product.featured && (
+              <span className="market-featured-inline">
+                <Icon name="estrella" size={13} /> Destacado
+              </span>
+            )}
+          </strong>
+          {product.description && (
+            <small className="market-product-desc">{product.description}</small>
+          )}
+          <span className="market-store-meta">
+            {store.name}
+            {place ? ` · ${place}` : ''}
+            {categoryName ? ` · ${categoryName}` : ''}
+            {' · '}{store.isOpen ? 'Abierto' : 'Cerrado'}
+            {store.isOpen && store.prepTimeMinutes !== null
+              ? ` · aprox. ${store.prepTimeMinutes} min` : ''}
+          </span>
           <span className="market-price">
             {product.variants.length > 0
               || activeChoiceGroups(product).length > 0
@@ -48,32 +70,20 @@ function FoodProductCard({ item }: { item: MarketFoodProduct }) {
             {product.variants.length === 0 && product.unit && product.unit !== 'pieza'
               ? <small> / {product.unit}</small> : null}
           </span>
-        </div>
-        {product.description && (
-          <small className="market-product-desc">{product.description}</small>
-        )}
-        <span className="market-store-meta">
-          {store.name}
-          {place ? ` · ${place}` : ''}
-          {categoryName ? ` · ${categoryName}` : ''}
-          {product.variants.length > 0
-            ? ` · ${product.variants.length} opciones` : ''}
-          {product.extras.length > 0 ? ' · con extras' : ''}
-          {activeChoiceGroups(product).length > 0
-            ? ` · ${activeChoiceGroups(product)
-              .map((g) => g.name).join(' · ')}` : ''}
-          {' · '}{store.isOpen ? 'Abierto' : 'Cerrado'}
         </span>
-      </div>
-      <Link
-        className="food-add-btn"
-        to={`/marketplace/${store.slug}?producto=${encodeURIComponent(product.id)}`}
-        aria-label={canOrder
-          ? `Ver opciones y agregar ${product.name} en ${store.name}`
-          : `Ver ${product.name} en ${store.name}`}
-      >
-        <span aria-hidden="true">+</span>
       </Link>
+      <span className="market-product-side">
+        <ProductThumb product={product} categoryName={categoryName} />
+        <Link
+          className="market-add-btn"
+          to={`/marketplace/${store.slug}?producto=${encodeURIComponent(product.id)}`}
+          aria-label={canOrder
+            ? `Ver opciones y agregar ${product.name} en ${store.name}`
+            : `Ver ${product.name} en ${store.name}`}
+        >
+          <span aria-hidden="true">+</span>
+        </Link>
+      </span>
     </article>
   );
 }
@@ -164,20 +174,30 @@ export function FoodHomePage({
           />
         </label>
         {!error && data !== null && categories.length > 0 && (
-          <div className="market-tabs" role="group" aria-label="Categorías de comida">
+          <div className="market-category-carousel" role="group"
+            aria-label="Categorías de comida">
             <button
-              type="button" className={!category ? 'active' : ''}
+              type="button"
+              className={`market-category-chip${!category ? ' active' : ''}`}
+              aria-current={!category ? 'true' : undefined}
               onClick={() => setCategory(null)}
             >
-              Todo
+              <span className="market-category-art" aria-hidden="true">
+                <Icon name="gastronomia" size={24} />
+              </span>
+              <span>Todo</span>
             </button>
             {categories.map((name) => (
               <button
                 key={name} type="button"
-                className={category === name ? 'active' : ''}
+                className={`market-category-chip${category === name ? ' active' : ''}`}
+                aria-current={category === name ? 'true' : undefined}
                 onClick={() => setCategory(category === name ? null : name)}
               >
-                {name}
+                <span className="market-category-art" aria-hidden="true">
+                  <Icon name={iconForCategory(name)} size={24} />
+                </span>
+                <span>{name}</span>
               </button>
             ))}
           </div>
@@ -203,13 +223,60 @@ export function FoodHomePage({
       )}
 
       {!error && data === null && (
-        <section className="market-state" aria-busy="true">
-          <p>Cargando la comida de tu zona…</p>
-        </section>
+        <MarketSkeleton label="Cargando la comida de tu zona…" />
       )}
 
       {!error && data !== null && (
         <>
+          {!searching && !category && (
+            <PromoCarousel items={data.promotions.map((promo) => ({
+              id: promo.id,
+              title: promo.discountType === 'porcentaje'
+                ? `${promo.discountValue}% de descuento`
+                : `${money(promo.discountValue)} de descuento`,
+              detail: `${promo.storeName} · ${promo.name}`,
+              href: `/marketplace/${promo.storeSlug}`,
+            }))} />
+          )}
+
+          {!searching && !category
+            && data.foodProducts.some((i) => i.product.featured) && (
+            <section aria-label="Destacados">
+              <h2 className="market-section-title">Destacados</h2>
+              <div className="market-featured-carousel">
+                {data.foodProducts
+                  .filter((i) => i.product.featured)
+                  .slice(0, 10)
+                  .map((item) => (
+                    <article key={item.product.id}
+                      className="market-featured-card">
+                      <Link className="market-featured-main"
+                        to={`/marketplace/${item.store.slug}?producto=${encodeURIComponent(item.product.id)}`}
+                        aria-label={`Ver ${item.product.name} en ${item.store.name}`}>
+                        <ProductThumb product={item.product}
+                          categoryName={item.categoryName} large />
+                        <span className="market-featured-body">
+                          <strong>{item.product.name}</strong>
+                          <small>{item.store.name}</small>
+                          <span className="market-price">
+                            {item.product.variants.length > 0
+                              || activeChoiceGroups(item.product).length > 0
+                              ? `desde ${money(marketFromPrice(item.product))}`
+                              : money(item.product.price)}
+                          </span>
+                        </span>
+                      </Link>
+                      <Link className="market-add-btn featured"
+                        to={`/marketplace/${item.store.slug}?producto=${encodeURIComponent(item.product.id)}`}
+                        aria-label={`Agregar ${item.product.name} en ${item.store.name}`}>
+                        <span aria-hidden="true">+</span>
+                      </Link>
+                    </article>
+                  ))}
+              </div>
+            </section>
+          )}
+
           <section aria-label="Comida para ti">
             <h2 className="market-section-title">Comida para ti</h2>
             {visibleProducts.length > 0 ? (

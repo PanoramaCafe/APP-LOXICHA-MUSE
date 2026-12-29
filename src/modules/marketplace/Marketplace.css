@@ -578,3 +578,334 @@
   color: var(--cafe-800); font: inherit; font-size: var(--texto-sm);
   font-weight: 800; text-decoration: underline;
 }
+
+/* ============================================================
+   Rediseño vista del cliente (29-dic-2026, docs/REDISENO_CLIENTE.md)
+   Tipo app de delivery con identidad propia: fondo blanco, terracota
+   vivo en acciones, texto café oscuro, tarjetas 12–16px con sombra
+   suave, teléfono primero. Sin logos/colores/ilustraciones ajenos.
+   ============================================================ */
+.market-page {
+  background: var(--papel);
+  min-height: 100svh;
+  box-shadow: var(--sombra-sm);
+}
+.market-search {
+  border-radius: var(--radio-pill);
+  min-height: 52px;
+  padding: 0 var(--e4);
+  border-color: var(--linea-suave);
+  box-shadow: var(--sombra-sm);
+  gap: var(--e3);
+}
+.market-search input { min-height: 52px; }
+.market-menu-tools {
+  background: var(--papel);
+  padding: var(--e3) 0 var(--e2);
+  gap: var(--e3);
+  border-bottom: 1px solid var(--linea-suave);
+}
+.market-category { scroll-margin-top: 150px; }
+.market-category-title {
+  font-size: var(--texto-lg); margin: var(--e5) 0 var(--e2);
+}
+.market-section-title { margin: var(--e5) 0 var(--e3); }
+
+/* Carrusel de categorías: imagen o icono + nombre, fijo al desplazar */
+.market-category-carousel {
+  display: flex; gap: var(--e2); overflow-x: auto;
+  scrollbar-width: none; padding-bottom: var(--e1);
+  scroll-snap-type: x proximity;
+}
+.market-category-carousel::-webkit-scrollbar { display: none; }
+.market-category-chip {
+  flex: none; scroll-snap-align: start;
+  display: flex; flex-direction: column; align-items: center; gap: var(--e1);
+  min-width: 72px; min-height: var(--toque);
+  padding: var(--e2) var(--e2) var(--e1);
+  border: 1px solid transparent; border-radius: var(--radio);
+  background: transparent; color: var(--tinta-suave);
+  font: inherit; font-size: var(--texto-xs); font-weight: 700;
+  cursor: pointer; white-space: nowrap;
+}
+.market-category-art {
+  width: 52px; height: 52px; border-radius: 16px; overflow: hidden;
+  background: var(--cafe-50); color: var(--cafe-800);
+  border: 1px solid var(--linea-suave);
+  display: grid; place-items: center;
+}
+.market-category-art img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.market-category-chip.active { color: var(--cafe-800); }
+.market-category-chip.active .market-category-art {
+  background: var(--cafe-100);
+  border-color: var(--cafe-700);
+  box-shadow: 0 0 0 2px var(--cafe-100);
+}
+
+/* Portada del negocio + logo + estado + preparación */
+.market-cover {
+  height: 148px; border-radius: 16px; overflow: hidden;
+  background: var(--cafe-100); color: var(--cafe-800);
+  display: grid; place-items: center;
+}
+.market-cover img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.market-store-identity {
+  display: flex; gap: var(--e3); align-items: flex-start;
+  margin-top: -28px; padding: 0 var(--e3);
+}
+.market-logo {
+  flex: none; width: 64px; height: 64px; border-radius: 16px;
+  overflow: hidden; background: var(--papel); color: var(--cafe-800);
+  border: 2px solid var(--papel); box-shadow: var(--sombra);
+  display: grid; place-items: center;
+}
+.market-logo img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.market-store-title { flex: 1; min-width: 0; padding-top: 32px; }
+.market-store-title h1 { font-size: var(--texto-2xl); }
+.market-store-chips {
+  display: flex; flex-wrap: wrap; gap: var(--e1); margin-top: var(--e2);
+}
+.market-chip {
+  display: inline-flex; align-items: center; gap: var(--e1);
+  background: var(--cafe-50); color: var(--cafe-900);
+  border: 1px solid var(--linea-suave); border-radius: var(--radio-pill);
+  padding: 2px var(--e2); font-size: var(--texto-xs); font-weight: 700;
+}
+.market-store-head .market-store-desc { margin-top: var(--e3); }
+.market-store-head .market-contact-actions { margin-top: var(--e3); }
+.market-store-head .market-demo-badge { margin-top: var(--e3); }
+
+/* Tarjetas de tienda con foto o icono */
+.market-grid {
+  gap: var(--e3); background: transparent; border: 0; overflow: visible;
+}
+.market-store-card {
+  gap: var(--e3); align-items: center;
+  background: var(--papel); border: 1px solid var(--linea-suave);
+  border-radius: 16px; box-shadow: var(--sombra-sm);
+}
+.market-store-card-wrap .market-store-card { padding-right: 56px; }
+.market-store-art {
+  flex: none; width: 76px; height: 76px; border-radius: var(--radio);
+  overflow: hidden; background: var(--cafe-50); color: var(--cafe-800);
+  display: grid; place-items: center;
+}
+.market-store-art img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+
+/* Promociones y destacados en carrusel horizontal */
+.market-promo-carousel, .market-featured-carousel {
+  display: flex; gap: var(--e3); overflow-x: auto;
+  scrollbar-width: none; padding: var(--e1) 2px var(--e2);
+  scroll-snap-type: x proximity;
+}
+.market-promo-carousel::-webkit-scrollbar,
+.market-featured-carousel::-webkit-scrollbar { display: none; }
+.market-promo-card {
+  flex: none; scroll-snap-align: start;
+  flex-direction: row; align-items: center; gap: var(--e3);
+  min-width: min(280px, 82vw); max-width: 340px;
+  border-radius: 16px; padding: var(--e3) var(--e4);
+  text-decoration: none; box-shadow: var(--sombra-sm);
+}
+.market-promo-ico {
+  flex: none; width: 44px; height: 44px; border-radius: var(--radio);
+  background: var(--papel); color: var(--verde);
+  display: grid; place-items: center;
+}
+.market-promo-text { display: flex; flex-direction: column; min-width: 0; }
+.market-promo-text strong { color: var(--verde); }
+.market-featured-card {
+  position: relative; flex: none; scroll-snap-align: start;
+  width: 168px; background: var(--papel);
+  border: 1px solid var(--linea-suave); border-radius: 16px;
+  box-shadow: var(--sombra-sm); overflow: hidden;
+}
+.market-featured-main {
+  display: flex; flex-direction: column; width: 100%;
+  background: none; border: 0; padding: 0; cursor: pointer;
+  font: inherit; color: inherit; text-align: left; text-decoration: none;
+}
+.market-featured-main .market-thumb.large {
+  width: 100%; height: 104px; border-radius: 0;
+}
+.market-featured-body {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: var(--e2) var(--e3) var(--e3);
+}
+.market-featured-body strong {
+  color: var(--cafe-950); line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden;
+}
+.market-featured-body small {
+  color: var(--tinta-suave); font-size: var(--texto-xs);
+  display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden;
+}
+.market-add-btn.featured {
+  position: absolute; right: var(--e2); bottom: var(--e2);
+}
+
+/* Productos: texto a la izquierda, foto cuadrada a la derecha con «+» */
+.market-products, .food-products {
+  background: transparent; border: 0; border-radius: 0;
+  overflow: visible; gap: var(--e2);
+}
+.market-product-card, .food-product-card {
+  display: flex; align-items: stretch; gap: var(--e2);
+  background: var(--papel); border: 1px solid var(--linea-suave);
+  border-radius: 16px; box-shadow: var(--sombra-sm);
+  padding: var(--e3);
+}
+.market-product-main, .food-product-main {
+  flex: 1; min-width: 0; display: flex;
+  background: none; border: 0; padding: 0; cursor: pointer;
+  font: inherit; color: inherit; text-align: left; text-decoration: none;
+}
+.market-product-body, .food-product-body { gap: 2px; }
+.market-product-name {
+  font-size: var(--texto-base); color: var(--cafe-950); line-height: 1.3;
+  display: flex; align-items: center; gap: var(--e2); flex-wrap: wrap;
+}
+.market-featured-inline {
+  display: inline-flex; align-items: center; gap: 3px;
+  color: var(--ambar); font-size: var(--texto-xs); font-weight: 800;
+}
+.market-product-price-row {
+  display: flex; align-items: baseline; gap: var(--e2); flex-wrap: wrap;
+  margin-top: var(--e1);
+}
+.market-product-side {
+  position: relative; flex: none; align-self: center;
+}
+.market-thumb {
+  width: 88px; height: 88px; border-radius: var(--radio);
+  overflow: hidden; background: var(--cafe-50); color: var(--cafe-800);
+  border: 1px solid var(--linea-suave);
+  display: grid; place-items: center;
+}
+.market-thumb img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.market-thumb.large { width: 100%; height: 180px; border-radius: 0; }
+.market-product-side .market-add-btn {
+  position: absolute; right: -6px; bottom: -10px;
+}
+.market-add-btn > span:first-child, .food-add-btn > span:first-child {
+  background: var(--cafe-800); border-color: var(--cafe-800); color: #fff;
+  box-shadow: var(--sombra);
+}
+.market-add-btn:hover:not(:disabled) > span:first-child,
+.food-add-btn:hover > span:first-child { background: var(--cafe-950); }
+.market-add-count { background: var(--verde); }
+.market-add-count.pop { animation: market-pop 0.28s ease-out; }
+@keyframes market-pop {
+  0% { transform: scale(0.6); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
+/* Panel de producto desde abajo */
+.market-choice-overlay { animation: market-fade 0.18s ease-out; }
+.market-choice-sheet {
+  background: var(--papel); border-radius: 16px 16px 0 0;
+  animation: market-slide-up 0.22s ease-out;
+}
+@keyframes market-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes market-slide-up {
+  from { transform: translateY(28px); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.market-product-sheet { padding: 0; gap: 0; }
+.market-sheet-art { position: relative; }
+.market-sheet-close {
+  position: absolute; top: var(--e3); right: var(--e3);
+  width: var(--toque); height: var(--toque); border-radius: 50%;
+  border: 1px solid var(--linea-suave); background: var(--papel);
+  color: var(--cafe-950); font: inherit; font-size: 1.4rem;
+  line-height: 1; cursor: pointer; box-shadow: var(--sombra-sm);
+}
+.market-featured-badge {
+  position: absolute; left: var(--e3); bottom: var(--e3);
+  display: inline-flex; align-items: center; gap: var(--e1);
+  background: var(--ambar-fondo); color: var(--ambar);
+  border-radius: var(--radio-pill); padding: var(--e1) var(--e2);
+  font-size: var(--texto-xs); font-weight: 800;
+}
+.market-sheet-body {
+  display: flex; flex-direction: column; gap: var(--e3);
+  padding: var(--e4);
+}
+.market-sheet-desc { color: var(--tinta-suave); margin: 0; }
+.market-extra-row.selected {
+  background: var(--cafe-50); outline: 1px solid var(--cafe-100);
+}
+.market-choice-actions .market-primary-btn { border-radius: var(--radio); }
+
+/* Barra flotante del carrito: cantidad · Ver pedido · total */
+.market-cart-bar {
+  border-radius: var(--radio-pill);
+  padding: var(--e2) var(--e4) var(--e2) var(--e2);
+  animation: market-slide-up 0.22s ease-out;
+}
+.market-cart-sheet.open .market-cart-bar {
+  border-radius: 16px 16px 0 0;
+}
+.market-cart-bar-count {
+  flex: none; min-width: 36px; height: 36px; padding: 0 var(--e2);
+  border-radius: var(--radio-pill); background: var(--papel);
+  color: var(--cafe-800); display: grid; place-items: center;
+  font-weight: 800;
+}
+.market-cart-bar-label {
+  flex: 1; display: flex; flex-direction: column; align-items: flex-start;
+  line-height: 1.25; font-size: var(--texto-base);
+}
+.market-cart-bar-label small { font-weight: 600; opacity: 0.85; }
+.market-cart-sheet-body { border-radius: 0 0 16px 16px; }
+
+/* Esqueletos de carga */
+.market-skeleton {
+  display: flex; flex-direction: column; gap: var(--e3);
+  padding-top: var(--e3);
+}
+.skeleton-block {
+  background: var(--cafe-50); border-radius: var(--radio);
+  animation: market-pulse 1.2s ease-in-out infinite;
+}
+.skeleton-cover { height: 148px; border-radius: 16px; }
+.skeleton-search { height: 52px; border-radius: var(--radio-pill); }
+.skeleton-row {
+  display: flex; gap: var(--e3); align-items: center;
+  border: 1px solid var(--linea-suave); border-radius: 16px;
+  padding: var(--e3);
+}
+.skeleton-lines {
+  flex: 1; display: flex; flex-direction: column; gap: var(--e2);
+}
+.skeleton-line { height: 14px; width: 70%; }
+.skeleton-line.wide { width: 90%; height: 16px; }
+.skeleton-line.short { width: 40%; }
+.skeleton-thumb { width: 88px; height: 88px; flex: none; }
+@keyframes market-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+@media (max-width: 560px) {
+  .market-cover { height: 128px; }
+  .market-thumb { width: 80px; height: 80px; }
+  .skeleton-thumb { width: 80px; height: 80px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .market-choice-overlay, .market-choice-sheet, .market-cart-bar,
+  .market-add-count.pop, .skeleton-block { animation: none; }
+}

@@ -105,3 +105,19 @@ Lógica, datos, rutas, permisos, textos de botones de cobro, grupos
 desplegables con opciones/steppers/extras/comentarios, carrito
 desplegable, alarma de pedidos y funciones existentes. No se
 inventaron datos.
+
+## Actualización 29-dic-2026: vista del cliente tipo delivery
+
+La vista del cliente (inicio, marketplace y tienda) se enriqueció con
+identidad propia; el panel se mantiene compacto como arriba. Fondo
+blanco, terracota vivo en acciones, texto café oscuro, tarjetas
+12–16px con sombra suave, buscador grande redondeado, carrusel de
+categorías con foto/icono fijo y con scrollspy, portada+logo del
+negocio, promociones y destacados solo reales, filas de producto con
+foto cuadrada a la derecha y «+» encima (sin foto, icono de categoría),
+panel de producto desde abajo, barra flotante «Ver pedido»,
+animaciones cortas y esqueletos de carga. Detalle, pantallas a
+capturar y límites: `docs/REDISENO_CLIENTE.md`. El cálculo de 5
+productos sin desplazarse de arriba correspondía a la lista compacta
+anterior; con foto cuadrada de 88px la fila crece y ese cálculo ya no
+aplica a la tienda (se priorizó la experiencia tipo delivery pedida).

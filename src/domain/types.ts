@@ -18,6 +18,11 @@ export interface Tenant {
   deliveryZones?: string; offersPickup?: boolean; offersDineIn?: boolean;
   prepTimeMinutes?: number | null;
   contactPhone?: string; contactWhatsapp?: string;
+  /** Fotos de la vista cliente (migración 014): URL https o referencia
+   * interna `storage://store-media/<tienda>/portada/…` (bucket privado,
+   * se resuelve a URL firmada solo para mostrar; nunca se guarda firmada). */
+  coverImageUrl?: string;
+  logoImageUrl?: string;
 }
 export interface Branch { id: ID; tenantId: ID; name: string; address: string; active: boolean }
 export interface User { id: ID; name: string; email: string; isSuperAdmin: boolean; active: boolean }
@@ -27,7 +32,11 @@ export interface Membership {
   /** Sucursal asignada (Bloque B); sin asignar = toda la tienda. */
   branchId?: ID;
 }
-export interface Category { id: ID; tenantId: ID; name: string; active: boolean }
+export interface Category {
+  id: ID; tenantId: ID; name: string; active: boolean;
+  /** Foto de la categoría en el carrusel del cliente (migración 014). */
+  imageUrl?: string;
+}
 /**
  * Variante vendible de un producto (ej. Alitas «7 piezas» $125, cuaderno
  * «Cuadro»). `price` es el PRECIO FINAL que paga el cliente; en Supabase se
@@ -92,6 +101,9 @@ export interface Product {
   kind: 'producto' | 'servicio'; sku: string; price: number; cost: number;
   stock: number; minStock: number; unit: string; available: boolean; active: boolean;
   imageUrl?: string;
+  /** Destacado elegido por el negocio (migración 014): único criterio de
+   * la sección «Destacados» del cliente; sin ventas ni calificaciones. */
+  featured?: boolean;
   variants: ProductVariant[];
   extras: ProductExtra[];
   /** Grupos de elección (salsas, sabores…). Opcional por compatibilidad

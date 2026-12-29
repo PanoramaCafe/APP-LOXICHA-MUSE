@@ -225,6 +225,8 @@ export function mapStorePanelToDb(
       prepTimeMinutes: store.prep_time_minutes ?? null,
       contactPhone: store.contact_phone ?? '',
       contactWhatsapp: store.contact_whatsapp ?? '',
+      coverImageUrl: store.cover_image_url ?? undefined,
+      logoImageUrl: store.logo_image_url ?? undefined,
     }],
     branches: data.branches.map((b) => ({
       id: b.id, tenantId: store.id, name: b.name,
@@ -263,6 +265,7 @@ export function mapStorePanelToDb(
     })),
     categories: data.categories.map((c) => ({
       id: c.id, tenantId: store.id, name: c.name, active: c.is_active,
+      imageUrl: c.image_url ?? undefined,
     })),
     products: data.products.map((p) => ({
       id: p.id,
@@ -280,6 +283,7 @@ export function mapStorePanelToDb(
       available: p.is_available,
       active: p.is_active,
       imageUrl: p.image_url ?? undefined,
+      featured: p.is_featured === true,
       // Precio final = base + delta guardado (la UI nunca ve el delta).
       variants: (data.productVariants ?? [])
         .filter((v) => v.product_id === p.id)

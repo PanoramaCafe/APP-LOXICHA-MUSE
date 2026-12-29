@@ -8,6 +8,10 @@ import { MODULES, PLANS, moduleState } from '../../domain/catalog';
 import { uid } from '../../domain/types';
 import { INTEGRATIONS } from '../../integrations/adapters';
 import { fmtDate } from '../../shared/panel';
+import { ImageUploadField } from '../../shared/ImageUploadField';
+import { iconForSector } from '../../shared/categoryIcon';
+import { deleteStoreImage } from '../../infrastructure/media';
+import { useState } from 'react';
 import { setModuleActivated, updateStore, upsertBranch } from './services';
 
 export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: () => void }) {
@@ -16,6 +20,8 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
   const branches = db.branches.filter((b) => b.tenantId === tenant.id);
   const canConfig = ctx.canDo('configuracion.editar');
   const canModules = ctx.canDo('modulos.editar');
+  const [coverImage, setCoverImage] = useState(tenant.coverImageUrl ?? '');
+  const [logoImage, setLogoImage] = useState(tenant.logoImageUrl ?? '');
   return (
     <section><h1>Configuración — {tenant.name}</h1>
       {canConfig ? (
@@ -89,7 +95,22 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
               prep_time_minutes: prepTimeMinutes,
               contact_phone: contactPhone || null,
               contact_whatsapp: contactWhatsapp || null,
-            }), 'Configuración guardada en Supabase solo para este establecimiento.');
+              ...(coverImage !== (tenant.coverImageUrl ?? '')
+                ? { cover_image_url: coverImage || null } : {}),
+              ...(logoImage !== (tenant.logoImageUrl ?? '')
+                ? { logo_image_url: logoImage || null } : {}),
+            }), 'Configuración guardada en Supabase solo para este establecimiento.')
+              .then((ok) => {
+                if (!ok) return;
+                if (tenant.coverImageUrl
+                    && tenant.coverImageUrl !== coverImage) {
+                  void deleteStoreImage(tenant.coverImageUrl);
+                }
+                if (tenant.logoImageUrl
+                    && tenant.logoImageUrl !== logoImage) {
+                  void deleteStoreImage(tenant.logoImageUrl);
+                }
+              });
             return;
           }
           if (ctx.mutate((d) => {
@@ -106,6 +127,8 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
               deliveryZones: String(f.get('deliveryZones') ?? '').trim(),
               offersPickup, offersDineIn, prepTimeMinutes,
               contactPhone, contactWhatsapp,
+              coverImageUrl: coverImage || undefined,
+              logoImageUrl: logoImage || undefined,
             });
             audit(d, tenant.id, ctx.userId, 'configuracion.editar', tenant.name);
           })) ctx.notify('Configuración guardada solo para este establecimiento.');
@@ -125,6 +148,22 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           <label className="check"><input type="checkbox" name="isPublic" defaultChecked={!!tenant.isPublic} /> Mostrar mi tienda en el marketplace</label>
           <label className="check"><input type="checkbox" name="isOpen" defaultChecked={!!tenant.isOpen} /> Mi tienda está abierta ahora</label>
           <label>Descripción pública<textarea name="publicDescription" maxLength={280} rows={2} defaultValue={tenant.publicDescription ?? ''} placeholder="Ej. Café de especialidad y antojitos en el centro." /></label>
+          <ImageUploadField
+            label="Foto de portada de tu tienda"
+            help="La imagen grande que ve el cliente al entrar a tu tienda. Sin foto se muestra un icono de tu giro."
+            value={coverImage} onChange={setCoverImage}
+            storeId={tenant.id} kind="portada"
+            demo={ctx.source === 'demo'}
+            icon={iconForSector(tenant.sector)} wide
+          />
+          <ImageUploadField
+            label="Logo de tu negocio"
+            help="Se muestra junto al nombre de tu tienda. Una foto cuadrada se ve mejor."
+            value={logoImage} onChange={setLogoImage}
+            storeId={tenant.id} kind="logo"
+            demo={ctx.source === 'demo'}
+            icon={iconForSector(tenant.sector)}
+          />
           <label>Localidad<input name="locality" defaultValue={tenant.locality ?? ''} placeholder="Ej. Centro" /></label>
           <h3>Pedidos de clientes (marketplace)</h3>
           <p className="muted small">Si los aceptas, los clientes arman su carrito desde tu tienda pública, eligen entrega y forma de pago, y el pedido llega a Pedidos como «Orden recibida» con alarma hasta atenderlo. En la app no se cobra nada ni hay pasarela: el cliente paga al recibir y tú registras el cobro. Para recibir pedidos tu tienda también debe estar visible y abierta.</p>

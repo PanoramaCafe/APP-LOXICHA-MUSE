@@ -28,6 +28,14 @@ import {
   upsertProduct, upsertProductExtra, upsertProductVariant,
 } from './services';
 import { useMemo, useRef, useState } from 'react';
+import { MenuArranque } from './MenuArranque';
+import {
+  CHOICE_PATTERNS, templateToImportPlan, type MenuTemplate,
+} from './arranque';
+import { ImageUploadField } from '../../shared/ImageUploadField';
+import { useResolvedImage } from '../../shared/useResolvedImage';
+import { iconForCategory } from '../../shared/categoryIcon';
+import { deleteStoreImage } from '../../infrastructure/media';
 import './productos.css';
 
 interface VariantRow {
@@ -85,12 +93,18 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
   const [variantRows, setVariantRows] = useState<VariantRow[]>([]);
   const [extraRows, setExtraRows] = useState<ExtraRow[]>([]);
   const [choiceRows, setChoiceRows] = useState<ChoiceGroupRow[]>([]);
+  const [imageValue, setImageValue] = useState('');
+  const [featured, setFeatured] = useState(false);
+  const [editorName, setEditorName] = useState('');
+  const [editorDescription, setEditorDescription] = useState('');
+  const [editorPrice, setEditorPrice] = useState('');
   const [previewVariantKey, setPreviewVariantKey] =
     useState<string | null>(null);
   const [previewSelections, setPreviewSelections] =
     useState<ChoiceSelection[]>([]);
   const [importState, setImportState] = useState<{
     fileName: string; parsed: ParsedImport; plan: ImportPlan;
+    note?: string; skipped?: string[];
   } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -123,6 +137,11 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
   const openEditor = (product: Product | null) => {
     setEditing(product);
     setCreating(!product);
+    setImageValue(product?.imageUrl ?? '');
+    setFeatured(product?.featured ?? false);
+    setEditorName(product?.name ?? '');
+    setEditorDescription(product?.description ?? '');
+    setEditorPrice(product ? String(product.price) : '');
     setVariantRows(product
       ? activeVariants(product).map((v) => ({
         key: v.id, id: v.id, name: v.name, price: String(v.price),
@@ -200,6 +219,27 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
       audit(d, tenant.id, ctx.userId, 'variante.disponibilidad',
         `${p.name} · ${variant.name} (demo)`);
     })) ctx.notify(`«${p.name} · ${variant.name}» actualizado (demo).`);
+  };
+
+  const toggleFeatured = (p: Product) => {
+    if (ctx.runRemote) {
+      void ctx.runRemote(
+        () => upsertProduct({
+          id: p.id, store_id: tenant.id, name: p.name,
+          is_featured: !p.featured,
+        }),
+        p.featured
+          ? `«${p.name}» ya no es destacado.`
+          : `«${p.name}» ahora aparece en «Destacados» del cliente.`,
+      );
+      return;
+    }
+    if (ctx.mutate((d) => {
+      const x = d.products.find((y) => y.id === p.id)!;
+      x.featured = !x.featured;
+      audit(d, tenant.id, ctx.userId, 'producto.destacado',
+        `${p.name}: ${x.featured ? 'destacado' : 'sin destacar'} (demo)`);
+    })) ctx.notify(`«${p.name}» ${p.featured ? 'ya no es' : 'ahora es'} destacado (demo).`);
   };
 
   const toggleExtra = (p: Product, extraId: string) => {
@@ -310,7 +350,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
       stock: Number(f.get('stock') || 0),
       minStock: Number(f.get('minStock') || 0),
       unit: String(f.get('unit') || 'pieza').trim() || 'pieza',
-      imageUrl: String(f.get('imageUrl') ?? '').trim(),
+      imageUrl: imageValue.trim(),
       available: f.get('available') === 'on',
     };
     if (!data.name || !Number.isFinite(data.price) || data.price < 0) {
@@ -337,6 +377,8 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             is_available: data.available,
             is_active: editing?.active ?? true,
             image_url: data.imageUrl || null,
+            ...(featured || editing?.featured
+              ? { is_featured: featured } : {}),
           },
           variants: variants.map((v) => ({
             id: v.id ?? null, name: v.name, price: v.priceNum,
@@ -373,7 +415,14 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           });
         }
       }, `«${data.name}» guardado en tu ${label.toLowerCase()}.`)
-        .then((ok) => { if (ok) closeEditor(); });
+        .then((ok) => {
+          if (ok) {
+            if (editing?.imageUrl && editing.imageUrl !== data.imageUrl) {
+              void deleteStoreImage(editing.imageUrl);
+            }
+            closeEditor();
+          }
+        });
       return;
     }
     const ok = ctx.mutate((d) => {
@@ -429,7 +478,8 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           name: data.name, description: data.description, categoryId,
           kind: data.kind, sku: data.sku, price: data.price, cost: data.cost,
           stock: data.stock, minStock: data.minStock, unit: data.unit,
-          imageUrl: data.imageUrl || undefined, available: data.available,
+          imageUrl: data.imageUrl || undefined, featured,
+          available: data.available,
           variants: variantList.map((v) => ({ ...v, productId: editing.id })),
           extras: extraList.map((e) => ({ ...e, productId: editing.id })),
           choiceGroups: choiceGroupList.map((g) => ({
@@ -458,6 +508,27 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
       }
     });
     if (ok) { closeEditor(); ctx.notify(`«${data.name}» guardado (demo).`); }
+  };
+
+  const applyTemplate = (
+    template: MenuTemplate, categoryNames: string[],
+  ) => {
+    const { plan, skipped } = templateToImportPlan(
+      template, categories, products, categoryNames);
+    if (plan.products.length === 0) {
+      ctx.notify('Esa plantilla no creó nada nuevo: esos productos ya '
+        + 'existen en tu menú y no se tocaron.');
+      return;
+    }
+    setImportState({
+      fileName: `Plantilla ${template.label}`,
+      parsed: { rows: [], errors: [] },
+      plan,
+      skipped,
+      note: 'Todo nace en $0 y NO disponible. Al confirmar, pon tus '
+        + 'precios producto por producto y enciende los que sí vendes.',
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const onImportFile = async (file: File) => {
@@ -531,6 +602,16 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
         {ctx.source === 'demo' && ' Estás en la demostración: los cambios se guardan solo en este navegador.'}
       </p>
 
+      <MenuArranque
+        tenant={tenant} categories={categories} products={products}
+        canEdit={canEdit}
+        onCreateProduct={() => openEditor(null)}
+        onApplyTemplate={applyTemplate}
+        onImportCsv={() => fileRef.current?.click()}
+        onNavigateConfig={ctx.onNavigate
+          ? () => ctx.onNavigate?.('configuracion') : undefined}
+      />
+
       <div className="card catalog-tools">
         <div className="pos-search">
           <span className="search-ico"><Icon name="buscar" size={22} /></span>
@@ -590,6 +671,15 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
         <div className="card highlight" role="region" aria-label="Vista previa de importación">
           <h3>Importar «{importState.fileName}» — revisa antes de guardar</h3>
           <p><strong>{importSummaryText(importState.plan.summary)}</strong></p>
+          {importState.note && (
+            <p className="notice warn"><Icon name="alerta" size={18} />
+              <span>{importState.note}</span></p>
+          )}
+          {importState.skipped && importState.skipped.length > 0 && (
+            <p className="muted small">
+              Ya existían y no se tocaron: {importState.skipped.join(' · ')}.
+            </p>
+          )}
           <p className="muted small">
             {importState.plan.summary.validRows} filas válidas
             {importState.plan.summary.errorRows > 0
@@ -644,12 +734,14 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
         <form className="card form" onSubmit={submit} key={editing?.id ?? 'nuevo'}>
           <h3>{editing ? `Editar: ${editing.name}` : `Nuevo ${catalogItemLabel(tenant.sector)}`}</h3>
           <label>Nombre
-            <input name="name" required maxLength={160} defaultValue={editing?.name}
+            <input name="name" required maxLength={160} value={editorName}
+              onChange={(e) => setEditorName(e.target.value)}
               placeholder={food ? 'Ej. Tortas, Alitas, Hamburguesas…' : 'Ej. Cuaderno cosido 100 hojas…'} />
           </label>
           <label>Descripción corta
-            <input name="description" defaultValue={editing?.description}
-              placeholder="Lo que verá el cliente" />
+            <input name="description" value={editorDescription}
+              onChange={(e) => setEditorDescription(e.target.value)}
+              placeholder="Lo que verá el cliente (máx. 2 líneas)" />
           </label>
           <label>Categoría
             <select name="categoryId" defaultValue={editing?.categoryId ?? categories.find((c) => c.active)?.id ?? ''}>
@@ -664,12 +756,44 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           </label>
           <label>Precio{variantRows.length > 0 ? ' base del grupo (referencia; se vende por opción)' : ''} ({tenant.currency})
             <input name="price" type="number" min="0" step="0.01" inputMode="decimal"
-              required defaultValue={editing?.price} />
+              required value={editorPrice}
+              onChange={(e) => setEditorPrice(e.target.value)} />
           </label>
-          <label>Foto (URL, opcional)
-            <input name="imageUrl" type="url" defaultValue={editing?.imageUrl ?? ''}
-              placeholder="https://… (sin foto se muestra la inicial)" />
+          <ImageUploadField
+            label="Foto del producto (opcional)"
+            help="Se comprime sola al subir. Sin foto, el cliente ve el icono de su categoría."
+            value={imageValue} onChange={setImageValue}
+            storeId={tenant.id} kind="productos"
+            demo={ctx.source === 'demo'}
+            icon={iconForCategory(
+              categories.find((c) => c.id === editing?.categoryId)?.name
+              ?? editorName)}
+          />
+          <label className="check">
+            <input type="checkbox" checked={featured}
+              onChange={(e) => setFeatured(e.target.checked)} />
+            Destacado: aparece en la sección «Destacados» del cliente
           </label>
+          <div className="editor-client-preview" aria-label="Vista previa del cliente">
+            <strong>Así lo verá el cliente</strong>
+            <div className="arranque-preview-row">
+              <span className="arranque-preview-text">
+                <strong>{editorName.trim() || 'Nombre del producto'}</strong>
+                {editorDescription.trim() && (
+                  <small>{editorDescription.trim()}</small>
+                )}
+                <span className="catalog-price">
+                  {variantRows.some((v) => v.name.trim())
+                    ? `desde ${money(Math.min(...variantRows
+                      .filter((v) => v.name.trim())
+                      .map((v) => Number(v.price) || 0)), tenant.currency)}`
+                    : money(Number(editorPrice) || 0, tenant.currency)}
+                </span>
+              </span>
+              <EditorPreviewThumb imageValue={imageValue}
+                icon={iconForCategory(editorName)} />
+            </div>
+          </div>
           <label className="check">
             <input name="available" type="checkbox" defaultChecked={editing?.available ?? true} />
             Disponible para venta y pedidos en línea
@@ -762,6 +886,32 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
               opciones con su precio adicional (0 = incluido, mismo precio).
               En cocina se verá como «Salsas: BBQ miel» o solo «Fresa».
             </p>
+            <div className="choice-patterns">
+              <span>Empieza con un ejemplo (editable):</span>
+              <span className="row wrap">
+                {CHOICE_PATTERNS.map((pattern) => (
+                  <button key={pattern.id} type="button"
+                    title={pattern.help}
+                    onClick={() => {
+                      setChoiceRows((rows) => [...rows, {
+                        key: uid(), name: pattern.groupName,
+                        kitchenLabel: pattern.kitchenLabel,
+                        required: pattern.required,
+                        min: String(pattern.min), max: String(pattern.max),
+                        options: pattern.options.map((name) => ({
+                          key: uid(), name, price: '0', available: true,
+                        })),
+                        variantLimits: {}, bulk: '',
+                      }]);
+                      ctx.notify(`${pattern.label}: ${pattern.help}`
+                        + (pattern.variantLimitHint
+                          ? ` ${pattern.variantLimitHint}` : ''));
+                    }}>
+                    {pattern.label}
+                  </button>
+                ))}
+              </span>
+            </div>
             {choiceRows.map((group, gi) => (
               <div className="choice-editor-group" key={group.key}>
                 <div className="variant-row">
@@ -1043,9 +1193,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             {items.map((p) => (
               <article key={p.id} className={`catalog-item${p.active ? '' : ' inactive'}${p.available ? '' : ' unavailable'}`}>
                 <div className="catalog-item-main">
-                  {p.imageUrl && (
-                    <img className="catalog-thumb" src={p.imageUrl} alt="" loading="lazy" />
-                  )}
+                  <CatalogThumb product={p} categoryName={category.name} />
                   <div className="catalog-item-body">
                     <strong>{p.name}</strong>
                     {p.description && <small className="muted">{p.description}</small>}
@@ -1053,6 +1201,11 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                       {hasVariants(p) || activeChoiceGroups(p).length > 0
                         ? `desde ${money(fromPrice(p), tenant.currency)}`
                         : money(p.price, tenant.currency)}
+                      {p.featured && (
+                        <span className="badge featured-badge">
+                          <Icon name="estrella" size={12} /> Destacado
+                        </span>
+                      )}
                       {!p.active && <span className="badge bad"> Desactivado</span>}
                     </span>
                     {p.kind === 'producto' && (
@@ -1067,6 +1220,10 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                       disabled={!canEdit} onToggle={() => toggleProduct(p)} />
                     {canEdit && (
                       <span className="row">
+                        <button type="button" aria-pressed={!!p.featured}
+                          onClick={() => toggleFeatured(p)}>
+                          {p.featured ? 'Quitar destacado' : 'Destacar'}
+                        </button>
                         <button type="button" onClick={() => openEditor(p)}>Editar</button>
                         <button type="button" onClick={() => ctx.runRemote
                           ? void ctx.runRemote(
@@ -1155,28 +1312,131 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function CategoryForm({ ctx }: { ctx: Ctx }) {
+function CatalogThumb({ product, categoryName }: {
+  product: Product; categoryName: string;
+}) {
+  const image = useResolvedImage(product.imageUrl ?? null);
   return (
-    <form className="card form inline" onSubmit={(e) => {
-      e.preventDefault();
-      const name = String(new FormData(e.currentTarget).get('name')).trim();
-      if (!name) return;
-      if (ctx.runRemote) {
-        void ctx.runRemote(
-          () => upsertCategory({ store_id: ctx.tenant.id, name }),
-          `Categoría «${name}» creada.`,
-        ).then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
-        return;
-      }
-      if (ctx.mutate((d) => {
-        d.categories.push({ id: uid(), tenantId: ctx.tenant.id, name, active: true });
-      })) {
-        (e.target as HTMLFormElement).reset();
-        ctx.notify(`Categoría «${name}» creada (demo).`);
-      }
-    }}>
-      <label>Nueva categoría<input name="name" required maxLength={120} /></label>
-      <button className="primary">Crear categoría</button>
-    </form>
+    <span className="catalog-thumb" aria-hidden="true">
+      {image
+        ? <img src={image} alt="" loading="lazy" />
+        : <Icon name={iconForCategory(categoryName)} size={24} />}
+    </span>
+  );
+}
+
+function EditorPreviewThumb({ imageValue, icon }: {
+  imageValue: string; icon: string;
+}) {
+  const image = useResolvedImage(imageValue || null);
+  return (
+    <span className="arranque-preview-thumb" aria-hidden="true">
+      {image
+        ? <img src={image} alt="" />
+        : <Icon name={icon} size={26} />}
+    </span>
+  );
+}
+
+function CategoryPhoto({ ctx, category }: {
+  ctx: Ctx;
+  category: { id: string; name: string; imageUrl?: string };
+}) {
+  const [value, setValue] = useState(category.imageUrl ?? '');
+  const save = (next: string) => {
+    setValue(next);
+    if (ctx.runRemote) {
+      void ctx.runRemote(
+        () => upsertCategory({
+          id: category.id, store_id: ctx.tenant.id, name: category.name,
+          image_url: next || null,
+        }),
+        next
+          ? `Foto de «${category.name}» guardada.`
+          : `«${category.name}» quedó sin foto: se verá su icono.`,
+      ).then((ok) => {
+        if (ok && category.imageUrl && category.imageUrl !== next) {
+          void deleteStoreImage(category.imageUrl);
+        }
+        if (!ok) setValue(category.imageUrl ?? '');
+      });
+      return;
+    }
+    if (ctx.mutate((d) => {
+      const target = d.categories.find((c) => c.id === category.id);
+      if (target) target.imageUrl = next || undefined;
+    })) ctx.notify(`Foto de «${category.name}» guardada (demo).`);
+  };
+  return (
+    <ImageUploadField
+      label={`Foto de ${category.name}`}
+      value={value} onChange={save}
+      storeId={ctx.tenant.id} kind="categorias"
+      demo={ctx.source === 'demo'}
+      icon={iconForCategory(category.name)}
+    />
+  );
+}
+
+function CategoryForm({ ctx }: { ctx: Ctx }) {
+  const { db, tenant } = ctx;
+  const user = db.users.find((u) => u.id === ctx.userId)!;
+  const categories = scoped(db, user, tenant.id, db.categories)
+    .filter((c) => c.active);
+  const [newImage, setNewImage] = useState('');
+  return (
+    <div className="card">
+      <h3>Categorías</h3>
+      <p className="muted small">
+        El cliente las ve como carrusel arriba de tu menú, con su foto o
+        con un icono según el nombre.
+      </p>
+      {categories.length > 0 && (
+        <div className="category-photo-list">
+          {categories.map((category) => (
+            <CategoryPhoto key={category.id} ctx={ctx} category={category} />
+          ))}
+        </div>
+      )}
+      <form className="form" onSubmit={(e) => {
+        e.preventDefault();
+        const name = String(new FormData(e.currentTarget).get('name')).trim();
+        if (!name) return;
+        if (ctx.runRemote) {
+          void ctx.runRemote(
+            () => upsertCategory({
+              store_id: ctx.tenant.id, name,
+              ...(newImage ? { image_url: newImage } : {}),
+            }),
+            `Categoría «${name}» creada.`,
+          ).then((ok) => {
+            if (ok) {
+              (e.target as HTMLFormElement).reset();
+              setNewImage('');
+            }
+          });
+          return;
+        }
+        if (ctx.mutate((d) => {
+          d.categories.push({
+            id: uid(), tenantId: ctx.tenant.id, name, active: true,
+            imageUrl: newImage || undefined,
+          });
+        })) {
+          (e.target as HTMLFormElement).reset();
+          setNewImage('');
+          ctx.notify(`Categoría «${name}» creada (demo).`);
+        }
+      }}>
+        <label>Nueva categoría<input name="name" required maxLength={120} /></label>
+        <ImageUploadField
+          label="Foto de la categoría (opcional)"
+          value={newImage} onChange={setNewImage}
+          storeId={tenant.id} kind="categorias"
+          demo={ctx.source === 'demo'}
+        />
+        <button className="primary">Crear categoría</button>
+      </form>
+    </div>
   );
 }

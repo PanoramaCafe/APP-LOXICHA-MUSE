@@ -54,6 +54,12 @@ variables de entorno.
    (`operations.customer_user_id`, sin vincular solicitudes sin cuenta).
    Pruebas en `supabase/tests/personas_tests.sql`.
 
+10. `20261229001000_menu_variants.sql` a `20261229001400_menu_media_featured.sql`
+    — variantes de menú, flujo de pedido del cliente, extras, grupos de
+    elección y fotos/portada/destacados con bucket privado `store-media`
+    (políticas por tienda; ver `docs/MENU_DESDE_CERO.md`). `install.sql`
+    se regenera concatenando las migraciones en orden (00100 a 01400).
+
 Pruebas SQL locales (Postgres embebido, sin tocar Supabase real):
 `python3 -m venv /tmp/pgvenv && /tmp/pgvenv/bin/pip install pgserver
 "psycopg[binary]" && /tmp/pgvenv/bin/python scripts/test-sql.py`

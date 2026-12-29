@@ -16,6 +16,7 @@ export type { ChoiceSelection, ChoiceSnapshot, ProductChoiceGroup };
 import {
   FOOD_SECTORS, isFoodSector, normalizeSector,
 } from '../shared/catalogLabels';
+import { resolveImageValues } from './media';
 import {
   FULFILLMENT_LABELS, FULFILLMENT_SHORT_LABELS, customerStatusLabel,
   isFulfillmentType, readyLabel, type FulfillmentType,
@@ -56,6 +57,9 @@ export interface MarketStore {
   prepTimeMinutes: number | null;
   contactPhone: string | null;
   contactWhatsapp: string | null;
+  /** Portada/logo de la vista cliente (migración 014); null = icono. */
+  coverImageUrl?: string | null;
+  logoImageUrl?: string | null;
 }
 
 /** Formas de entrega que esta tienda ofrece, en orden de presentación. */
@@ -81,6 +85,8 @@ export interface MarketCategory {
   storeId: string;
   name: string;
   sortOrder: number;
+  /** Foto del carrusel de categorías (migración 014); null = icono. */
+  imageUrl?: string | null;
 }
 
 export interface MarketVariant {
@@ -123,6 +129,21 @@ export interface MarketProduct {
   extras: MarketExtra[];
   /** Grupos de elección (salsas, sabores…); ausente antes de la migración 013. */
   choiceGroups?: ProductChoiceGroup[];
+  /** Destacado elegido por el negocio (migración 014). */
+  featured?: boolean;
+}
+
+/**
+ * «Destacados» del cliente: SOLO productos que el negocio marcó como
+ * destacados y están disponibles. Sin ventas, calificaciones ni
+ * descuentos inventados; si no hay ninguno, la sección se oculta.
+ */
+export function featuredProducts(
+  products: MarketProduct[], limit = 10,
+): MarketProduct[] {
+  return products
+    .filter((p) => p.featured && p.available)
+    .slice(0, limit);
 }
 
 /** Precio «desde» público: menor variante disponible, o el precio base. */
@@ -1151,6 +1172,9 @@ export function mapMarketStore(row: Row): MarketStore {
       ? null : num(row.prep_time_minutes),
     contactPhone: strOrNull(row.contact_phone),
     contactWhatsapp: strOrNull(row.contact_whatsapp),
+    // Sin la migración 014 no vienen: portada/logo con icono, sin fingir.
+    coverImageUrl: strOrNull(row.cover_image_url),
+    logoImageUrl: strOrNull(row.logo_image_url),
   };
 }
 
@@ -1169,6 +1193,7 @@ export function mapMarketProduct(row: Row): MarketProduct {
     available: row.is_available !== false,
     variants: [],
     extras: [],
+    featured: row.is_featured === true,
   };
 }
 
@@ -1312,6 +1337,48 @@ function requireClient() {
   return supabase;
 }
 
+/**
+ * Resuelve referencias storage://… a URLs firmadas para mostrar. Es solo
+ * presentación: estos objetos nunca se guardan de vuelta en la base.
+ */
+async function resolveStoreImages(
+  stores: MarketStore[],
+): Promise<MarketStore[]> {
+  const resolved = await resolveImageValues(
+    stores.flatMap((s) => [s.coverImageUrl, s.logoImageUrl]));
+  return stores.map((store) => ({
+    ...store,
+    coverImageUrl: store.coverImageUrl
+      ? resolved.get(store.coverImageUrl) ?? null : null,
+    logoImageUrl: store.logoImageUrl
+      ? resolved.get(store.logoImageUrl) ?? null : null,
+  }));
+}
+
+async function resolveProductImages(
+  products: MarketProduct[],
+): Promise<MarketProduct[]> {
+  const resolved = await resolveImageValues(
+    products.map((p) => p.imageUrl));
+  return products.map((product) => ({
+    ...product,
+    imageUrl: product.imageUrl
+      ? resolved.get(product.imageUrl) ?? null : null,
+  }));
+}
+
+async function resolveCategoryImages(
+  categories: MarketCategory[],
+): Promise<MarketCategory[]> {
+  const resolved = await resolveImageValues(
+    categories.map((c) => c.imageUrl));
+  return categories.map((category) => ({
+    ...category,
+    imageUrl: category.imageUrl
+      ? resolved.get(category.imageUrl) ?? null : null,
+  }));
+}
+
 export async function fetchMarketStores(): Promise<MarketStore[]> {
   const { data, error } = await requireClient()
     .from('marketplace_stores')
@@ -1319,13 +1386,36 @@ export async function fetchMarketStores(): Promise<MarketStore[]> {
     .order('is_open', { ascending: false })
     .order('name');
   if (error) throw error;
-  return (data ?? []).map((row) => mapMarketStore(row as Row));
+  return resolveStoreImages(
+    (data ?? []).map((row) => mapMarketStore(row as Row)));
 }
 
+
+export interface MarketStorePromotion extends MarketPromotion {
+  storeName: string;
+  storeSlug: string;
+}
 
 export interface FoodMarketplaceData {
   stores: MarketStore[];
   foodProducts: MarketFoodProduct[];
+  /** Promociones reales vigentes de tiendas de comida (vacío = se oculta). */
+  promotions: MarketStorePromotion[];
+}
+
+/** Pega nombre/slug de tienda a promociones vigentes de comida. */
+export function storePromotions(
+  stores: MarketStore[], promotions: MarketPromotion[],
+  at: Date = new Date(),
+): MarketStorePromotion[] {
+  const byId = new Map(stores.map((s) => [s.id, s]));
+  return activePromotions(promotions, at)
+    .flatMap((promo) => {
+      const store = byId.get(promo.storeId);
+      return store && isFoodSector(store.sector)
+        ? [{ ...promo, storeName: store.name, storeSlug: store.slug }]
+        : [];
+    });
 }
 
 /**
@@ -1337,7 +1427,7 @@ export interface FoodMarketplaceData {
 export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
   const client = requireClient();
   const [stores, products, categories, variants, extras,
-    choiceGroups, choiceOptions, choiceLimits] = await Promise.all([
+    choiceGroups, choiceOptions, choiceLimits, promotions] = await Promise.all([
     fetchMarketStores(),
     client.from('marketplace_products').select('*').order('name'),
     client.from('marketplace_categories').select('*').order('sort_order').order('name'),
@@ -1346,6 +1436,7 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
     client.from('marketplace_product_choice_groups').select('*').order('sort_order'),
     client.from('marketplace_product_choice_options').select('*').order('sort_order'),
     client.from('marketplace_product_choice_variant_limits').select('*'),
+    client.from('marketplace_promotions').select('*').order('name'),
   ]);
   if (products.error) throw products.error;
   if (categories.error) throw categories.error;
@@ -1367,18 +1458,25 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
       options: (choiceOptions.data ?? []) as Row[],
       limits: (choiceLimits.data ?? []) as Row[],
     };
+  const marketProducts = await resolveProductImages(
+    attachChoiceGroups(attachExtras(attachVariants(
+      (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
+      marketVariants), marketExtras), marketChoices));
   return {
     stores,
     foodProducts: buildFoodProducts(
       stores,
-      attachChoiceGroups(attachExtras(attachVariants(
-        (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
-        marketVariants), marketExtras), marketChoices),
+      marketProducts,
       (categories.data ?? []).map((row) => {
         const r = row as Row;
-        return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order) };
+        return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order), imageUrl: strOrNull(r.image_url) };
       }),
     ),
+    // Promociones reales vigentes; sin vista o sin promos, carrusel oculto.
+    promotions: promotions.error
+      ? []
+      : storePromotions(stores,
+        (promotions.data ?? []).map((row) => mapMarketPromotion(row as Row))),
   };
 }
 
@@ -1429,19 +1527,24 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
       options: (choiceOptions.data ?? []) as Row[],
       limits: (choiceLimits.data ?? []) as Row[],
     };
+  const [resolvedStore] = await resolveStoreImages([store]);
+  const marketCategories = await resolveCategoryImages(
+    (categories.data ?? []).map((row) => {
+      const r = row as Row;
+      return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order), imageUrl: strOrNull(r.image_url) };
+    }));
+  const marketProducts = await resolveProductImages(
+    attachChoiceGroups(attachExtras(attachVariants(
+      (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
+      marketVariants), marketExtras), marketChoices));
   return {
-    store,
+    store: resolvedStore,
     branches: (branches.data ?? []).map((row) => {
       const r = row as Row;
       return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), address: strOrNull(r.address) };
     }),
-    categories: (categories.data ?? []).map((row) => {
-      const r = row as Row;
-      return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order) };
-    }),
-    products: attachChoiceGroups(attachExtras(attachVariants(
-      (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
-      marketVariants), marketExtras), marketChoices),
+    categories: marketCategories,
+    products: marketProducts,
     promotions: (promotions.data ?? []).map((row) => mapMarketPromotion(row as Row)),
   };
 }
@@ -1505,6 +1608,7 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     deliveryZones: 'San Agustín Loxicha centro (ejemplo)', offersPickup: true,
     offersDineIn: true, prepTimeMinutes: 20,
     contactPhone: '9510000000', contactWhatsapp: '9510000000',
+    coverImageUrl: null, logoImageUrl: null,
   },
   {
     id: 'demo-papeleria', slug: 'papeleria-ejemplo', name: 'Papelería La Esquina (ejemplo)',
@@ -1516,6 +1620,7 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
     deliveryZones: '', offersPickup: true, offersDineIn: false,
     prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
+    coverImageUrl: null, logoImageUrl: null,
   },
   {
     id: 'demo-abarrotes', slug: 'abarrotes-ejemplo', name: 'Abarrotes Doña Mary (ejemplo)',
@@ -1527,6 +1632,7 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
     deliveryZones: '', offersPickup: true, offersDineIn: false,
     prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
+    coverImageUrl: null, logoImageUrl: null,
   },
   {
     id: 'demo-dental', slug: 'dental-ejemplo', name: 'Consultorio Dental (ejemplo)',
@@ -1538,6 +1644,7 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
     deliveryZones: '', offersPickup: true, offersDineIn: false,
     prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
+    coverImageUrl: null, logoImageUrl: null,
   },
   {
     id: 'demo-hotel', slug: 'hotel-ejemplo', name: 'Hotel del Centro (ejemplo)',
@@ -1549,12 +1656,13 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
     deliveryZones: '', offersPickup: true, offersDineIn: false,
     prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
+    coverImageUrl: null, logoImageUrl: null,
   },
 ];
 
 const DEMO_FOOD_CATEGORIES: MarketCategory[] = [
-  { id: 'demo-panorama-cat-bebidas', storeId: 'demo-panorama', name: 'Bebidas', sortOrder: 0 },
-  { id: 'demo-panorama-cat-antojitos', storeId: 'demo-panorama', name: 'Antojitos', sortOrder: 1 },
+  { id: 'demo-panorama-cat-bebidas', storeId: 'demo-panorama', name: 'Bebidas', sortOrder: 0, imageUrl: null },
+  { id: 'demo-panorama-cat-antojitos', storeId: 'demo-panorama', name: 'Antojitos', sortOrder: 1, imageUrl: null },
 ];
 
 // Demo etiquetada de grupos de elección (ejemplo, no menú real cargado):
@@ -1580,21 +1688,24 @@ const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
     categoryId: 'demo-panorama-cat-bebidas', name: 'Café americano (ejemplo)',
     description: 'Producto de demostración, no es el menú real.',
     kind: 'producto', price: 35, unit: 'pieza', imageUrl: null,
-    available: true, variants: [], extras: [],
+    available: true,
+    featured: true, variants: [], extras: [],
   },
   {
     id: 'demo-panorama-chocolate', storeId: 'demo-panorama',
     categoryId: 'demo-panorama-cat-bebidas', name: 'Chocolate caliente (ejemplo)',
     description: 'Producto de demostración, no es el menú real.',
     kind: 'producto', price: 45, unit: 'pieza', imageUrl: null,
-    available: true, variants: [], extras: [],
+    available: true,
+    featured: false, variants: [], extras: [],
   },
   {
     id: 'demo-panorama-tlayuda', storeId: 'demo-panorama',
     categoryId: 'demo-panorama-cat-antojitos', name: 'Tlayuda (ejemplo)',
     description: 'Producto de demostración, no es el menú real.',
     kind: 'producto', price: 80, unit: 'pieza', imageUrl: null,
-    available: true, variants: [], extras: [],
+    available: true,
+    featured: true, variants: [], extras: [],
   },
   {
     id: 'demo-panorama-alitas', storeId: 'demo-panorama',
@@ -1602,6 +1713,7 @@ const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
     description: 'Ejemplo: 5 piezas llevan 1 salsa; 7 y 10 piezas, hasta 2. No es el menú real.',
     kind: 'producto', price: 100, unit: 'orden', imageUrl: null,
     available: true,
+    featured: true,
     variants: [
       { id: 'demo-alitas-5', productId: 'demo-panorama-alitas', storeId: 'demo-panorama', name: '5 piezas', price: 100, available: true, sortOrder: 0 },
       { id: 'demo-alitas-7', productId: 'demo-panorama-alitas', storeId: 'demo-panorama', name: '7 piezas', price: 125, available: true, sortOrder: 1 },
@@ -1627,7 +1739,8 @@ const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
     categoryId: 'demo-panorama-cat-bebidas', name: 'Malteadas (ejemplo)',
     description: 'Ejemplo: elige tu sabor, mismo precio. No es el menú real.',
     kind: 'producto', price: 40, unit: 'pieza', imageUrl: null,
-    available: true, variants: [], extras: [],
+    available: true,
+    featured: false, variants: [], extras: [],
     choiceGroups: [{
       id: 'demo-malteadas-sabor', tenantId: 'demo-panorama',
       productId: 'demo-panorama-malteadas', name: 'Elige tu sabor',
@@ -1648,6 +1761,7 @@ const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
     description: 'Grupo de ejemplo: elige opción, extras y cantidad. No es el menú real.',
     kind: 'producto', price: 40, unit: 'pieza', imageUrl: null,
     available: true,
+    featured: false,
     variants: [
       { id: 'demo-torta-jamon', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'jamón', price: 40, available: true, sortOrder: 0 },
       { id: 'demo-torta-jamon-quesillo', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'jamón con quesillo', price: 45, available: true, sortOrder: 1 },
@@ -1667,9 +1781,18 @@ const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
     categoryId: 'demo-panorama-cat-antojitos', name: 'Pan dulce (ejemplo)',
     description: 'Ejemplo de producto no disponible: se ve atenuado.',
     kind: 'producto', price: 25, unit: 'pieza', imageUrl: null,
-    available: false, variants: [], extras: [],
+    available: false,
+    featured: false, variants: [], extras: [],
   },
 ];
+
+const DEMO_PROMOTIONS: MarketPromotion[] = [{
+  id: 'demo-promo-panorama', storeId: 'demo-panorama',
+  name: 'Promoción de ejemplo',
+  description: 'Así se verá una promoción real vigente. Datos de demostración.',
+  discountType: 'porcentaje', discountValue: 10,
+  startsAt: null, endsAt: null,
+}];
 
 /** Primera pantalla en demo: comida de ejemplo, siempre etiquetada. */
 export function demoFoodMarketplace(): FoodMarketplaceData {
@@ -1677,6 +1800,7 @@ export function demoFoodMarketplace(): FoodMarketplaceData {
     stores: DEMO_MARKET_STORES,
     foodProducts: buildFoodProducts(
       DEMO_MARKET_STORES, DEMO_FOOD_PRODUCTS, DEMO_FOOD_CATEGORIES),
+    promotions: storePromotions(DEMO_MARKET_STORES, DEMO_PROMOTIONS),
   };
 }
 
@@ -1686,25 +1810,25 @@ export function demoMarketCatalog(slug: string): MarketCatalog | null {
   if (store.id === 'demo-panorama') {
     return {
       store, branches: [], categories: DEMO_FOOD_CATEGORIES,
-      products: DEMO_FOOD_PRODUCTS, promotions: [],
+      products: DEMO_FOOD_PRODUCTS, promotions: DEMO_PROMOTIONS,
     };
   }
   const categories: MarketCategory[] = [
-    { id: `${store.id}-cat-1`, storeId: store.id, name: 'Destacados', sortOrder: 0 },
-    { id: `${store.id}-cat-2`, storeId: store.id, name: 'General', sortOrder: 1 },
+    { id: `${store.id}-cat-1`, storeId: store.id, name: 'Destacados', sortOrder: 0, imageUrl: null },
+    { id: `${store.id}-cat-2`, storeId: store.id, name: 'General', sortOrder: 1, imageUrl: null },
   ];
   const products: MarketProduct[] = [
     {
       id: `${store.id}-p1`, storeId: store.id, categoryId: categories[0].id,
       name: 'Producto de ejemplo', description: 'Así se verá un producto real con su precio.',
       kind: 'producto', price: 45, unit: 'pieza', imageUrl: null,
-      available: true, variants: [], extras: [],
+      available: true, featured: false, variants: [], extras: [],
     },
     {
       id: `${store.id}-p2`, storeId: store.id, categoryId: categories[1].id,
       name: 'Otro producto de ejemplo', description: 'Datos de demostración, no es una tienda real.',
       kind: 'producto', price: 30, unit: 'pieza', imageUrl: null,
-      available: true, variants: [], extras: [],
+      available: true, featured: false, variants: [], extras: [],
     },
   ];
   return { store, branches: [], categories, products, promotions: [] };

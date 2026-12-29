@@ -46,6 +46,8 @@ export interface StoreRow {
   offers_pickup?: boolean; offers_dine_in?: boolean;
   prep_time_minutes?: number | null;
   contact_phone?: string | null; contact_whatsapp?: string | null;
+  /** Portada/logo vista cliente (migración 014). */
+  cover_image_url?: string | null; logo_image_url?: string | null;
 }
 export interface BranchRow {
   id: string; store_id: string; name: string; address: string | null;
@@ -54,6 +56,8 @@ export interface BranchRow {
 export interface CategoryRow {
   id: string; store_id: string; name: string; sort_order: number;
   is_active: boolean;
+  /** Foto de categoría (migración 014). */
+  image_url?: string | null;
 }
 export interface ProductRow {
   id: string; store_id: string; category_id: string | null; name: string;
@@ -61,6 +65,8 @@ export interface ProductRow {
   price: number; cost: number; unit: string; min_stock: number;
   track_inventory: boolean; is_available: boolean; is_active: boolean;
   image_url?: string | null;
+  /** Destacado del negocio (migración 014). */
+  is_featured?: boolean;
 }
 export interface ProductVariantRow {
   id: string; store_id: string; product_id: string; name: string;
@@ -363,6 +369,16 @@ export async function saveCatalogProduct(input: {
 }): Promise<string> {
   const extras = input.extras ?? [];
   const choiceGroups = input.choiceGroups ?? [];
+  // Sin la migración 014 la RPC anterior ignoraría is_featured en
+  // silencio: se verifica la columna antes de guardar un destacado.
+  if ('is_featured' in input.product) {
+    const probe = await client().from('products')
+      .select('is_featured').limit(1);
+    if (probe.error) {
+      throw new Error('Los destacados aún no están activados en el '
+        + 'servidor (falta aplicar la migración 014). No se guardó nada.');
+    }
+  }
   const result = await client().rpc('save_catalog_product', {
     p_store_id: input.storeId,
     p_product: input.product,

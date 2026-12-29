@@ -166,3 +166,12 @@ Detectados en el menú real; cargarlos cuando Jordy confirme reglas:
 - Máximos: 10 grupos por producto, 50 opciones por grupo, elegir hasta
   20. Una opción no puede bajar el precio (adicional ≥ $0).
 - Sin pasarela de pago: esto no cambia cobros; el pago sigue como hoy.
+
+## Actualización 29-dic-2026: patrones y plantillas (sin cargar datos)
+
+Tenders (salsa para dippear), base de crepas/waffles/hot cakes (máximo
+2) y sabor de helados/malteadas ya existen como **patrones editables**
+en el editor y dentro de las plantillas de arranque por giro
+(`docs/MENU_DESDE_CERO.md`). Siguen **sin cargarse en Panorama Café**
+hasta que Jordy confirme reglas y precios de la lista de candidatos de
+arriba.
