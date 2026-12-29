@@ -14,6 +14,11 @@
 
 import type { Category, DB, Product, ProductExtra, ProductVariant } from '../../domain/types';
 import { round2, uid } from '../../domain/types';
+import {
+  activeChoiceGroups, requiredChoicesFromPrice,
+} from '../../domain/choiceGroups';
+
+export { activeChoiceGroups };
 
 export const activeVariants = (p: Product): ProductVariant[] =>
   p.variants.filter((v) => v.active)
@@ -31,10 +36,16 @@ export const variantPriceDelta = (basePrice: number, finalPrice: number): number
  * Precio «desde» para listados: con variantes disponibles, el menor precio
  * final entre ellas; sin variantes (o ninguna disponible), el precio base.
  */
-export function fromPrice(p: Pick<Product, 'price' | 'variants'>): number {
+export function fromPrice(
+  p: Pick<Product, 'price' | 'variants' | 'choiceGroups'>,
+): number {
+  const groups = activeChoiceGroups(p);
   const available = p.variants.filter((v) => v.active && v.available);
-  if (available.length === 0) return p.price;
-  return Math.min(...available.map((v) => v.price));
+  if (available.length === 0) {
+    return round2(p.price + requiredChoicesFromPrice(groups, null));
+  }
+  return Math.min(...available.map(
+    (v) => round2(v.price + requiredChoicesFromPrice(groups, v.id))));
 }
 
 export const hasVariants = (p: Pick<Product, 'variants'>): boolean =>
@@ -47,6 +58,10 @@ export const activeExtras = (p: Product): ProductExtra[] =>
 export const hasExtras = (p: Pick<Product, 'extras'>): boolean =>
   (p.extras ?? []).some((e) => e.active);
 
+export const hasChoiceGroups = (
+  p: Pick<Product, 'choiceGroups'>,
+): boolean => (p.choiceGroups ?? []).some((g) => g.active);
+
 /** Comparación de nombres insensible a mayúsculas, acentos y espacios. */
 export const normalizeName = (name: string): string =>
   name.trim().toLowerCase().normalize('NFD')
@@ -57,6 +72,11 @@ export const CSV_COLUMNS = [
   'categoria', 'producto', 'descripcion', 'precio', 'disponible',
   'variante', 'precio_variante', 'disponible_variante',
   'extra', 'precio_extra', 'disponible_extra',
+  // Grupos de elección (migración 013): una fila por opción de elección.
+  // limite_por_variante: «5 piezas=1;7 piezas=2» (máximo según variante).
+  'eleccion', 'etiqueta_cocina', 'eleccion_requerida', 'eleccion_min',
+  'eleccion_max', 'opcion_eleccion', 'precio_opcion_eleccion',
+  'disponible_opcion_eleccion', 'limite_por_variante',
 ] as const;
 
 const csvEscape = (value: string): string =>
@@ -86,16 +106,35 @@ export function exportCatalogCsv(
     ];
     const variants = activeVariants(p);
     const extras = activeExtras(p);
-    if (variants.length === 0 && extras.length === 0) {
-      lines.push([...base, '', '', '', '', '', ''].map(csvEscape).join(','));
+    const choiceGroups = activeChoiceGroups(p);
+    const emptyChoice = ['', '', '', '', '', '', '', '', ''];
+    if (variants.length === 0 && extras.length === 0
+        && choiceGroups.length === 0) {
+      lines.push([...base, '', '', '', '', '', '', ...emptyChoice]
+        .map(csvEscape).join(','));
     }
     for (const v of variants) {
       lines.push([...base, v.name, fmtPrice(v.price),
-        v.available ? 'si' : 'no', '', '', ''].map(csvEscape).join(','));
+        v.available ? 'si' : 'no', '', '', '', ...emptyChoice]
+        .map(csvEscape).join(','));
     }
     for (const e of extras) {
       lines.push([...base, '', '', '', e.name, fmtPrice(e.price),
-        e.available ? 'si' : 'no'].map(csvEscape).join(','));
+        e.available ? 'si' : 'no', ...emptyChoice].map(csvEscape).join(','));
+    }
+    for (const g of choiceGroups) {
+      const variantName = new Map(variants.map((v) => [v.id, v.name]));
+      const limits = Object.entries(g.variantMax ?? {})
+        .filter(([variantId]) => variantName.has(variantId))
+        .map(([variantId, max]) => `${variantName.get(variantId)}=${max}`)
+        .join(';');
+      for (const o of g.options) {
+        lines.push([...base, '', '', '', '', '', '',
+          g.name, g.kitchenLabel ?? '', g.required ? 'si' : 'no',
+          String(g.minSelections), String(g.maxSelections),
+          o.name, fmtPrice(o.price), o.available ? 'si' : 'no', limits,
+        ].map(csvEscape).join(','));
+      }
     }
   }
   return `${lines.join('\r\n')}\r\n`;
@@ -113,10 +152,16 @@ export const CSV_TEMPLATE = [
   'Tortas,Tortas,Del fogón,40,si,tasajo con quesillo,55,si,,,',
   'Tortas,Tortas,Del fogón,40,si,,,,chorizo extra,15,si',
   'Tortas,Tortas,Del fogón,40,si,,,,queso extra,10,si',
-  'Alitas,Alitas,Con la salsa de tu preferencia,100,si,5 piezas,100,si,,,',
-  'Alitas,Alitas,Con la salsa de tu preferencia,100,si,7 piezas,125,si,,,',
-  'Alitas,Alitas,Con la salsa de tu preferencia,100,si,10 piezas,175,no,,,',
   'Bebidas,Café americano,,35,si,,,,,,',
+  // Grupos de elección: alitas (salsa según tamaño) y malteadas (sabor).
+  'Alitas,Alitas,Con papitas,100,si,5 piezas,100,si,,,,,,,,,,,',
+  'Alitas,Alitas,Con papitas,100,si,7 piezas,125,si,,,,,,,,,,,',
+  'Alitas,Alitas,Con papitas,100,si,10 piezas,175,si,,,,,,,,,,,',
+  'Alitas,Alitas,Con papitas,100,si,,,,,,,Elige tu salsa,Salsas,si,1,2,BBQ miel,0,si,"5 piezas=1;7 piezas=2;10 piezas=2"',
+  'Alitas,Alitas,Con papitas,100,si,,,,,,,Elige tu salsa,Salsas,si,1,2,Buffalo clásica,0,si,"5 piezas=1;7 piezas=2;10 piezas=2"',
+  'Malteadas,Malteadas,Elaboradas con helado,40,si,,,,,,,Elige tu sabor,,si,1,1,fresa,0,si,',
+  'Malteadas,Malteadas,Elaboradas con helado,40,si,,,,,,,Elige tu sabor,,si,1,1,vainilla,0,si,',
+  'Malteadas,Malteadas,Elaboradas con helado,40,si,,,,,,,Elige tu sabor,,si,1,1,Gansito,15,si,',
   '',
 ].join('\r\n');
 
@@ -156,6 +201,12 @@ export interface ImportRow {
   price: number; available: boolean;
   variant: string; variantPrice: number | null; variantAvailable: boolean;
   extra: string; extraPrice: number | null; extraAvailable: boolean;
+  /** Grupo de elección de la fila (vacío = fila sin elección). */
+  choiceGroup: string; kitchenLabel: string;
+  choiceRequired: boolean; choiceMin: number; choiceMax: number;
+  choiceOption: string; choiceOptionPrice: number | null;
+  choiceOptionAvailable: boolean;
+  variantLimits: { variantName: string; max: number }[];
 }
 export interface ImportError { line: number; message: string }
 export interface ParsedImport { rows: ImportRow[]; errors: ImportError[] }
@@ -195,7 +246,8 @@ export function parseImportCsv(text: string): ParsedImport {
         message: 'Faltan columnas obligatorias. El encabezado debe incluir '
           + 'al menos: categoria, producto, descripcion, precio, disponible, '
           + 'variante, precio_variante, disponible_variante (y opcionalmente '
-          + 'extra, precio_extra, disponible_extra). Descarga la plantilla.',
+          + 'extra, precio_extra, disponible_extra y las columnas eleccion…). '
+          + 'Descarga la plantilla.',
       }],
     };
   }
@@ -205,19 +257,24 @@ export function parseImportCsv(text: string): ParsedImport {
   };
   const seen = new Set<string>();
   const productData = new Map<string, string>();
+  const choiceGroupData = new Map<string, string>();
   table.slice(1).forEach((r, i) => {
     const line = i + 2;
     const product = cell(r, 'producto');
     const category = cell(r, 'categoria') || 'Sin categoría';
     const variant = cell(r, 'variante');
     const extra = cell(r, 'extra');
+    const choiceGroup = cell(r, 'eleccion');
+    const choiceOption = cell(r, 'opcion_eleccion');
     if (!product) {
       errors.push({ line, message: 'El nombre del producto está vacío.' });
       return;
     }
     if (product.length > 160 || category.length > 120 || variant.length > 120
-        || extra.length > 120) {
-      errors.push({ line, message: 'Un nombre es demasiado largo (producto máx. 160, categoría, variante y extra máx. 120 caracteres).' });
+        || extra.length > 120 || choiceGroup.length > 120
+        || choiceOption.length > 120
+        || cell(r, 'etiqueta_cocina').length > 60) {
+      errors.push({ line, message: 'Un nombre es demasiado largo (producto máx. 160, categoría, variante, extra y elección máx. 120, etiqueta de cocina máx. 60 caracteres).' });
       return;
     }
     const price = parsePrice(cell(r, 'precio'));
@@ -266,9 +323,70 @@ export function parseImportCsv(text: string): ParsedImport {
       errors.push({ line, message: `«${product}» trae precio_extra sin nombre de extra.` });
       return;
     }
-    const key = `${normalizeName(category)}|${normalizeName(product)}|${normalizeName(variant)}|${normalizeName(extra)}`;
+    let choiceRequired = false;
+    let choiceMin = 0;
+    let choiceMax = 1;
+    let choiceOptionPrice: number | null = null;
+    let choiceOptionAvailable = true;
+    const variantLimits: { variantName: string; max: number }[] = [];
+    if (choiceGroup || choiceOption) {
+      if (!choiceGroup || !choiceOption) {
+        errors.push({ line, message: `«${product}»: la elección necesita grupo (eleccion) y opción (opcion_eleccion), ej. «Elige tu salsa» / «BBQ miel».` });
+        return;
+      }
+      if (variant || extra) {
+        errors.push({ line, message: `«${product}»: una fila de elección no lleva variante ni extra; déjalos en filas aparte.` });
+        return;
+      }
+      const required = parseAvailable(cell(r, 'eleccion_requerida'));
+      const minRaw = cell(r, 'eleccion_min');
+      const maxRaw = cell(r, 'eleccion_max');
+      choiceMin = minRaw === '' ? (required ? 1 : 0) : Number(minRaw);
+      choiceMax = maxRaw === '' ? Math.max(choiceMin, 1) : Number(maxRaw);
+      if (required === null || !Number.isInteger(choiceMin)
+          || !Number.isInteger(choiceMax) || choiceMin < 0
+          || choiceMax < 1 || choiceMax > 20 || choiceMin > choiceMax) {
+        errors.push({ line, message: `«${product} · ${choiceGroup}»: revisa eleccion_requerida (si/no), eleccion_min y eleccion_max (enteros, mínimo ≤ máximo ≤ 20).` });
+        return;
+      }
+      choiceRequired = choiceMin > 0;
+      if (required !== choiceRequired) {
+        errors.push({ line, message: `«${product} · ${choiceGroup}»: si es requerida el mínimo debe ser al menos 1; si es opcional, el mínimo es 0.` });
+        return;
+      }
+      choiceOptionPrice = parsePrice(cell(r, 'precio_opcion_eleccion') || '0');
+      if (choiceOptionPrice === null) {
+        errors.push({ line, message: `Precio de opción de elección inválido para «${product} · ${choiceOption}»: escribe su precio adicional, 0 si va incluido.` });
+        return;
+      }
+      const oa = parseAvailable(cell(r, 'disponible_opcion_eleccion'));
+      if (oa === null) {
+        errors.push({ line, message: `Disponible de opción de elección inválido para «${product} · ${choiceOption}»: escribe si o no.` });
+        return;
+      }
+      choiceOptionAvailable = oa;
+      const limitsRaw = cell(r, 'limite_por_variante');
+      if (limitsRaw) {
+        for (const part of limitsRaw.split(';').map((x) => x.trim()).filter(Boolean)) {
+          const match = /^(.+)=(\d+)$/.exec(part);
+          if (!match || Number(match[2]) > 20
+              || Number(match[2]) < choiceMin) {
+            errors.push({ line, message: `«${product} · ${choiceGroup}»: limite_por_variante debe verse como «5 piezas=1;7 piezas=2» y no puede ser menor que el mínimo.` });
+            return;
+          }
+          variantLimits.push({
+            variantName: match[1].trim(), max: Number(match[2]),
+          });
+        }
+      }
+    } else if (cell(r, 'precio_opcion_eleccion')
+        || cell(r, 'limite_por_variante')) {
+      errors.push({ line, message: `«${product}» trae datos de elección sin grupo ni opción.` });
+      return;
+    }
+    const key = `${normalizeName(category)}|${normalizeName(product)}|${normalizeName(variant)}|${normalizeName(extra)}|${normalizeName(choiceGroup)}|${normalizeName(choiceOption)}`;
     if (seen.has(key)) {
-      errors.push({ line, message: `Duplicado en el archivo: «${product}${variant ? ` · ${variant}` : ''}${extra ? ` + ${extra}` : ''}» ya aparece antes.` });
+      errors.push({ line, message: `Duplicado en el archivo: «${product}${variant ? ` · ${variant}` : ''}${extra ? ` + ${extra}` : ''}${choiceOption ? ` · ${choiceGroup}: ${choiceOption}` : ''}» ya aparece antes.` });
       return;
     }
     seen.add(key);
@@ -280,10 +398,27 @@ export function parseImportCsv(text: string): ParsedImport {
       return;
     }
     productData.set(pKey, fingerprint);
+    if (choiceGroup) {
+      const gKey = `${pKey}|${normalizeName(choiceGroup)}`;
+      const gFingerprint = [
+        cell(r, 'etiqueta_cocina'), choiceRequired, choiceMin, choiceMax,
+        variantLimits.map((l) => `${normalizeName(l.variantName)}=${l.max}`)
+          .sort().join(';'),
+      ].join('|');
+      if (choiceGroupData.has(gKey)
+          && choiceGroupData.get(gKey) !== gFingerprint) {
+        errors.push({ line, message: `«${product} · ${choiceGroup}» aparece con reglas distintas en otra fila; déjalas iguales en todas sus filas.` });
+        return;
+      }
+      choiceGroupData.set(gKey, gFingerprint);
+    }
     rows.push({
       line, category, product, description: cell(r, 'descripcion'),
       price, available, variant, variantPrice, variantAvailable,
       extra, extraPrice, extraAvailable,
+      choiceGroup, kitchenLabel: cell(r, 'etiqueta_cocina'),
+      choiceRequired, choiceMin, choiceMax, choiceOption,
+      choiceOptionPrice, choiceOptionAvailable, variantLimits,
     });
   });
   return { rows, errors };
@@ -300,11 +435,22 @@ export interface ImportPlanProduct {
   extras: {
     name: string; extraId: string | null; price: number; available: boolean;
   }[];
+  choiceGroups: {
+    name: string; groupId: string | null; kitchenLabel: string;
+    required: boolean; min: number; max: number;
+    options: {
+      name: string; optionId: string | null; price: number;
+      available: boolean;
+    }[];
+    variantLimits: { variantName: string; max: number }[];
+  }[];
 }
 export interface ImportSummary {
   newProducts: number; updatedProducts: number;
   newVariants: number; updatedVariants: number; newCategories: number;
   newExtras: number; updatedExtras: number;
+  newChoiceGroups: number; updatedChoiceGroups: number;
+  newChoiceOptions: number; updatedChoiceOptions: number;
   validRows: number; errorRows: number;
 }
 export interface ImportPlan { products: ImportPlanProduct[]; summary: ImportSummary }
@@ -323,6 +469,8 @@ export function planImport(
   const summary: ImportSummary = {
     newProducts: 0, updatedProducts: 0, newVariants: 0,
     updatedVariants: 0, newCategories: 0, newExtras: 0, updatedExtras: 0,
+    newChoiceGroups: 0, updatedChoiceGroups: 0,
+    newChoiceOptions: 0, updatedChoiceOptions: 0,
     validRows: parsed.rows.length, errorRows: parsed.errors.length,
   };
   const newCategoryNames = new Set<string>();
@@ -345,6 +493,7 @@ export function planImport(
         productId: existing?.id ?? null,
         description: row.description, price: row.price,
         available: row.available, variants: [], extras: [],
+        choiceGroups: [],
       };
       byKey.set(key, entry);
       if (existing) summary.updatedProducts += 1;
@@ -378,6 +527,41 @@ export function planImport(
       if (existingExtra) summary.updatedExtras += 1;
       else summary.newExtras += 1;
     }
+    if (row.choiceGroup) {
+      const existingProduct = entry.productId
+        ? products.find((p) => p.id === entry.productId) : undefined;
+      let group = entry.choiceGroups.find(
+        (g) => normalizeName(g.name) === normalizeName(row.choiceGroup));
+      if (!group) {
+        const existingGroup = (existingProduct?.choiceGroups ?? []).find(
+          (g) => g.active
+            && normalizeName(g.name) === normalizeName(row.choiceGroup));
+        group = {
+          name: existingGroup?.name ?? row.choiceGroup,
+          groupId: existingGroup?.id ?? null,
+          kitchenLabel: row.kitchenLabel,
+          required: row.choiceRequired,
+          min: row.choiceMin, max: row.choiceMax,
+          options: [], variantLimits: row.variantLimits,
+        };
+        entry.choiceGroups.push(group);
+        if (existingGroup) summary.updatedChoiceGroups += 1;
+        else summary.newChoiceGroups += 1;
+      }
+      const existingGroup = group.groupId
+        ? (existingProduct?.choiceGroups ?? [])
+          .find((g) => g.id === group.groupId) : undefined;
+      const existingOption = existingGroup?.options.find((o) => o.active
+        && normalizeName(o.name) === normalizeName(row.choiceOption));
+      group.options.push({
+        name: existingOption?.name ?? row.choiceOption,
+        optionId: existingOption?.id ?? null,
+        price: row.choiceOptionPrice ?? 0,
+        available: row.choiceOptionAvailable,
+      });
+      if (existingOption) summary.updatedChoiceOptions += 1;
+      else summary.newChoiceOptions += 1;
+    }
   }
   summary.newCategories = newCategoryNames.size;
   return { products: [...byKey.values()], summary };
@@ -385,9 +569,12 @@ export function planImport(
 
 export const importSummaryText = (s: ImportSummary): string =>
   `Se crearán ${s.newProducts} productos/grupos, ${s.newVariants} opciones, `
-  + `${s.newExtras} extras y ${s.newCategories} categorías; se actualizarán `
-  + `${s.updatedProducts} productos, ${s.updatedVariants} opciones y `
-  + `${s.updatedExtras} extras. Nada se borra.`;
+  + `${s.newExtras} extras, ${s.newChoiceGroups} grupos de elección `
+  + `(${s.newChoiceOptions} elecciones) y ${s.newCategories} categorías; `
+  + `se actualizarán ${s.updatedProducts} productos, `
+  + `${s.updatedVariants} opciones, ${s.updatedExtras} extras y `
+  + `${s.updatedChoiceGroups} grupos de elección `
+  + `(${s.updatedChoiceOptions} elecciones). Nada se borra.`;
 
 
 /**
@@ -413,6 +600,7 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
         description: entry.description, kind: 'producto', sku: '',
         price: entry.price, cost: 0, stock: 0, minStock: 0, unit: 'pieza',
         available: entry.available, active: true, variants: [], extras: [],
+        choiceGroups: [],
       };
       db.products.push(product);
     } else {
@@ -451,6 +639,48 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
           id: uid(), tenantId, productId: target.id, name: v.name,
           price: v.price, available: v.available, active: true, sortOrder: i,
         });
+      }
+    });
+    if (!target.choiceGroups) target.choiceGroups = [];
+    entry.choiceGroups.forEach((g, gi) => {
+      let group = g.groupId
+        ? target.choiceGroups!.find((x) => x.id === g.groupId) : undefined;
+      if (!group) {
+        group = {
+          id: uid(), tenantId, productId: target.id, name: g.name,
+          kitchenLabel: g.kitchenLabel, required: g.required,
+          minSelections: g.min, maxSelections: g.max,
+          variantMax: {}, options: [], active: true, sortOrder: gi,
+        };
+        target.choiceGroups!.push(group);
+      } else {
+        group.name = g.name; group.kitchenLabel = g.kitchenLabel;
+        group.required = g.required; group.minSelections = g.min;
+        group.maxSelections = g.max; group.active = true;
+        group.sortOrder = gi;
+      }
+      const targetGroup = group;
+      g.options.forEach((o, oi) => {
+        const existing = o.optionId
+          ? targetGroup.options.find((x) => x.id === o.optionId)
+          : undefined;
+        if (existing) {
+          existing.name = o.name; existing.price = o.price;
+          existing.available = o.available; existing.active = true;
+          existing.sortOrder = oi;
+        } else {
+          targetGroup.options.push({
+            id: uid(), tenantId, productId: target.id,
+            groupId: targetGroup.id, name: o.name, price: o.price,
+            available: o.available, active: true, sortOrder: oi,
+          });
+        }
+      });
+      targetGroup.variantMax = {};
+      for (const limit of g.variantLimits) {
+        const variant = target.variants.find((v) => v.active
+          && normalizeName(v.name) === normalizeName(limit.variantName));
+        if (variant) targetGroup.variantMax[variant.id] = limit.max;
       }
     });
   }

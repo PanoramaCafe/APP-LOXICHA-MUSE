@@ -1,0 +1,168 @@
+# Grupos de elección del cliente (salsas, sabores, bases…)
+
+Pedido de Jordy (29-dic-2026): elecciones especiales editables en el panel
+y fáciles para el cliente, en el menú del cliente y del administrador.
+Ejemplos reales: **Alitas** 5/7/10 piezas con salsas (5 piezas máximo 1
+salsa; 7 y 10 máximo 2) y **Malteadas** con sabor a elegir.
+
+Estado: construido localmente; migración
+`20261229001300_choice_groups.sql` **sin aplicar**, datos reales **sin
+cargar** y app **sin republicar** (eso lo hace el agente principal). Sin
+push. La demo etiquetada trae Alitas/Malteadas de ejemplo.
+
+## Modelo
+
+Un producto puede tener uno o varios **grupos de elección**
+(`product_choice_groups` + `product_choice_options` +
+`product_choice_variant_limits`, migración 013):
+
+- Grupo: nombre que ve el cliente («Elige tu salsa», «Elige tu sabor»),
+  etiqueta de cocina opcional («Salsas»; vacía = solo la elección, ej.
+  «fresa»), requerido u opcional, mínimo y máximo de elecciones, activo
+  y orden. Requerido equivale a mínimo ≥ 1.
+- Opciones: nombre, **precio adicional por unidad** ($0 = incluido,
+  +$X si suma), disponible/no disponible, activo y orden.
+- **Máximo según la variante** (`variantMax`): tabla variante → máximo
+  que sobrescribe el máximo general. Se eligió esta forma porque la
+  regla de Jordy es «según el tamaño»: en el editor se lee «Con
+  “5 piezas” puede elegir hasta 1», sin tecnicismos, y sirve igual para
+  cualquier producto (ej. base de crepa según tamaño). Alitas: grupo
+  mínimo 1, máximo general 2, límites 5 piezas→1, 7→2, 10→2.
+- Malteadas: producto con precio único $40 y grupo requerido «Elige tu
+  sabor», elegir 1. **Ojo con el precio:** Jordy describió «todas del
+  mismo precio», pero el menú real cobra fresa/vainilla/galleta/
+  napolitano/chocolate $40 y **Gansito/Ferrero $55**. Para no inventar
+  ni perder $15, esos dos sabores quedaron con precio adicional **+$15**
+  (total $55). Si Jordy confirma que deben costar $40, se pone su precio
+  adicional en $0 en el editor y listo.
+- Snapshot en la línea (`operation_items.choices`): cocina, seguimiento,
+  historial y POS muestran «Alitas · 7 piezas · Salsas: BBQ miel,
+  Buffalo clásica» y «Malteadas · fresa». `unit_price` ya incluye
+  variante + elecciones + extras.
+- Servidor manda: cliente/POS/interno solo envían ids
+  (`choices: [{group_id, option_ids}]`); las RPC validan que grupo y
+  opciones sean del producto y la tienda, estén activos/disponibles,
+  sin duplicados y dentro de mínimo/máximo **según la variante**, y
+  cobran el precio guardado (precio manipulado se ignora). `anon` solo
+  lee vistas públicas curadas
+  (`marketplace_product_choice_groups/options/variant_limits`).
+- RLS con `products.read`/`products.write`, auditoría en las tres
+  tablas, `install.sql` regenerado (00100 a 01300). Quitar un grupo u
+  opción lo desactiva, nunca lo borra (historial intacto).
+- Sin la migración 013, la app no inventa elecciones: el catálogo se
+  muestra sin ellas y guardar elecciones avisa que falta la migración.
+
+## Cómo se edita en el panel (paso a paso)
+
+Panel → **Menú** → abrir el producto (ej. Alitas) → sección
+**«Elecciones del cliente (opcional)»** (permiso `products.write`:
+propietario/administrador/empleado con ese permiso):
+
+1. **+ Agregar grupo de elección**.
+2. Nombre que verá el cliente: «Elige tu salsa». Etiqueta de cocina:
+   «Salsas» (así se lee en cocina; déjala vacía si basta el nombre de la
+   elección, como en malteadas).
+3. Marca **«El cliente debe elegir (obligatorio para pedir)»** si aplica
+   y ajusta «Debe elegir al menos» y «Puede elegir hasta» (alitas: 1 y
+   2; malteadas: 1 y 1).
+4. Si el máximo cambia según la opción del producto, llena por variante:
+   «Con “5 piezas” puede elegir hasta **1**», «Con “7 piezas” … **2**»,
+   «Con “10 piezas” … **2**». Vacío = máximo general.
+5. Opciones: escribe varias separadas por comas (ej. las 15 salsas) o
+   agrégalas una por una. Cada opción tiene precio adicional (0 si va
+   incluido) y interruptor Disponible/No disponible (salsa agotada).
+6. Revisa **«Así lo verá el cliente»**: misma vista del cliente, con
+   contador y cómo quedará en cocina.
+7. Guardar. Todo se guarda junto (producto, opciones, extras y
+   elecciones): si algo no es válido, no se guarda nada y se explica en
+   español.
+
+La lista del menú resume cada grupo (obligatorio/opcional, rango,
+límites por variante y opciones con +$ si suma). La disponibilidad de
+cada salsa/sabor se cambia dentro del editor (sin interruptor rápido en
+la lista, para no saturarla con 15 salsas).
+
+## Cómo elige el cliente
+
+- La tarjeta muestra el grupo («Elige tu salsa») y precio «desde».
+- **Alitas:** al desplegar, primero el tamaño con steppers como hoy;
+  cada tamaño dice «Elige 1 salsa» o «Elige hasta 2 salsas». Al tocar
+  `+` se abre una hoja con chips grandes tocables (≥48px), contador
+  «Elige hasta 2 salsas (1 de 2)», no deja pasar del máximo, avisa si
+  falta elegir y confirma con el total («Agregar a mi pedido · $125»).
+  El stepper `−` quita una unidad de la última combinación agregada.
+- **Malteadas:** tocar `+` abre directo el selector de sabor; tocar otro
+  sabor lo cambia. Sabores incluidos no muestran precio (sin ruido);
+  Gansito/Ferrero muestran «+$15».
+- Carrito y checkout muestran las elecciones y permiten **«Corregir
+  elecciones»** antes de enviar (si la corrección iguala otra línea, se
+  fusionan). POS y pedido interno usan el mismo selector; cocina y
+  seguimiento muestran el snapshot.
+- Compacto según `docs/SISTEMA_VISUAL.md`: filas/chips compactos,
+  café/terracota, teléfono primero, sin degradados.
+
+## CSV importar/exportar
+
+Columnas nuevas al final, sin romper el formato anterior (el CSV de
+8/11 columnas sigue importando): `eleccion, etiqueta_cocina,
+eleccion_requerida, eleccion_min, eleccion_max, opcion_eleccion,
+precio_opcion_eleccion, disponible_opcion_eleccion, limite_por_variante`
+(una fila por opción de elección; límite como
+`5 piezas=1;7 piezas=2;10 piezas=2`). Exportar incluye las elecciones;
+la plantilla descargable trae ejemplos de alitas y malteadas. Importar
+crea/actualiza por nombre y nunca borra ni desactiva lo ausente; si el
+archivo no trae elecciones, las existentes no se tocan. La vista previa
+muestra la columna «Elecciones del cliente».
+
+## Cargar Panorama Café (procedimiento exacto, agente principal)
+
+1. Verificar el slug real de la tienda (los scripts asumen
+   `panorama-cafe`) y aplicar en orden las migraciones pendientes:
+   `20261229001200_menu_extras.sql` si aún no está, luego
+   `20261229001300_choice_groups.sql`.
+2. Republicar la app.
+3. Panel de Panorama Café → Menú → **Importar CSV…** →
+   `docs/menus/panorama-cafe-2026-agrupado.csv` (ya trae las columnas de
+   elección: Alitas con 15 salsas y límites 1/2/2; Malteadas $40 con 7
+   sabores, Gansito/Ferrero +$15). Revisar la vista previa y confirmar.
+4. Ejecutar `docs/menus/panorama-cafe-elecciones.sql` en Supabase
+   (idempotente): confirma grupos/opciones/límites y descripciones, y
+   desactiva las variantes viejas por sabor de Malteadas si el menú se
+   había importado antes sin elecciones. Revisar los `NOTICE` (15
+   salsas, 7 sabores, 0 variantes de malteada). Si el menú agrupado aún
+   no se importaba, el script falla con instrucción clara en vez de
+   inventar catálogo.
+5. Si aplica el reagrupado previo, ejecutar también
+   `docs/menus/reagrupar-panorama-desactivar-originales.sql` según
+   `docs/menus/README.md`.
+6. Verificar en la tienda pública: Alitas 5 piezas solo deja 1 salsa,
+   7/10 dejan 2; Malteadas pide sabor y Gansito suma +$15. Pedido
+   controlado y revisar Cocina («Salsas: …»), seguimiento, POS y pedido
+   interno.
+7. Confirmar con Jordy el precio de Gansito/Ferrero ($55 real vs $40 si
+   quiere igualarlos) y ajustarlo en el editor si decide cambiarlo.
+
+## Siguientes candidatos (documentados, no cargados)
+
+Detectados en el menú real; cargarlos cuando Jordy confirme reglas:
+
+- **Tenders** ($80): misma lista de salsas para dippear; falta confirmar
+  máximo (¿1?).
+- **Crepa dulce clásica** ($55), **Hot cakes** (1 pza $30 / 2 pzas $45)
+  y **Waffle clásico** ($35): base máximo 2 (lechera, Nutella, cajeta,
+  Hershey's, maple, mermelada, Philadelphia) como grupo requerido;
+  fruta +$15 y helado +$10 ya van como extras.
+- **Helados**: sabor (chocolate/fresa/vainilla/galleta/napolitano $35,
+  gansito $40) como grupo requerido elegir 1; topping +$15 y topping
+  extra +$10 ya van como extras.
+
+## Límites honestos
+
+- Sin aplicar/republicar: en línea nada de esto existe todavía.
+- La hoja de elecciones tiene `aria-modal`, Escape y toque fuera, pero
+  no focus trap completo.
+- En POS, el precio «desde» de la tarjeta no suma elecciones
+  obligatorias (el total sí, al agregar); en Menú y tienda pública sí.
+- Máximos: 10 grupos por producto, 50 opciones por grupo, elegir hasta
+  20. Una opción no puede bajar el precio (adicional ≥ $0).
+- Sin pasarela de pago: esto no cambia cobros; el pago sigue como hoy.

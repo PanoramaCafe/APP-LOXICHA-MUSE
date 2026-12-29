@@ -6,6 +6,7 @@
 import {
   customerStatusLabel, isFulfillmentType,
 } from '../../domain/orderFlow';
+import type { ChoiceSnapshot } from '../../domain/types';
 
 export interface CustomerProfile {
   displayName: string;
@@ -28,6 +29,7 @@ export interface MyRequestItem {
   name: string;
   variantName?: string;
   extras?: { name: string; price: number }[];
+  choices?: ChoiceSnapshot[];
   note?: string;
   quantity: number;
   unitPrice: number;
@@ -151,6 +153,23 @@ export function mapMyRequest(row: Row): MyRequest {
     contactWhatsapp: strOrNull(row.contact_whatsapp),
     items: items.map((item) => {
       const r = (item ?? {}) as Row;
+      const choices = (Array.isArray(r.choices) ? r.choices : [])
+        .map((choice) => {
+          const c = (choice ?? {}) as Row;
+          return {
+            groupId: str(c.group_id) || undefined,
+            groupName: str(c.group_name),
+            label: str(c.label) || undefined,
+            options: (Array.isArray(c.options) ? c.options : [])
+              .map((o) => {
+                const opt = (o ?? {}) as Row;
+                return {
+                  id: str(opt.id) || undefined,
+                  name: str(opt.name), price: num(opt.price),
+                };
+              }).filter((o) => o.name),
+          };
+        }).filter((c) => c.options.length > 0);
       return {
         name: str(r.name),
         variantName: str(r.variant_name) || undefined,
@@ -159,6 +178,7 @@ export function mapMyRequest(row: Row): MyRequest {
             const e = (extra ?? {}) as Row;
             return { name: str(e.name), price: num(e.price) };
           }).filter((e) => e.name),
+        ...(choices.length > 0 ? { choices } : {}),
         note: str(r.note) || undefined,
         quantity: num(r.quantity),
         unitPrice: num(r.unit_price),

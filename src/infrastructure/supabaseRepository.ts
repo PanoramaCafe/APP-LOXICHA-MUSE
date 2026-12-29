@@ -14,7 +14,9 @@ export function supabaseAdapterStatus(): SupabaseAdapterStatus {
 
 /** Mapeo módulo del panel → tablas del esquema nuevo. */
 export const MODULE_TABLE_MAP: Record<string, string[]> = {
-  productos: ['categories', 'products', 'product_variants', 'product_extras'],
+  productos: ['categories', 'products', 'product_variants', 'product_extras',
+    'product_choice_groups', 'product_choice_options',
+    'product_choice_variant_limits'],
   inventario: ['inventory_stock', 'inventory_movements'],
   ventas: ['operations', 'operation_items', 'payments'],
   gastronomia: ['operations', 'operation_items', 'restaurant_tables'],
@@ -72,6 +74,21 @@ export interface ProductExtraRow {
   /** Migración 012; ausentes antes de aplicarla. */
   is_available?: boolean; sort_order?: number;
 }
+export interface ProductChoiceGroupRow {
+  id: string; store_id: string; product_id: string; name: string;
+  kitchen_label: string; is_required: boolean;
+  min_selections: number; max_selections: number;
+  is_active: boolean; sort_order: number;
+}
+export interface ProductChoiceOptionRow {
+  id: string; store_id: string; product_id: string; group_id: string;
+  name: string; price: number; is_available: boolean;
+  is_active: boolean; sort_order: number;
+}
+export interface ProductChoiceVariantLimitRow {
+  store_id: string; product_id: string; group_id: string;
+  variant_id: string; max_selections: number;
+}
 export interface InventoryStockRow {
   store_id: string; branch_id: string; product_id: string; quantity: number;
 }
@@ -116,6 +133,11 @@ export interface OperationItemRow {
   notes?: string;
   /** Snapshot de extras (migración 012): [{id, name, price}] por unidad. */
   extras?: { id?: string; name: string; price: number }[] | null;
+  /** Snapshot de elecciones (migración 013). */
+  choices?: {
+    group_id?: string; group_name: string; label?: string;
+    options: { id?: string; name: string; price: number }[];
+  }[] | null;
 }
 export interface PaymentRow {
   id: string; store_id: string; operation_id: string; method: string;
@@ -186,6 +208,8 @@ export interface SaleItemInput {
   product_id: string; quantity: number; variant_id?: string | null;
   /** Solo ids: el precio adicional lo pone la base (migración 012). */
   extra_ids?: string[];
+  /** Solo ids de elecciones: reglas y precios los pone la base (013). */
+  choices?: { group_id: string; option_ids: string[] }[];
   note?: string;
 }
 
@@ -285,6 +309,28 @@ export async function upsertProductExtra(
     .upsert(extra).select('*').single());
 }
 
+export async function listProductChoiceGroups(
+  storeId: string,
+): Promise<ProductChoiceGroupRow[]> {
+  return unwrap(await client().from('product_choice_groups').select('*')
+    .eq('store_id', storeId).order('sort_order').order('name'));
+}
+
+export async function listProductChoiceOptions(
+  storeId: string,
+): Promise<ProductChoiceOptionRow[]> {
+  return unwrap(await client().from('product_choice_options').select('*')
+    .eq('store_id', storeId).order('sort_order').order('name'));
+}
+
+export async function listProductChoiceVariantLimits(
+  storeId: string,
+): Promise<ProductChoiceVariantLimitRow[]> {
+  return unwrap(await client()
+    .from('product_choice_variant_limits').select('*')
+    .eq('store_id', storeId));
+}
+
 export async function upsertProductVariant(
   variant: Partial<ProductVariantRow> & {
     store_id: string; product_id: string; name: string;
@@ -299,34 +345,62 @@ export async function upsertProductVariant(
  * la UI manda precios FINALES de variante; la base guarda el delta y
  * desactiva las variantes que ya no vienen. Permiso products.write en BD.
  */
+export interface ChoiceGroupInput {
+  id?: string | null; name: string; kitchen_label: string;
+  required: boolean; min: number; max: number;
+  options: {
+    id?: string | null; name: string; price: number; available: boolean;
+  }[];
+  variant_limits: { variant_name: string; max: number }[];
+}
+
 export async function saveCatalogProduct(input: {
   storeId: string;
   product: Record<string, unknown>;
   variants: { id?: string | null; name: string; price: number; available: boolean }[];
   extras?: { id?: string | null; name: string; price: number; available: boolean }[];
+  choiceGroups?: ChoiceGroupInput[];
 }): Promise<string> {
   const extras = input.extras ?? [];
+  const choiceGroups = input.choiceGroups ?? [];
   const result = await client().rpc('save_catalog_product', {
     p_store_id: input.storeId,
     p_product: input.product,
     p_variants: input.variants,
     p_extras: extras,
+    p_choice_groups: choiceGroups,
   });
   if (!result.error) return result.data as string;
-  // Servidor sin migración 012: sin extras se guarda con la RPC anterior;
-  // con extras se explica en vez de perderlos en silencio.
+  // Servidor sin migración 013/012: sin elecciones ni extras se guarda con
+  // la RPC anterior; con elecciones/extras se explica en vez de perderlos.
   const missing = /does not exist|schema cache|could not find/i
     .test(result.error.message);
-  if (missing && extras.length === 0) {
-    return unwrap(await client().rpc('save_catalog_product', {
+  if (missing && choiceGroups.length === 0) {
+    const legacy = await client().rpc('save_catalog_product', {
       p_store_id: input.storeId,
       p_product: input.product,
       p_variants: input.variants,
-    }));
+      p_extras: extras,
+    });
+    if (!legacy.error) return legacy.data as string;
+    const legacyMissing = /does not exist|schema cache|could not find/i
+      .test(legacy.error.message);
+    if (legacyMissing && extras.length === 0) {
+      return unwrap(await client().rpc('save_catalog_product', {
+        p_store_id: input.storeId,
+        p_product: input.product,
+        p_variants: input.variants,
+      }));
+    }
+    if (legacyMissing) {
+      throw new Error('Los extras aún no están activados en el servidor '
+        + '(falta aplicar la migración 012). No se guardó nada.');
+    }
+    throw new Error(friendlySupabaseError(legacy.error.message));
   }
   if (missing) {
-    throw new Error('Los extras aún no están activados en el servidor '
-      + '(falta aplicar la migración 012). No se guardó nada.');
+    throw new Error('Los grupos de elección aún no están activados en el '
+      + 'servidor (falta aplicar la migración 013). No se guardó nada.');
   }
   throw new Error(friendlySupabaseError(result.error.message));
 }
@@ -340,6 +414,18 @@ export async function importCatalog(input: {
   storeId: string;
   products: Record<string, unknown>[];
 }): Promise<Record<string, number>> {
+  // Sin migración 013 la RPC anterior ignoraría las elecciones en
+  // silencio: se verifica la tabla antes de importar con elecciones.
+  const hasChoices = input.products.some((entry) =>
+    Array.isArray(entry.choice_groups) && entry.choice_groups.length > 0);
+  if (hasChoices) {
+    const probe = await client().from('product_choice_groups')
+      .select('id').limit(1);
+    if (probe.error) {
+      throw new Error('Los grupos de elección aún no están activados en el '
+        + 'servidor (falta aplicar la migración 013). No se importó nada.');
+    }
+  }
   return unwrap(await client().rpc('import_catalog', {
     p_store_id: input.storeId,
     p_products: input.products,
@@ -626,7 +712,7 @@ export async function listSubscription(storeId: string): Promise<SubscriptionRow
 export async function createOperation(input: {
   storeId: string; branchId: string; channel: string; customerName: string;
   customerId?: string; tableId?: string; userId: string;
-  items: { product_id: string; product_name: string; quantity: number; unit_price: number; variant_id?: string | null; variant_name?: string | null; extra_ids?: string[]; note?: string }[];
+  items: { product_id: string; product_name: string; quantity: number; unit_price: number; variant_id?: string | null; variant_name?: string | null; extra_ids?: string[]; choices?: { group_id: string; option_ids: string[] }[]; note?: string }[];
 }): Promise<OperationRow> {
   const rpc = await client().rpc('create_internal_operation', {
     p_store_id: input.storeId,
@@ -638,6 +724,7 @@ export async function createOperation(input: {
       product_id: i.product_id,
       variant_id: i.variant_id ?? null,
       extra_ids: i.extra_ids ?? [],
+      choices: i.choices ?? [],
       quantity: i.quantity,
       note: i.note ?? '',
     })),
@@ -646,6 +733,10 @@ export async function createOperation(input: {
   const missing = /does not exist|schema cache|could not find/i
     .test(rpc.error.message);
   if (!missing) throw new Error(friendlySupabaseError(rpc.error.message));
+  if (input.items.some((i) => (i.choices ?? []).length > 0)) {
+    throw new Error('Los grupos de elección aún no están activados en el '
+      + 'servidor (falta aplicar la migración 013). No se creó el pedido.');
+  }
   if (input.items.some((i) => (i.extra_ids ?? []).length > 0)) {
     throw new Error('Los extras aún no están activados en el servidor '
       + '(falta aplicar la migración 012). No se creó el pedido.');
@@ -788,6 +879,10 @@ export interface StorePanelData {
   productVariants?: ProductVariantRow[];
   /** Extras del catálogo (migración 012); [] si no se pudieron leer. */
   productExtras?: ProductExtraRow[];
+  /** Grupos de elección (migración 013); [] si no se pudieron leer. */
+  productChoiceGroups?: ProductChoiceGroupRow[];
+  productChoiceOptions?: ProductChoiceOptionRow[];
+  productChoiceVariantLimits?: ProductChoiceVariantLimitRow[];
   invitations?: InvitationRow[];
   memberDirectory?: MemberDirectoryRow[];
   personasAvailable?: boolean;
@@ -848,6 +943,19 @@ export const supabasePanelRepository: SupabasePanelRepository = {
     } catch {
       productExtras = []; // sin migración 012: sin extras, nada se inventa
     }
+    let productChoiceGroups: ProductChoiceGroupRow[] = [];
+    let productChoiceOptions: ProductChoiceOptionRow[] = [];
+    let productChoiceVariantLimits: ProductChoiceVariantLimitRow[] = [];
+    try {
+      [productChoiceGroups, productChoiceOptions,
+        productChoiceVariantLimits] = await Promise.all([
+        listProductChoiceGroups(storeId),
+        listProductChoiceOptions(storeId),
+        listProductChoiceVariantLimits(storeId),
+      ]);
+    } catch {
+      // sin migración 013: sin elecciones, nada se inventa
+    }
     let invitations: InvitationRow[] = [];
     let memberDirectory: MemberDirectoryRow[] = [];
     let personasAvailable = true;
@@ -862,7 +970,9 @@ export const supabasePanelRepository: SupabasePanelRepository = {
       suppliers, operations, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
       memberPermissions, restaurantTables, subscription,
-      productVariants, productExtras, invitations, memberDirectory,
+      productVariants, productExtras, productChoiceGroups,
+      productChoiceOptions, productChoiceVariantLimits,
+      invitations, memberDirectory,
       personasAvailable };
   },
 };

@@ -24,6 +24,13 @@ import {
   upsertProduct,
 } from './services';
 import { useEffect, useRef, useState } from 'react';
+import { ChoiceGroupSelector } from '../../shared/ChoiceGroupSelector';
+import {
+  activeChoiceGroups, buildChoicesPayload, choiceSnapshot,
+  choiceSnapshotLabel, choicesPrice, pruneSelectionsForVariant,
+  selectionsKey, validateChoiceSelections,
+} from '../../domain/choiceGroups';
+import type { ChoiceSelection } from '../../domain/types';
 import './pedidos.css';
 
 const PAY_METHOD_LABEL: Record<string, string> = {
@@ -59,8 +66,16 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
     && s.status === 'abierta');
   const [cart, setCart] = useState<{
     productId: string; variantId?: string; extraIds: string[];
-    quantity: number; note: string;
+    choices: ChoiceSelection[]; quantity: number; note: string;
   }[]>([]);
+  // Selector de elecciones del pedido interno (mismo que cliente/POS).
+  const [choosing, setChoosing] = useState<{
+    productId: string; variantId?: string;
+  } | null>(null);
+  const [choosingChoices, setChoosingChoices] =
+    useState<ChoiceSelection[]>([]);
+  const [choosingExtras, setChoosingExtras] = useState<string[]>([]);
+  const [choosingNote, setChoosingNote] = useState('');
   const [extrasByProduct, setExtrasByProduct] =
     useState<Record<string, string[]>>({});
   const [noteByProduct, setNoteByProduct] =
@@ -112,19 +127,34 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
     }
   }, [focusOperationId, focusLoaded, refreshRemote]);
 
-  const add = (id: string, variantId?: string) => {
-    const extraIds = [...(extrasByProduct[id] ?? [])].sort();
-    const note = (noteByProduct[id] ?? '').trim().slice(0, 200);
+  const add = (
+    id: string, variantId?: string,
+    choices: ChoiceSelection[] = [],
+    extraIdsOverride?: string[], noteOverride?: string,
+  ) => {
+    const extraIds = [...(extraIdsOverride
+      ?? extrasByProduct[id] ?? [])].sort();
+    const note = (noteOverride ?? noteByProduct[id] ?? '')
+      .trim().slice(0, 200);
     const same = (x: typeof cart[number]) => x.productId === id
       && x.variantId === variantId
       && [...x.extraIds].sort().join(',') === extraIds.join(',')
+      && selectionsKey(x.choices) === selectionsKey(choices)
       && x.note === note;
     setCart((c) => {
       const ex = c.find(same);
       return ex
         ? c.map((x) => (same(x) ? { ...x, quantity: x.quantity + 1 } : x))
-        : [...c, { productId: id, variantId, extraIds, quantity: 1, note }];
+        : [...c, {
+          productId: id, variantId, extraIds, choices, quantity: 1, note,
+        }];
     });
+  };
+  const openChooser = (id: string, variantId?: string) => {
+    setChoosing({ productId: id, variantId });
+    setChoosingChoices([]);
+    setChoosingExtras([...(extrasByProduct[id] ?? [])]);
+    setChoosingNote(noteByProduct[id] ?? '');
   };
   const create = () => {
     const items = cart.map((c) => {
@@ -134,12 +164,16 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
         .map((id) => (p.extras ?? []).find((e) => e.id === id && e.active))
         .filter((e): e is NonNullable<typeof e> => !!e)
         .map((e) => ({ id: e.id, name: e.name, price: e.price }));
+      const groups = activeChoiceGroups(p);
       return {
         productId: p.id, name: p.name, quantity: c.quantity,
         unitPrice: Math.round(((v ? v.price : p.price)
-          + extras.reduce((a, e) => a + e.price, 0)) * 100) / 100,
+          + extras.reduce((a, e) => a + e.price, 0)
+          + choicesPrice(groups, c.choices)) * 100) / 100,
         variantId: v?.id, variantName: v?.name,
-        extras, extraIds: c.extraIds, note: c.note || undefined,
+        extras, extraIds: c.extraIds,
+        choices: choiceSnapshot(groups, c.choices),
+        choiceSelections: c.choices, note: c.note || undefined,
       };
     });
     if (ctx.runRemote) {
@@ -153,12 +187,21 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
           product_id: i.productId, product_name: i.name,
           quantity: i.quantity, unit_price: i.unitPrice,
           variant_id: i.variantId ?? null, variant_name: i.variantName ?? null,
-          extra_ids: i.extraIds, note: i.note ?? '',
+          extra_ids: i.extraIds,
+          choices: buildChoicesPayload(i.choiceSelections),
+          note: i.note ?? '',
         })),
       }), 'Pedido creado en Supabase (solicitado). Acéptalo para enviarlo a cocina.')
         .then((ok) => { if (ok) setCart([]); });
       return;
     }
+    const choiceError = items.flatMap((i) => {
+      const p = products.find((x) => x.id === i.productId)!;
+      return validateChoiceSelections(
+        p.name, activeChoiceGroups(p), i.variantId ?? null,
+        i.choiceSelections);
+    })[0];
+    if (choiceError) { ctx.notify(choiceError); return; }
     const ok = ctx.mutate((d) => {
       d.operations.unshift({ id: uid(), tenantId: tenant.id, branchId: ctx.branchId, type: 'pedido', channel,
         tableLabel: channel === 'mesa' ? table : 'Para llevar', customerName: customer || 'Cliente', items,
@@ -657,11 +700,16 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
           const p = products.find((x) => x.id === c.productId);
           const v = c.variantId ? p?.variants.find((x) => x.id === c.variantId) : undefined;
           const extras = (p?.extras ?? []).filter((e) => c.extraIds.includes(e.id));
+          const groups = p ? activeChoiceGroups(p) : [];
           const unit = (v ? v.price : (p?.price ?? 0))
-            + extras.reduce((a, e) => a + e.price, 0);
+            + extras.reduce((a, e) => a + e.price, 0)
+            + choicesPrice(groups, c.choices);
+          const choicesLabel = choiceSnapshotLabel(
+            choiceSnapshot(groups, c.choices));
           return (
-            <p key={`${c.productId}-${c.variantId ?? ''}-${c.extraIds.join(',')}-${idx}`}>
+            <p key={`${c.productId}-${c.variantId ?? ''}-${c.extraIds.join(',')}-${selectionsKey(c.choices)}-${idx}`}>
               {p?.name}{v ? ` · ${v.name}` : ''}
+              {choicesLabel ? ` · ${choicesLabel}` : ''}
               {extras.length > 0
                 ? ` + ${extras.map((e) => e.name).join(', + ')}` : ''}
               {' '}× {c.quantity}
@@ -672,6 +720,100 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
         })}
         <button className="primary" disabled={cart.length === 0} onClick={create}>Crear pedido</button>
       </div>
+      {choosing && (() => {
+        const p = products.find((x) => x.id === choosing.productId);
+        if (!p) return null;
+        const groups = activeChoiceGroups(p);
+        const variants = p.variants.filter((v) => v.active);
+        const variant = choosing.variantId
+          ? variants.find((v) => v.id === choosing.variantId) : undefined;
+        const errors = validateChoiceSelections(
+          p.name, groups, choosing.variantId ?? null, choosingChoices);
+        const unit = Math.round(((variant ? variant.price : p.price)
+          + (p.extras ?? []).filter((e) => choosingExtras.includes(e.id))
+            .reduce((a, e) => a + e.price, 0)
+          + choicesPrice(groups, choosingChoices)) * 100) / 100;
+        return (
+          <div className="card variant-chooser" role="group"
+            aria-label={`Elecciones de ${p.name}`}>
+            <strong>
+              {p.name}{variant ? ` · ${variant.name}` : ''} —{' '}
+              {groups.map((g) => g.name.toLocaleLowerCase('es-MX'))
+                .join(', ')}
+            </strong>
+            {variants.length > 0 && (
+              <div className="row wrap">
+                {variants.map((v) => (
+                  <button key={v.id} type="button" disabled={!v.available}
+                    className={choosing.variantId === v.id ? 'primary' : ''}
+                    aria-pressed={choosing.variantId === v.id}
+                    onClick={() => {
+                      setChoosing({ productId: p.id, variantId: v.id });
+                      setChoosingChoices((current) =>
+                        pruneSelectionsForVariant(groups, v.id, current));
+                    }}>
+                    {v.name} · {money(v.price, tenant.currency)}
+                    {v.available ? '' : ' · No disponible'}
+                  </button>
+                ))}
+              </div>
+            )}
+            <ChoiceGroupSelector
+              groups={groups} variantId={choosing.variantId ?? null}
+              selections={choosingChoices} productName={p.name}
+              formatPrice={(price) => money(price, tenant.currency)}
+              onChange={setChoosingChoices}
+            />
+            {(p.extras ?? []).some((e) => e.active) && (
+              <div className="op-menu-extras">
+                <span className="muted small">Extras:</span>
+                {(p.extras ?? []).filter((e) => e.active).map((e) => (
+                  <label key={e.id} className="check">
+                    <input
+                      type="checkbox"
+                      checked={choosingExtras.includes(e.id)}
+                      disabled={!e.available}
+                      onChange={() => setChoosingExtras((current) =>
+                        current.includes(e.id)
+                          ? current.filter((id) => id !== e.id)
+                          : [...current, e.id])}
+                    />
+                    {e.name} +{money(e.price, tenant.currency)}
+                    {e.available ? '' : ' · No disponible'}
+                  </label>
+                ))}
+              </div>
+            )}
+            <input
+              type="text" maxLength={200}
+              aria-label={`Comentario para ${p.name}`}
+              placeholder={`Comentario para ${p.name} (opcional)`}
+              value={choosingNote}
+              onChange={(ev) => setChoosingNote(ev.target.value)}
+            />
+            {errors.length > 0 && (
+              <p className="notice warn" role="alert">
+                <Icon name="alerta" size={18} /><span>{errors[0]}</span>
+              </p>
+            )}
+            <div className="row wrap">
+              <button type="button" className="primary"
+                disabled={errors.length > 0
+                  || (variants.length > 0 && !choosing.variantId)}
+                onClick={() => {
+                  add(p.id, choosing.variantId, choosingChoices,
+                    choosingExtras, choosingNote);
+                  setChoosing(null);
+                }}>
+                Agregar al pedido · {money(unit, tenant.currency)}
+              </button>
+              <button type="button" onClick={() => setChoosing(null)}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        );
+      })()}
             <div className="card"><h3>Menú digital (disponibilidad)</h3>
         {categories.map((cat) => (
           <div key={cat.id}><h4>{cat.name}</h4>
@@ -693,7 +835,13 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
                         : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.available = !x.available; })}>{p.available ? 'Marcar no disponible' : 'Marcar disponible'}</button>}
                       {variants.length === 0 && (
                         <button disabled={!p.available || !ctx.canDo('operaciones.editar')}
-                          onClick={() => add(p.id)}>Agregar al pedido</button>
+                          onClick={() => (activeChoiceGroups(p).length > 0
+                            ? openChooser(p.id) : add(p.id))}>
+                          Agregar al pedido
+                          {activeChoiceGroups(p).length > 0
+                            ? ` · ${activeChoiceGroups(p)
+                              .map((g) => g.name).join(', ')}` : ''}
+                        </button>
                       )}
                     </span>
                   </div>
@@ -702,7 +850,8 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
                       {variants.map((v) => (
                         <button key={v.id} type="button"
                           disabled={!p.available || !v.available || !ctx.canDo('operaciones.editar')}
-                          onClick={() => add(p.id, v.id)}>
+                          onClick={() => (activeChoiceGroups(p).length > 0
+                            ? openChooser(p.id, v.id) : add(p.id, v.id))}>
                           {v.name} · {money(v.price, tenant.currency)}
                           {v.available ? '' : ' · No disponible'}
                         </button>

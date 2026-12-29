@@ -59,3 +59,26 @@
   .catalog-item-main { flex-wrap: wrap; }
   .catalog-item-actions { flex-direction: row; width: 100%; justify-content: space-between; }
 }
+
+/* Editor de grupos de elección */
+.choice-editor-group {
+  border: 1px solid var(--linea-suave); border-radius: var(--radio-sm);
+  padding: var(--e3); margin-bottom: var(--e3); background: var(--cafe-50);
+  display: flex; flex-direction: column; gap: var(--e2);
+}
+.choice-variant-limits { display: flex; flex-direction: column; gap: var(--e2); }
+.choice-variant-limit {
+  display: flex; align-items: center; gap: var(--e2); flex-wrap: wrap;
+  font-size: var(--texto-sm); font-weight: 600;
+}
+.choice-variant-limit input {
+  width: 90px; min-height: var(--toque); padding: 0 var(--e2);
+  font: inherit; border: 1px solid var(--linea);
+  border-radius: var(--radio-sm); background: var(--papel);
+}
+.choice-preview {
+  margin-top: var(--e3); border-top: 1px dashed var(--linea);
+  padding-top: var(--e3); display: flex; flex-direction: column;
+  gap: var(--e2);
+}
+.catalog-choices { color: var(--cafe-800); font-weight: 700; }

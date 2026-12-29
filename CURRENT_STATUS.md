@@ -1250,3 +1250,19 @@ Sistema y cálculo: `docs/SISTEMA_VISUAL.md`. Verificado localmente:
 build con `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` y preview 200 en `/`,
 tienda pública, `/demo` y `/marketplace`. Sin push ni migraciones: el
 coordinador verifica y el agente principal republica.
+
+## Actualización 29-dic-2026 (grupos de elección, sin aplicar/republicar)
+
+Grupos de elección del cliente construidos localmente (migración
+`20261229001300_choice_groups.sql` sin aplicar): Alitas «Elige tu salsa»
+requerido con máximo según tamaño (5 piezas → 1; 7/10 → 2) y Malteadas
+«Elige tu sabor» requerido elegir 1 a precio único $40, con
+Gansito/Ferrero +$15 porque en el menú real cuestan $55 (confirmar con
+Jordy si quiere igualarlos). Editor en el panel con vista previa,
+selector de chips en tienda pública/POS/pedido interno, snapshot en
+cocina/seguimiento/historial, CSV ampliado sin romper el anterior, CSV
+agrupado de Panorama actualizado y SQL idempotente
+`docs/menus/panorama-cafe-elecciones.sql`. Siguiente paso del agente
+principal: aplicar 012/013 en orden, republicar, importar el CSV,
+ejecutar el SQL de elecciones y verificar. Detalle y límites:
+`docs/GRUPOS_ELECCION.md`.

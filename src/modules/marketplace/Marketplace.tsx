@@ -10,7 +10,8 @@ import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   activePromotions, canRequestFromStore, cartConflict,
   cartCount, cartGroupQuantity, cartGroupTotal, cartLineDetails,
-  cartLineKey, cartQuantityOf, cartTotal, customerStatusLabel,
+  cartLineKey, cartQuantityOf, cartTotal, cartVariantQuantity,
+  customerStatusLabel, decrementCartVariant, updateCartLineChoices,
   deliveryFeeFor, normalizeExtraIds, toggleCartLineExtra,
   demoMarketCatalog, DEMO_MARKET_STORES, fetchMarketCatalog,
   fetchMarketStores, filterMarketStores, FULFILLMENT_LABELS,
@@ -19,8 +20,9 @@ import {
   offeredFulfillments, PAYMENT_METHOD_DESCRIPTIONS, saveStoredCart,
   sectorGroup, PAYMENT_METHOD_LABELS, sectorLabel, setCartNote,
   setCartQuantity, submitPublicRequest, validatePublicRequest,
-  type CartLine, type FulfillmentType, type MarketCatalog,
-  type MarketStore, type PublicPaymentMethod,
+  type CartLine, type ChoiceSelection, type FulfillmentType,
+  type MarketCatalog, type MarketProduct, type MarketStore,
+  type PublicPaymentMethod,
   type PublicRequestResult, type PublicRequestStatus, type StoredCart,
 } from './services';
 import { OrderStatusCard, OrderTracking } from './OrderTracking';
@@ -33,6 +35,11 @@ import {
 } from '../cuenta-cliente';
 import { friendlyError, money } from './format';
 import { catalogLabel } from '../../shared/catalogLabels';
+import { ChoiceGroupSelector } from '../../shared/ChoiceGroupSelector';
+import {
+  activeChoiceGroups, choiceInstruction, choicesPrice,
+  validateChoiceSelections,
+} from '../../domain/choiceGroups';
 import './Marketplace.css';
 
 /** Errores de la RPC: ya vienen en español y accionables; se conservan. */
@@ -44,7 +51,7 @@ function friendlyRequestError(error: unknown): string {
   if (/fetch|network|failed/i.test(message)) {
     return 'No se pudo conectar. Revisa tu conexión y vuelve a intentarlo: si el pedido sí llegó, el reintento no lo duplica.';
   }
-  if (/cerrada|no acepta|ya no está disponible|teléfono|nombre|método|cantidad|máximo|varios pedidos|muchos pedidos|variante|opción|extra|Agrega|total del pedido|clave de envío|no está disponible|sucursal|entrega|dirección|mínimo|nota|mesa|referencias/i.test(message)) {
+  if (/cerrada|no acepta|ya no está disponible|teléfono|nombre|método|cantidad|máximo|varios pedidos|muchos pedidos|variante|opción|extra|elección|elegir|salsa|sabor|Agrega|total del pedido|clave de envío|no está disponible|sucursal|entrega|dirección|mínimo|nota|mesa|referencias/i.test(message)) {
     return message;
   }
   return 'No se pudo enviar el pedido. Inténtalo de nuevo; tu carrito se conservó.';
@@ -333,6 +340,119 @@ function QuantityStepper({
   );
 }
 
+/**
+ * Hoja inferior para elegir salsas/sabor (y extras/comentario) de UNA
+ * unidad, o corregir una línea del carrito. Valida requerido/máximo
+ * según variante antes de confirmar; el servidor revalida al enviar.
+ */
+function ChoiceEditorSheet({
+  product, variantId, mode, initialSelections, initialExtraIds,
+  initialComment, onCancel, onConfirm,
+}: {
+  product: MarketProduct;
+  variantId: string | null;
+  mode: 'add' | 'edit';
+  initialSelections: ChoiceSelection[];
+  initialExtraIds: string[];
+  initialComment: string;
+  onCancel: () => void;
+  onConfirm: (
+    selections: ChoiceSelection[], extraIds: string[], comment: string,
+  ) => void;
+}) {
+  const groups = activeChoiceGroups(product);
+  const variant = variantId
+    ? product.variants.find((v) => v.id === variantId) : undefined;
+  const [selections, setSelections] = useState(initialSelections);
+  const [extraIds, setExtraIds] = useState(initialExtraIds);
+  const [comment, setComment] = useState(initialComment);
+  const [error, setError] = useState<string | null>(null);
+  const extrasTotal = product.extras
+    .filter((e) => extraIds.includes(e.id))
+    .reduce((acc, e) => acc + e.price, 0);
+  const unitPrice = Math.round(((variant ? variant.price : product.price)
+    + extrasTotal + choicesPrice(groups, selections)) * 100) / 100;
+  const title = variant
+    ? `${product.name} · ${variant.name}` : product.name;
+  const confirm = () => {
+    const errors = validateChoiceSelections(
+      product.name, groups, variantId, selections);
+    if (errors.length > 0) {
+      setError(errors[0]);
+      return;
+    }
+    onConfirm(selections, extraIds, comment);
+  };
+  return (
+    <div className="market-choice-overlay" role="presentation"
+      onClick={onCancel}>
+      <section
+        className="market-choice-sheet" role="dialog" aria-modal="true"
+        aria-label={`${title}: ${groups.map((g) => g.name).join(', ')}`}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); }}
+      >
+        <div className="market-choice-head">
+          <strong>{title}</strong>
+          <span className="market-price">{money(unitPrice)}</span>
+        </div>
+        <ChoiceGroupSelector
+          groups={groups} variantId={variantId} selections={selections}
+          productName={product.name}
+          formatPrice={(price) => money(price)}
+          onChange={(next) => { setSelections(next); setError(null); }}
+        />
+        {product.extras.length > 0 && (
+          <fieldset className="market-extras">
+            <legend>Extras (precio adicional por unidad)</legend>
+            {product.extras.map((extra) => {
+              const checked = extraIds.includes(extra.id);
+              return (
+                <label key={extra.id}
+                  className={`market-extra-row${extra.available ? '' : ' unavailable'}`}>
+                  <input
+                    type="checkbox" checked={checked}
+                    disabled={!extra.available && !checked}
+                    onChange={() => setExtraIds(normalizeExtraIds(checked
+                      ? extraIds.filter((id) => id !== extra.id)
+                      : [...extraIds, extra.id]))}
+                  />
+                  <span>{extra.name}</span>
+                  <strong>+{money(extra.price)}</strong>
+                  {!extra.available && <small>No disponible</small>}
+                </label>
+              );
+            })}
+          </fieldset>
+        )}
+        <label className="market-group-comment">
+          Comentarios (opcional)
+          <input
+            type="text" value={comment} maxLength={200}
+            placeholder="Ej. sin cebolla, bien dorada…"
+            onChange={(e) => setComment(e.target.value)}
+          />
+        </label>
+        {error && (
+          <p className="market-form-errors" role="alert">{error}</p>
+        )}
+        <div className="market-choice-actions">
+          <button type="button" className="market-secondary-btn"
+            onClick={onCancel}>
+            Cancelar
+          </button>
+          <button type="button" className="market-primary-btn"
+            onClick={confirm}>
+            {mode === 'add'
+              ? `Agregar a mi pedido · ${money(unitPrice)}`
+              : `Guardar cambios · ${money(unitPrice)} c/u`}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function MarketplaceStoreInner({ slug }: { slug: string }) {
   const [searchParams] = useSearchParams();
   const requestedProductId = searchParams.get('producto');
@@ -363,6 +483,13 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   const [pendingAdd, setPendingAdd] = useState<{
     productId: string; variantId?: string | null; quantity: number;
     label: string; extraIds?: string[]; note?: string;
+    choices?: ChoiceSelection[];
+  } | null>(null);
+  // Selector de elecciones (salsas/sabor) al agregar o corregir una línea.
+  const [choiceEditor, setChoiceEditor] = useState<{
+    productId: string; variantId: string | null;
+    mode: 'add' | 'edit'; lineKey?: string;
+    selections: ChoiceSelection[]; extraIds: string[]; comment: string;
   } | null>(null);
   // Grupo desplegado (tarjeta compacta) y selección de extras/comentario
   // por grupo: los extras marcados se aplican a cada unidad que se agrega
@@ -530,13 +657,27 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
     productId: string, variantId: string | null | undefined,
     quantity: number, label: string,
     extraIds: string[] = [], note = '',
+    choices: ChoiceSelection[] = [],
   ) => {
     if (otherCart && cart.length === 0 && quantity > 0) {
-      setPendingAdd({ productId, variantId, quantity, label, extraIds, note });
+      setPendingAdd({
+        productId, variantId, quantity, label, extraIds, note, choices,
+      });
       return;
     }
     setCart((current) => setCartQuantity(
-      current, productId, quantity, variantId, extraIds, note));
+      current, productId, quantity, variantId, extraIds, note, choices));
+  };
+
+  const openChoiceEditor = (
+    product: MarketProduct, variantId: string | null,
+  ) => {
+    const selection = selectionOf(product.id);
+    setChoiceEditor({
+      productId: product.id, variantId, mode: 'add',
+      selections: [], extraIds: selection.extraIds,
+      comment: selection.comment,
+    });
   };
 
   const confirmReplaceCart = () => {
@@ -544,7 +685,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
     setOtherCart(null);
     setCartState(setCartQuantity(
       [], pendingAdd.productId, pendingAdd.quantity, pendingAdd.variantId,
-      pendingAdd.extraIds ?? [], pendingAdd.note ?? ''));
+      pendingAdd.extraIds ?? [], pendingAdd.note ?? '',
+      pendingAdd.choices ?? []));
     setPendingAdd(null);
   };
 
@@ -581,6 +723,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
           name: detail.product.name,
           variantName: detail.variant?.name,
           extras: detail.extras.map((e) => ({ name: e.name, price: e.price })),
+          choices: detail.choices,
           note: detail.line.note || undefined,
           quantity: detail.line.quantity,
           unitPrice: detail.unitPrice,
@@ -834,8 +977,10 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                   id: null as string | null, name: product.name,
                   price: product.price, available: product.available,
                 }];
+              const choiceGroups = activeChoiceGroups(product);
               const simple = product.variants.length === 0
-                && product.extras.length === 0;
+                && product.extras.length === 0
+                && choiceGroups.length === 0;
               return (
                 <article key={product.id} id={`grupo-${product.id}`}
                   className={`market-product-card market-group-card${product.available ? '' : ' unavailable'}${expanded ? ' expanded' : ''}`}>
@@ -855,6 +1000,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                           <strong>{product.name}</strong>
                           <span className="market-price">
                             {product.variants.length > 0
+                              || choiceGroups.length > 0
                               ? `desde ${money(marketFromPrice(product))}`
                               : money(product.price)}
                             {product.variants.length === 0 && product.unit && product.unit !== 'pieza'
@@ -863,6 +1009,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                         </span>
                         {(product.description || product.variants.length > 0
                           || product.extras.length > 0
+                          || choiceGroups.length > 0
                           || !product.available || inCart > 0) && (
                           <small className="market-product-desc">
                             {product.description}
@@ -876,6 +1023,12 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                               <span className="market-group-meta">
                                 {(product.description || product.variants.length > 0) ? ' · ' : ''}
                                 extras desde +{money(Math.min(...product.extras.map((e) => e.price)))}
+                              </span>
+                            )}
+                            {choiceGroups.length > 0 && (
+                              <span className="market-group-meta">
+                                {(product.description || product.variants.length > 0 || product.extras.length > 0) ? ' · ' : ''}
+                                {choiceGroups.map((g) => g.name).join(' · ')}
                               </span>
                             )}
                             {!product.available && (
@@ -900,7 +1053,10 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                       aria-controls={simple && canOrder ? undefined : `grupo-detalle-${product.id}`}
                       aria-label={simple && canOrder && product.available
                         ? `Agregar ${product.name} a tu pedido`
-                        : `Ver opciones de ${product.name}`}
+                        : product.variants.length === 0
+                            && choiceGroups.length > 0 && canOrder
+                          ? `Agregar ${product.name}: ${choiceGroups.map((g) => g.name.toLocaleLowerCase('es-MX')).join(', ')}`
+                          : `Ver opciones de ${product.name}`}
                       disabled={!product.available && simple}
                       onClick={() => {
                         if (simple && canOrder && product.available) {
@@ -908,6 +1064,10 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                             product.id, null,
                             cartQuantityOf(cart, product.id, null, []) + 1,
                             product.name);
+                        } else if (product.variants.length === 0
+                            && choiceGroups.length > 0 && canOrder
+                            && product.available) {
+                          openChoiceEditor(product, null);
                         } else {
                           setExpandedProductId(expanded ? null : product.id);
                         }
@@ -930,8 +1090,10 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                     )}
                     <ul className="market-option-list">
                       {options.map((option) => {
-                        const qty = cartQuantityOf(
-                          cart, product.id, option.id, selection.extraIds);
+                        const qty = choiceGroups.length > 0
+                          ? cartVariantQuantity(cart, product.id, option.id)
+                          : cartQuantityOf(
+                            cart, product.id, option.id, selection.extraIds);
                         const label = product.variants.length > 0
                           ? `${product.name} · ${option.name}` : product.name;
                         return (
@@ -941,22 +1103,46 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                               <span>{option.name}</span>
                               <strong>{money(option.price)}</strong>
                               {!option.available && <small>No disponible</small>}
+                              {choiceGroups.map((g) => (
+                                <small key={g.id} className="market-choice-hint">
+                                  {choiceInstruction(g, option.id, 0)
+                                    .replace(/\s*\(0 de \d+\)$/, '')}
+                                </small>
+                              ))}
                             </span>
                             {canOrder && (
                               <QuantityStepper
-                                label={label}
+                                label={choiceGroups.length > 0
+                                  ? `${label} (${choiceGroups.map((g) => g.name.toLocaleLowerCase('es-MX')).join(', ')})`
+                                  : label}
                                 quantity={qty}
                                 disabled={!product.available || !option.available}
-                                onChange={(next) => changeQuantity(
-                                  product.id, option.id, next, label,
-                                  selection.extraIds, selection.comment)}
+                                onChange={(next) => {
+                                  if (choiceGroups.length === 0) {
+                                    changeQuantity(
+                                      product.id, option.id, next, label,
+                                      selection.extraIds, selection.comment);
+                                  } else if (next > qty) {
+                                    openChoiceEditor(product, option.id);
+                                  } else if (next < qty) {
+                                    setCart((current) =>
+                                      decrementCartVariant(
+                                        current, product.id, option.id));
+                                  }
+                                }}
                               />
                             )}
                           </li>
                         );
                       })}
                     </ul>
-                    {product.extras.length > 0 && (
+                    {choiceGroups.length > 0 && canOrder && (
+                      <p className="market-extras-help">
+                        Toca + en la opción y elige en la ventana que se abre;
+                        en tu carrito puedes corregir tu elección.
+                      </p>
+                    )}
+                    {product.extras.length > 0 && choiceGroups.length === 0 && (
                       <fieldset className="market-extras">
                         <legend>Extras (precio adicional por unidad)</legend>
                         <p className="market-extras-help">
@@ -987,7 +1173,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                         })}
                       </fieldset>
                     )}
-                    {canOrder && product.available && (
+                    {canOrder && product.available
+                      && choiceGroups.length === 0 && (
                       <label className="market-group-comment">
                         Comentarios para {product.name} (opcional)
                         <input
@@ -1069,6 +1256,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                         <strong>{detail.label}</strong>
                         <small>
                           {money(detail.optionPrice)}
+                          {detail.choicesPrice > 0
+                            ? ` + elecciones ${money(detail.choicesPrice)}` : ''}
                           {detail.extrasPrice > 0
                             ? ` + extras ${money(detail.extrasPrice)}` : ''}
                           {' = '}{money(detail.unitPrice)} c/u
@@ -1094,6 +1283,21 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                             ))}
                           </span>
                         )}
+                        {activeChoiceGroups(product).length > 0 && (
+                          <button
+                            type="button" className="market-edit-choices"
+                            onClick={() => setChoiceEditor({
+                              productId: product.id,
+                              variantId: line.variantId ?? null,
+                              mode: 'edit', lineKey: cartLineKey(line),
+                              selections: line.choices ?? [],
+                              extraIds: line.extraIds ?? [],
+                              comment: line.note ?? '',
+                            })}
+                          >
+                            Corregir elecciones
+                          </button>
+                        )}
                         <label className="market-line-note">
                           <span className="sr-only">
                             Comentario para {detail.label}
@@ -1105,7 +1309,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                             onChange={(e) => setCart((current) =>
                               setCartNote(current, product.id,
                                 e.target.value, line.variantId,
-                                line.extraIds ?? []))}
+                                line.extraIds ?? [], line.choices))}
                           />
                         </label>
                       </span>
@@ -1114,7 +1318,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                         quantity={line.quantity}
                         onChange={(qty) => setCart((current) =>
                           setCartQuantity(current, product.id, qty,
-                            line.variantId, line.extraIds ?? []))}
+                            line.variantId, line.extraIds ?? [],
+                            undefined, line.choices))}
                       />
                       <strong>{money(detail.lineTotal)}</strong>
                     </li>
@@ -1365,6 +1570,43 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         </section>
       )}
 
+      {choiceEditor && (() => {
+        const product = catalog.products
+          .find((p) => p.id === choiceEditor.productId);
+        if (!product) return null;
+        return (
+          <ChoiceEditorSheet
+            key={`${choiceEditor.productId}-${choiceEditor.variantId ?? ''}-${choiceEditor.mode}-${choiceEditor.lineKey ?? ''}`}
+            product={product}
+            variantId={choiceEditor.variantId}
+            mode={choiceEditor.mode}
+            initialSelections={choiceEditor.selections}
+            initialExtraIds={choiceEditor.extraIds}
+            initialComment={choiceEditor.comment}
+            onCancel={() => setChoiceEditor(null)}
+            onConfirm={(selections, extraIds, comment) => {
+              if (choiceEditor.mode === 'edit' && choiceEditor.lineKey) {
+                setCart((current) => updateCartLineChoices(
+                  current, choiceEditor.lineKey as string,
+                  { choices: selections, extraIds, note: comment }));
+              } else {
+                const label = choiceEditor.variantId
+                  ? `${product.name} · ${product.variants.find(
+                    (v) => v.id === choiceEditor.variantId)?.name ?? ''}`
+                  : product.name;
+                changeQuantity(
+                  product.id, choiceEditor.variantId,
+                  cartQuantityOf(cart, product.id, choiceEditor.variantId,
+                    extraIds, selections) + 1,
+                  label, extraIds, comment, selections);
+                setSelection(product.id, { extraIds, comment });
+              }
+              setChoiceEditor(null);
+            }}
+          />
+        );
+      })()}
+
       <section className="market-tracking" aria-label="Seguimiento de pedido">
         <h2 className="market-section-title">¿Ya enviaste un pedido?</h2>
         <p>
@@ -1410,13 +1652,29 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                           {line.note?.trim() && (
                             <small>Comentario: {line.note}</small>
                           )}
+                          {activeChoiceGroups(product).length > 0 && (
+                            <button
+                              type="button" className="market-edit-choices"
+                              onClick={() => setChoiceEditor({
+                                productId: product.id,
+                                variantId: line.variantId ?? null,
+                                mode: 'edit', lineKey: cartLineKey(line),
+                                selections: line.choices ?? [],
+                                extraIds: line.extraIds ?? [],
+                                comment: line.note ?? '',
+                              })}
+                            >
+                              Corregir elecciones
+                            </button>
+                          )}
                         </span>
                         <QuantityStepper
                           label={detail.label}
                           quantity={line.quantity}
                           onChange={(qty) => setCart((current) =>
                             setCartQuantity(current, product.id, qty,
-                              line.variantId, line.extraIds ?? []))}
+                              line.variantId, line.extraIds ?? [],
+                              undefined, line.choices))}
                         />
                         <strong>{money(detail.lineTotal)}</strong>
                         <button
@@ -1424,7 +1682,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                           aria-label={`Quitar ${detail.label} del carrito`}
                           onClick={() => setCart((current) =>
                             setCartQuantity(current, product.id, 0,
-                              line.variantId, line.extraIds ?? []))}
+                              line.variantId, line.extraIds ?? [],
+                              undefined, line.choices))}
                         >
                           Quitar
                         </button>

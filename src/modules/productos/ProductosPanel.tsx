@@ -11,11 +11,18 @@ import { Icon } from '../../shared/icons';
 import { money } from '../../shared/panel';
 import { catalogItemLabel, catalogLabel, isFoodSector } from '../../shared/catalogLabels';
 import {
-  activeExtras, activeVariants, applyImportPlanDemo, CSV_TEMPLATE,
-  exportCatalogCsv, fromPrice, hasVariants, importSummaryText,
-  normalizeName, parseImportCsv, planImport,
+  activeChoiceGroups, activeExtras, activeVariants, applyImportPlanDemo,
+  CSV_TEMPLATE, exportCatalogCsv, fromPrice, hasVariants,
+  importSummaryText, normalizeName, parseImportCsv, planImport,
   type ImportPlan, type ParsedImport,
 } from './catalogo';
+import { ChoiceGroupSelector } from '../../shared/ChoiceGroupSelector';
+import {
+  choiceInstruction, choiceSnapshot, choiceSnapshotLabel,
+} from '../../domain/choiceGroups';
+import type {
+  ChoiceSelection, ProductChoiceGroup,
+} from '../../domain/types';
 import {
   adjustInventoryRemote, importCatalog, saveCatalogProduct, upsertCategory,
   upsertProduct, upsertProductExtra, upsertProductVariant,
@@ -23,8 +30,21 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import './productos.css';
 
-interface VariantRow { id?: string; name: string; price: string; available: boolean }
+interface VariantRow {
+  key: string; id?: string; name: string; price: string; available: boolean;
+}
 interface ExtraRow { id?: string; name: string; price: string; available: boolean }
+interface ChoiceOptionRow {
+  key: string; id?: string; name: string; price: string; available: boolean;
+}
+interface ChoiceGroupRow {
+  key: string; id?: string; name: string; kitchenLabel: string;
+  required: boolean; min: string; max: string;
+  options: ChoiceOptionRow[];
+  /** Máximo por opción del producto (clave de variante → texto; vacío = general). */
+  variantLimits: Record<string, string>;
+  bulk: string;
+}
 
 const downloadCsv = (filename: string, content: string) => {
   const blob = new Blob([`\uFEFF${content}`], { type: 'text/csv;charset=utf-8' });
@@ -64,6 +84,11 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
   const [creating, setCreating] = useState(false);
   const [variantRows, setVariantRows] = useState<VariantRow[]>([]);
   const [extraRows, setExtraRows] = useState<ExtraRow[]>([]);
+  const [choiceRows, setChoiceRows] = useState<ChoiceGroupRow[]>([]);
+  const [previewVariantKey, setPreviewVariantKey] =
+    useState<string | null>(null);
+  const [previewSelections, setPreviewSelections] =
+    useState<ChoiceSelection[]>([]);
   const [importState, setImportState] = useState<{
     fileName: string; parsed: ParsedImport; plan: ImportPlan;
   } | null>(null);
@@ -75,7 +100,9 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
       (!categoryId || p.categoryId === categoryId)
       && (!q || normalizeName(`${p.name} ${p.description} ${
         activeVariants(p).map((v) => v.name).join(' ')} ${
-        activeExtras(p).map((e) => e.name).join(' ')}`).includes(q)));
+        activeExtras(p).map((e) => e.name).join(' ')} ${
+        activeChoiceGroups(p).flatMap((g) => [g.name,
+          ...g.options.map((o) => o.name)]).join(' ')}`).includes(q)));
   }, [products, search, categoryId]);
   const grouped = useMemo(() => {
     const groups = categories.filter((c) => c.active).map((c) => ({
@@ -98,7 +125,8 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
     setCreating(!product);
     setVariantRows(product
       ? activeVariants(product).map((v) => ({
-        id: v.id, name: v.name, price: String(v.price), available: v.available,
+        key: v.id, id: v.id, name: v.name, price: String(v.price),
+        available: v.available,
       }))
       : []);
     setExtraRows(product
@@ -106,10 +134,28 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
         id: e.id, name: e.name, price: String(e.price), available: e.available,
       }))
       : []);
+    setChoiceRows(product
+      ? activeChoiceGroups(product).map((g) => ({
+        key: g.id, id: g.id, name: g.name,
+        kitchenLabel: g.kitchenLabel ?? '', required: g.required,
+        min: String(g.minSelections), max: String(g.maxSelections),
+        options: g.options.map((o) => ({
+          key: o.id, id: o.id, name: o.name, price: String(o.price),
+          available: o.available,
+        })),
+        variantLimits: Object.fromEntries(
+          Object.entries(g.variantMax ?? {})
+            .map(([variantId, max]) => [variantId, String(max)])),
+        bulk: '',
+      }))
+      : []);
+    setPreviewVariantKey(null);
+    setPreviewSelections([]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const closeEditor = () => {
-    setEditing(null); setCreating(false); setVariantRows([]); setExtraRows([]);
+    setEditing(null); setCreating(false); setVariantRows([]);
+    setExtraRows([]); setChoiceRows([]); setPreviewSelections([]);
   };
 
   const toggleProduct = (p: Product) => {
@@ -201,6 +247,57 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
     if (new Set(extras.map((e) => normalizeName(e.name))).size !== extras.length) {
       return ctx.notify('Hay extras con el mismo nombre; déjales nombres distintos.');
     }
+    // Grupos de elección: reglas en lenguaje de negocio, validadas aquí y
+    // otra vez en la base (migración 013).
+    const choiceGroups = choiceRows
+      .filter((g) => g.name.trim() !== '' || g.options.length > 0)
+      .map((g) => ({
+        ...g,
+        name: g.name.trim(),
+        kitchenLabel: g.kitchenLabel.trim(),
+        minNum: g.required ? Number(g.min || 1) : 0,
+        maxNum: Number(g.max || 1),
+        options: g.options
+          .map((o) => ({ ...o, name: o.name.trim(), priceNum: Number(o.price || 0) }))
+          .filter((o) => o.name !== '' || o.price !== ''),
+      }));
+    for (const g of choiceGroups) {
+      if (!g.name) {
+        return ctx.notify('Cada grupo de elección necesita nombre, ej. «Elige tu salsa».');
+      }
+      if (!Number.isInteger(g.minNum) || !Number.isInteger(g.maxNum)
+          || g.minNum < 0 || g.maxNum < 1 || g.maxNum > 20
+          || g.minNum > g.maxNum) {
+        return ctx.notify(`«${g.name}»: revisa cuántas debe elegir como mínimo y cuántas puede elegir como máximo (máximo 20).`);
+      }
+      if (g.options.length === 0) {
+        return ctx.notify(`«${g.name}» necesita al menos una opción para elegir.`);
+      }
+      if (g.options.some((o) => !o.name
+          || !Number.isFinite(o.priceNum) || o.priceNum < 0)) {
+        return ctx.notify(`Cada opción de «${g.name}» necesita nombre y precio adicional válido (0 si va incluido).`);
+      }
+      if (new Set(g.options.map((o) => normalizeName(o.name))).size
+          !== g.options.length) {
+        return ctx.notify(`Hay opciones repetidas en «${g.name}»; déjales nombres distintos.`);
+      }
+      if (g.minNum > g.options.filter((o) => o.available).length) {
+        return ctx.notify(`«${g.name}» pide elegir al menos ${g.minNum}, pero hay menos opciones disponibles. Agrega opciones o baja el mínimo.`);
+      }
+      for (const [variantKey, raw] of Object.entries(g.variantLimits)) {
+        if (raw.trim() === '') continue;
+        const limit = Number(raw);
+        const variant = variants.find((v) => v.key === variantKey);
+        if (!variant || !Number.isInteger(limit) || limit < g.minNum
+            || limit > 20) {
+          return ctx.notify(`«${g.name}»: el máximo con «${variant?.name ?? 'esa opción'}» debe ser un entero entre ${g.minNum} y 20, o déjalo vacío para usar el máximo general.`);
+        }
+      }
+    }
+    if (new Set(choiceGroups.map((g) => normalizeName(g.name))).size
+        !== choiceGroups.length) {
+      return ctx.notify('Hay grupos de elección con el mismo nombre; déjales nombres distintos.');
+    }
     const data = {
       name: String(f.get('name') ?? '').trim(),
       description: String(f.get('description') ?? '').trim(),
@@ -249,6 +346,23 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             id: e.id ?? null, name: e.name, price: e.priceNum,
             available: e.available,
           })),
+          choiceGroups: choiceGroups.map((g) => ({
+            id: g.id ?? null, name: g.name,
+            kitchen_label: g.kitchenLabel, required: g.required,
+            min: g.minNum, max: g.maxNum,
+            options: g.options.map((o) => ({
+              id: o.id ?? null, name: o.name, price: o.priceNum,
+              available: o.available,
+            })),
+            variant_limits: Object.entries(g.variantLimits)
+              .filter(([, raw]) => raw.trim() !== '')
+              .map(([variantKey, raw]) => ({
+                variant_name: variants.find((v) => v.key === variantKey)
+                  ?.name ?? '',
+                max: Number(raw),
+              }))
+              .filter((l) => l.variant_name !== ''),
+          })),
         });
         const delta = data.stock - (editing?.stock ?? 0);
         if (data.kind === 'producto' && delta !== 0) {
@@ -283,6 +397,32 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
         productId: editing?.id ?? '', name: e.name, price: e.priceNum,
         available: e.available, active: true, sortOrder: i,
       }));
+      const variantIdByKey = new Map(
+        variants.map((v, i) => [v.key, variantList[i].id]));
+      const choiceGroupList: ProductChoiceGroup[] = choiceGroups
+        .map((g, gi) => {
+          const groupId = g.id ?? uid();
+          return {
+            id: groupId, tenantId: tenant.id,
+            productId: editing?.id ?? '', name: g.name,
+            kitchenLabel: g.kitchenLabel, required: g.required,
+            minSelections: g.minNum, maxSelections: g.maxNum,
+            variantMax: Object.fromEntries(
+              Object.entries(g.variantLimits)
+                .filter(([, raw]) => raw.trim() !== '')
+                .flatMap(([variantKey, raw]) => {
+                  const variantId = variantIdByKey.get(variantKey);
+                  return variantId ? [[variantId, Number(raw)]] : [];
+                })),
+            options: g.options.map((o, oi) => ({
+              id: o.id ?? uid(), tenantId: tenant.id,
+              productId: editing?.id ?? '', groupId, name: o.name,
+              price: o.priceNum, available: o.available, active: true,
+              sortOrder: oi,
+            })),
+            active: true, sortOrder: gi,
+          };
+        });
       if (editing) {
         const target = d.products.find((p) => p.id === editing.id)!;
         Object.assign(target, {
@@ -292,6 +432,10 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           imageUrl: data.imageUrl || undefined, available: data.available,
           variants: variantList.map((v) => ({ ...v, productId: editing.id })),
           extras: extraList.map((e) => ({ ...e, productId: editing.id })),
+          choiceGroups: choiceGroupList.map((g) => ({
+            ...g, productId: editing.id,
+            options: g.options.map((o) => ({ ...o, productId: editing.id })),
+          })),
         });
         audit(d, tenant.id, ctx.userId, 'producto.editar', `${data.name} (demo)`);
       } else {
@@ -305,6 +449,10 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           active: true,
           variants: variantList.map((v) => ({ ...v, productId: id })),
           extras: extraList.map((e) => ({ ...e, productId: id })),
+          choiceGroups: choiceGroupList.map((g) => ({
+            ...g, productId: id,
+            options: g.options.map((o) => ({ ...o, productId: id })),
+          })),
         });
         audit(d, tenant.id, ctx.userId, 'producto.crear', `${data.name} (demo)`);
       }
@@ -341,6 +489,20 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
               id: e.extraId, name: e.name, price: e.price,
               available: e.available,
             })),
+            ...(entry.choiceGroups.length > 0 ? {
+              choice_groups: entry.choiceGroups.map((g) => ({
+                id: g.groupId, name: g.name,
+                kitchen_label: g.kitchenLabel, required: g.required,
+                min: g.min, max: g.max,
+                options: g.options.map((o) => ({
+                  id: o.optionId, name: o.name, price: o.price,
+                  available: o.available,
+                })),
+                variant_limits: g.variantLimits.map((l) => ({
+                  variant_name: l.variantName, max: l.max,
+                })),
+              })),
+            } : {}),
           })),
         }),
         `Importación lista: ${importSummaryText(plan.summary)}`,
@@ -447,7 +609,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           {importState.plan.products.length > 0 && (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Categoría</th><th>Producto/grupo</th><th>Precio</th><th>Opciones</th><th>Extras</th><th>Qué pasará</th></tr></thead>
+                <thead><tr><th>Categoría</th><th>Producto/grupo</th><th>Precio</th><th>Opciones</th><th>Extras</th><th>Elecciones del cliente</th><th>Qué pasará</th></tr></thead>
                 <tbody>
                   {importState.plan.products.slice(0, 30).map((entry) => (
                     <tr key={`${entry.category}-${entry.product}`}>
@@ -456,6 +618,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                       <td>{money(entry.price, tenant.currency)}{entry.available ? '' : ' · no disponible'}</td>
                       <td>{entry.variants.map((v) => `${v.name} ${money(v.price, tenant.currency)}`).join(' · ') || '—'}</td>
                       <td>{entry.extras.map((e) => `${e.name} +${money(e.price, tenant.currency)}`).join(' · ') || '—'}</td>
+                      <td>{entry.choiceGroups.map((g) => `${g.name} (${g.options.length}: ${g.options.map((o) => o.name).join(', ')})`).join(' · ') || '—'}</td>
                       <td>{entry.productId ? 'Actualizar' : 'Crear'}</td>
                     </tr>
                   ))}
@@ -545,7 +708,9 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
               </div>
             ))}
             <button type="button"
-              onClick={() => setVariantRows((rows) => [...rows, { name: '', price: '', available: true }])}>
+              onClick={() => setVariantRows((rows) => [...rows, {
+                key: uid(), name: '', price: '', available: true,
+              }])}>
               + Agregar opción
             </button>
           </fieldset>
@@ -585,6 +750,264 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
               onClick={() => setExtraRows((rows) => [...rows, { name: '', price: '', available: true }])}>
               + Agregar extra
             </button>
+          </fieldset>
+
+
+          <fieldset className="variant-editor">
+            <legend>Elecciones del cliente (opcional)</legend>
+            <p className="field-help">
+              Para lo que el cliente debe elegir al pedir: la salsa de las
+              alitas, el sabor de la malteada, la base de la crepa. Tú pones
+              el nombre, si es obligatorio, cuántas puede elegir y las
+              opciones con su precio adicional (0 = incluido, mismo precio).
+              En cocina se verá como «Salsas: BBQ miel» o solo «Fresa».
+            </p>
+            {choiceRows.map((group, gi) => (
+              <div className="choice-editor-group" key={group.key}>
+                <div className="variant-row">
+                  <label>Nombre que verá el cliente
+                    <input value={group.name} maxLength={120}
+                      placeholder="Ej. Elige tu salsa"
+                      onChange={(e) => setChoiceRows((rows) => rows.map(
+                        (r, j) => (j === gi
+                          ? { ...r, name: e.target.value } : r)))} />
+                  </label>
+                  <label>En cocina se verá como (opcional)
+                    <input value={group.kitchenLabel} maxLength={60}
+                      placeholder="Ej. Salsas (vacío = solo la elección)"
+                      onChange={(e) => setChoiceRows((rows) => rows.map(
+                        (r, j) => (j === gi
+                          ? { ...r, kitchenLabel: e.target.value } : r)))} />
+                  </label>
+                  <button type="button" className="danger"
+                    aria-label={`Quitar grupo de elección ${group.name || gi + 1}`}
+                    onClick={() => setChoiceRows(
+                      (rows) => rows.filter((_, j) => j !== gi))}>
+                    Quitar grupo
+                  </button>
+                </div>
+                <label className="check">
+                  <input type="checkbox" checked={group.required}
+                    onChange={(e) => setChoiceRows((rows) => rows.map(
+                      (r, j) => (j === gi ? {
+                        ...r, required: e.target.checked,
+                        min: e.target.checked
+                          ? (r.min === '0' ? '1' : r.min) : '0',
+                      } : r)))} />
+                  El cliente debe elegir (obligatorio para pedir)
+                </label>
+                <div className="variant-row">
+                  {group.required && (
+                    <label>Debe elegir al menos
+                      <input type="number" min="1" max="20" step="1"
+                        inputMode="numeric" value={group.min}
+                        onChange={(e) => setChoiceRows((rows) => rows.map(
+                          (r, j) => (j === gi
+                            ? { ...r, min: e.target.value } : r)))} />
+                    </label>
+                  )}
+                  <label>Puede elegir hasta
+                    <input type="number" min="1" max="20" step="1"
+                      inputMode="numeric" value={group.max}
+                      onChange={(e) => setChoiceRows((rows) => rows.map(
+                        (r, j) => (j === gi
+                          ? { ...r, max: e.target.value } : r)))} />
+                  </label>
+                </div>
+                {variantRows.filter((v) => v.name.trim() !== '').length > 0 && (
+                  <div className="choice-variant-limits">
+                    <p className="field-help">
+                      ¿El máximo cambia según la opción del producto? Ej.
+                      alitas de 5 piezas llevan 1 salsa y las de 7 y 10
+                      llevan hasta 2. Déjalo vacío para usar el máximo
+                      general ({group.max || '—'}).
+                    </p>
+                    {variantRows.filter((v) => v.name.trim() !== '')
+                      .map((variant) => (
+                        <label key={variant.key}
+                          className="choice-variant-limit">
+                          Con «{variant.name.trim()}» puede elegir hasta
+                          <input type="number" min="0" max="20" step="1"
+                            inputMode="numeric"
+                            placeholder={group.max || 'general'}
+                            value={group.variantLimits[variant.key] ?? ''}
+                            onChange={(e) => setChoiceRows((rows) =>
+                              rows.map((r, j) => (j === gi ? {
+                                ...r,
+                                variantLimits: {
+                                  ...r.variantLimits,
+                                  [variant.key]: e.target.value,
+                                },
+                              } : r)))} />
+                        </label>
+                      ))}
+                  </div>
+                )}
+                <p className="field-help">
+                  Opciones para elegir (precio adicional por unidad;
+                  0 = incluido):
+                </p>
+                {group.options.map((option, oi) => (
+                  <div className="variant-row" key={option.key}>
+                    <label>Opción
+                      <input value={option.name} maxLength={120}
+                        placeholder="Ej. BBQ miel"
+                        onChange={(e) => setChoiceRows((rows) => rows.map(
+                          (r, j) => (j === gi ? {
+                            ...r,
+                            options: r.options.map((o, k) => (k === oi
+                              ? { ...o, name: e.target.value } : o)),
+                          } : r)))} />
+                    </label>
+                    <label>Precio adicional
+                      <input type="number" min="0" step="0.01"
+                        inputMode="decimal" value={option.price}
+                        placeholder="0"
+                        onChange={(e) => setChoiceRows((rows) => rows.map(
+                          (r, j) => (j === gi ? {
+                            ...r,
+                            options: r.options.map((o, k) => (k === oi
+                              ? { ...o, price: e.target.value } : o)),
+                          } : r)))} />
+                    </label>
+                    <AvailabilitySwitch available={option.available}
+                      label={`Elección ${option.name || oi + 1}`}
+                      onToggle={() => setChoiceRows((rows) => rows.map(
+                        (r, j) => (j === gi ? {
+                          ...r,
+                          options: r.options.map((o, k) => (k === oi
+                            ? { ...o, available: !o.available } : o)),
+                        } : r)))} />
+                    <button type="button" className="danger"
+                      aria-label={`Quitar elección ${option.name || oi + 1}`}
+                      onClick={() => setChoiceRows((rows) => rows.map(
+                        (r, j) => (j === gi ? {
+                          ...r,
+                          options: r.options.filter((_, k) => k !== oi),
+                        } : r)))}>
+                      Quitar
+                    </button>
+                  </div>
+                ))}
+                <div className="variant-row">
+                  <label>Agregar varias de una vez (separadas por comas)
+                    <input value={group.bulk}
+                      placeholder="Ej. fresa, vainilla, napolitano"
+                      onChange={(e) => setChoiceRows((rows) => rows.map(
+                        (r, j) => (j === gi
+                          ? { ...r, bulk: e.target.value } : r)))} />
+                  </label>
+                  <button type="button"
+                    onClick={() => setChoiceRows((rows) => rows.map(
+                      (r, j) => {
+                        if (j !== gi) return r;
+                        const names = r.bulk.split(',')
+                          .map((n) => n.trim()).filter(Boolean)
+                          .filter((n) => !r.options.some(
+                            (o) => normalizeName(o.name)
+                              === normalizeName(n)));
+                        return {
+                          ...r, bulk: '',
+                          options: [...r.options, ...names.map((name) => ({
+                            key: uid(), name, price: '0', available: true,
+                          }))],
+                        };
+                      }))}>
+                    Agregar lista
+                  </button>
+                  <button type="button"
+                    onClick={() => setChoiceRows((rows) => rows.map(
+                      (r, j) => (j === gi ? {
+                        ...r,
+                        options: [...r.options, {
+                          key: uid(), name: '', price: '0', available: true,
+                        }],
+                      } : r)))}>
+                    + Agregar opción
+                  </button>
+                </div>
+              </div>
+            ))}
+            <button type="button"
+              onClick={() => setChoiceRows((rows) => [...rows, {
+                key: uid(), name: '', kitchenLabel: '', required: true,
+                min: '1', max: '1', options: [], variantLimits: {},
+                bulk: '',
+              }])}>
+              + Agregar grupo de elección
+            </button>
+            {choiceRows.some((g) => g.name.trim() !== ''
+              && g.options.some((o) => o.name.trim() !== '')) && (() => {
+              const previewGroups: ProductChoiceGroup[] = choiceRows
+                .filter((g) => g.name.trim() !== '')
+                .map((g, gi) => ({
+                  id: g.key, tenantId: tenant.id,
+                  productId: editing?.id ?? 'vista-previa',
+                  name: g.name.trim(),
+                  kitchenLabel: g.kitchenLabel.trim(),
+                  required: g.required,
+                  minSelections: g.required ? Number(g.min || 1) : 0,
+                  maxSelections: Number(g.max || 1),
+                  variantMax: Object.fromEntries(
+                    Object.entries(g.variantLimits)
+                      .filter(([, raw]) => raw.trim() !== '')
+                      .map(([k, raw]) => [k, Number(raw)])),
+                  options: g.options
+                    .filter((o) => o.name.trim() !== '')
+                    .map((o, oi) => ({
+                      id: o.key, tenantId: tenant.id,
+                      productId: editing?.id ?? 'vista-previa',
+                      groupId: g.key, name: o.name.trim(),
+                      price: Number(o.price || 0),
+                      available: o.available, active: true, sortOrder: oi,
+                    })),
+                  active: true, sortOrder: gi,
+                }));
+              const namedVariants = variantRows
+                .filter((v) => v.name.trim() !== '');
+              const previewVariant = namedVariants.find(
+                (v) => v.key === previewVariantKey) ?? namedVariants[0];
+              const snapshotLabel = choiceSnapshotLabel(
+                choiceSnapshot(previewGroups, previewSelections));
+              return (
+                <div className="choice-preview">
+                  <strong>Así lo verá el cliente</strong>
+                  {namedVariants.length > 0 && (
+                    <div className="row wrap">
+                      {namedVariants.map((v) => (
+                        <button key={v.key} type="button"
+                          className={previewVariant?.key === v.key
+                            ? 'primary' : ''}
+                          aria-pressed={previewVariant?.key === v.key}
+                          onClick={() => {
+                            setPreviewVariantKey(v.key);
+                            setPreviewSelections([]);
+                          }}>
+                          {v.name.trim()}
+                          {v.price ? ` · ${money(Number(v.price) || 0, tenant.currency)}` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <ChoiceGroupSelector
+                    groups={previewGroups}
+                    variantId={previewVariant?.key ?? null}
+                    selections={previewSelections}
+                    formatPrice={(price) => money(price, tenant.currency)}
+                    onChange={setPreviewSelections}
+                  />
+                  <p className="field-help">
+                    {previewGroups.map((g) => choiceInstruction(
+                      g, previewVariant?.key ?? null,
+                      previewSelections.find((sel) => sel.groupId === g.id)
+                        ?.optionIds.length ?? 0)).join(' · ')}
+                    {snapshotLabel
+                      ? ` En cocina: «${snapshotLabel}».`
+                      : ' Toca opciones para probar.'}
+                  </p>
+                </div>
+              );
+            })()}
           </fieldset>
 
           <details>
@@ -627,7 +1050,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                     <strong>{p.name}</strong>
                     {p.description && <small className="muted">{p.description}</small>}
                     <span className="catalog-price">
-                      {hasVariants(p)
+                      {hasVariants(p) || activeChoiceGroups(p).length > 0
                         ? `desde ${money(fromPrice(p), tenant.currency)}`
                         : money(p.price, tenant.currency)}
                       {!p.active && <span className="badge bad"> Desactivado</span>}
@@ -668,6 +1091,31 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                         <AvailabilitySwitch available={v.available}
                           label={`${p.name}, ${v.name}`} disabled={!canEdit}
                           onToggle={() => toggleVariant(p, v.id)} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {activeChoiceGroups(p).length > 0 && (
+                  <ul className="catalog-variants catalog-choices">
+                    {activeChoiceGroups(p).map((g) => (
+                      <li key={g.id}>
+                        <span>
+                          {g.name}
+                          {g.required ? ' · obligatorio' : ' · opcional'}
+                          {' · '}elige {g.minSelections === g.maxSelections
+                            ? g.maxSelections
+                            : `de ${g.minSelections} a ${g.maxSelections}`}
+                          {Object.keys(g.variantMax ?? {}).length > 0
+                            ? ` (${Object.entries(g.variantMax)
+                              .map(([variantId, max]) => `${
+                                activeVariants(p)
+                                  .find((v) => v.id === variantId)?.name
+                                ?? 'opción'}: hasta ${max}`).join(', ')})`
+                            : ''}
+                          {' · '}{g.options.map((o) => o.price > 0
+                            ? `${o.name} +${money(o.price, tenant.currency)}`
+                            : o.name).join(', ')}
+                        </span>
                       </li>
                     ))}
                   </ul>

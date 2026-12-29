@@ -50,6 +50,37 @@ export interface ProductExtra {
   id: ID; tenantId: ID; productId: ID; name: string;
   price: number; available: boolean; active: boolean; sortOrder: number;
 }
+/** Opción de un grupo de elección («BBQ miel», «fresa»). `price` es el
+ * precio ADICIONAL por unidad: 0 = incluido (sabores al mismo precio). */
+export interface ProductChoiceOption {
+  id: ID; tenantId: ID; productId: ID; groupId: ID; name: string;
+  price: number; available: boolean; active: boolean; sortOrder: number;
+}
+/**
+ * Grupo de elección del cliente (migración 013, docs/GRUPOS_ELECCION.md):
+ * «Elige tu salsa» en Alitas, «Elige tu sabor» en Malteadas. Reglas:
+ * requerido = minSelections > 0; máximo general `maxSelections`, que puede
+ * cambiar según la variante elegida con `variantMax` (variante → máximo:
+ * alitas 5 piezas → 1 salsa; 7/10 piezas → 2). `kitchenLabel` es cómo se
+ * lee en cocina («Salsas: BBQ miel»); vacío = solo la elección («Fresa»).
+ * El servidor revalida pertenencia, disponibilidad, mínimo/máximo según
+ * variante y cobra el precio guardado; el cliente solo manda ids.
+ */
+export interface ProductChoiceGroup {
+  id: ID; tenantId: ID; productId: ID; name: string; kitchenLabel: string;
+  required: boolean; minSelections: number; maxSelections: number;
+  /** Máximo por variante (id de variante → máximo); ausente = máximo general. */
+  variantMax: Record<ID, number>;
+  options: ProductChoiceOption[];
+  active: boolean; sortOrder: number;
+}
+/** Elección del cliente en una línea: grupo + ids de opciones elegidas. */
+export interface ChoiceSelection { groupId: ID; optionIds: ID[] }
+/** Snapshot de elecciones guardado en la línea del pedido/venta. */
+export interface ChoiceSnapshot {
+  groupId?: ID; groupName: string; label?: string;
+  options: { id?: ID; name: string; price: number }[];
+}
 /**
  * Producto = grupo del menú cuando tiene variantes («Tortas» con opciones
  * quesillo/tasajo con quesillo…); sin variantes es un producto simple.
@@ -63,6 +94,9 @@ export interface Product {
   imageUrl?: string;
   variants: ProductVariant[];
   extras: ProductExtra[];
+  /** Grupos de elección (salsas, sabores…). Opcional por compatibilidad
+   * con datos demo guardados antes de la migración 013. */
+  choiceGroups?: ProductChoiceGroup[];
 }
 export interface Customer { id: ID; tenantId: ID; name: string; phone: string; email: string; notes: string; segment: string; active: boolean }
 export interface Supplier { id: ID; tenantId: ID; name: string; contact: string; phone: string; email: string; terms: string; products: string; active: boolean }
@@ -77,6 +111,9 @@ export interface SaleItem {
   /** Extras elegidos (snapshot nombre + precio adicional por unidad).
    * `unitPrice` YA incluye la suma de extras. */
   extras?: { id?: ID; name: string; price: number }[];
+  /** Elecciones del cliente (snapshot grupo + opciones). `unitPrice` YA
+   * incluye su precio adicional. */
+  choices?: ChoiceSnapshot[];
   /** Nota del cliente para esta línea («sin cebolla»). */
   note?: string;
 }

@@ -114,6 +114,15 @@ export function mapStorePanelToDb(
         ? i.extras.filter((e) => e && e.name)
           .map((e) => ({ id: e.id, name: e.name, price: num(e.price) }))
         : undefined,
+      choices: Array.isArray(i.choices)
+        ? i.choices.filter((c) => c && (c.options ?? []).length > 0)
+          .map((c) => ({
+            groupId: c.group_id, groupName: c.group_name,
+            label: c.label || undefined,
+            options: (c.options ?? []).filter((o) => o && o.name)
+              .map((o) => ({ id: o.id, name: o.name, price: num(o.price) })),
+          }))
+        : undefined,
       note: i.notes || undefined,
     }));
 
@@ -289,6 +298,32 @@ export function mapStorePanelToDb(
           price: num(e.price),
           available: e.is_available ?? true, active: e.is_active,
           sortOrder: e.sort_order ?? 0,
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder
+          || a.name.localeCompare(b.name, 'es')),
+      choiceGroups: (data.productChoiceGroups ?? [])
+        .filter((g) => g.product_id === p.id)
+        .map((g) => ({
+          id: g.id, tenantId: store.id, productId: p.id, name: g.name,
+          kitchenLabel: g.kitchen_label ?? '',
+          required: g.is_required === true,
+          minSelections: num(g.min_selections),
+          maxSelections: num(g.max_selections),
+          variantMax: Object.fromEntries(
+            (data.productChoiceVariantLimits ?? [])
+              .filter((l) => l.group_id === g.id)
+              .map((l) => [l.variant_id, num(l.max_selections)])),
+          options: (data.productChoiceOptions ?? [])
+            .filter((o) => o.group_id === g.id)
+            .map((o) => ({
+              id: o.id, tenantId: store.id, productId: p.id, groupId: g.id,
+              name: o.name, price: num(o.price),
+              available: o.is_available ?? true, active: o.is_active,
+              sortOrder: o.sort_order ?? 0,
+            }))
+            .sort((a, b) => a.sortOrder - b.sortOrder
+              || a.name.localeCompare(b.name, 'es')),
+          active: g.is_active, sortOrder: g.sort_order ?? 0,
         }))
         .sort((a, b) => a.sortOrder - b.sortOrder
           || a.name.localeCompare(b.name, 'es')),

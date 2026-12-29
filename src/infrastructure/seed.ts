@@ -1,6 +1,6 @@
 // Datos de DEMOSTRACIÓN, claramente etiquetados y borrables (Configuración → datos demo).
 // No son datos reales de Panorama Café ni de ningún negocio.
-import type { DB } from '../domain/types';
+import type { DB, ProductChoiceGroup } from '../domain/types';
 import { MODULES } from '../domain/catalog';
 
 const T1 = 'tenant-panorama-demo';
@@ -8,6 +8,27 @@ const T2 = 'tenant-papeleria-demo';
 const ago = (days: number, h = 12): string => {
   const d = new Date(); d.setDate(d.getDate() - days); d.setHours(h, 0, 0, 0); return d.toISOString();
 };
+
+const DEMO_SALSAS = [
+  'natural', 'BBQ original', 'BBQ miel', 'BBQ chipotle', 'BBQ picante',
+  'Buffalo clásica', 'Buffalo red', 'BBQ habanero', 'Valentina clásica',
+  'salsa brava', 'mango habanero dulce', 'extrapicante',
+  'tamarindo habanero', 'mango habanero infierno', 'habanero',
+];
+const demoGroup = (
+  tenantId: string, productId: string, groupId: string,
+  patch: Partial<ProductChoiceGroup>,
+  options: { name: string; price?: number }[],
+): ProductChoiceGroup => ({
+  id: groupId, tenantId, productId, name: 'Elige tu opción',
+  kitchenLabel: '', required: true, minSelections: 1, maxSelections: 1,
+  variantMax: {}, active: true, sortOrder: 0, ...patch,
+  options: options.map((option, i) => ({
+    id: `${groupId}-op-${i}`, tenantId, productId, groupId,
+    name: option.name, price: option.price ?? 0,
+    available: true, active: true, sortOrder: i,
+  })),
+});
 
 export function seedDB(): DB {
   const db: DB = {
@@ -55,11 +76,22 @@ export function seedDB(): DB {
       { id: 'p-capuchino', tenantId: T1, categoryId: 'cat-bebidas', name: 'Capuchino (demo)', description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-002', price: 60, cost: 20, stock: 25, minStock: 8, unit: 'pza', available: true, active: true, variants: [], extras: [] },
       { id: 'p-pan', tenantId: T1, categoryId: 'cat-alimentos', name: 'Pan dulce (demo)', description: 'Pieza del día', kind: 'producto', sku: 'ALI-001', price: 25, cost: 10, stock: 6, minStock: 10, unit: 'pza', available: true, active: true, variants: [], extras: [] },
       { id: 'p-tlayuda', tenantId: T1, categoryId: 'cat-alimentos', name: 'Tlayuda (demo)', description: 'Preparada al momento', kind: 'producto', sku: 'ALI-002', price: 95, cost: 38, stock: 15, minStock: 5, unit: 'pza', available: true, active: true, variants: [], extras: [] },
-      { id: 'p-alitas', tenantId: T1, categoryId: 'cat-alimentos', name: 'Alitas (demo)', description: 'Con la salsa de tu preferencia', kind: 'producto', sku: 'ALI-003', price: 100, cost: 45, stock: 20, minStock: 5, unit: 'orden', available: true, active: true, variants: [
+      { id: 'p-alitas', tenantId: T1, categoryId: 'cat-alimentos', name: 'Alitas (demo)', description: '5 piezas llevan 1 salsa; 7 y 10 piezas, hasta 2 (demo)', kind: 'producto', sku: 'ALI-003', price: 100, cost: 45, stock: 20, minStock: 5, unit: 'orden', available: true, active: true, variants: [
         { id: 'v-alitas-5', tenantId: T1, productId: 'p-alitas', name: '5 piezas', price: 100, available: true, active: true, sortOrder: 0 },
         { id: 'v-alitas-7', tenantId: T1, productId: 'p-alitas', name: '7 piezas', price: 125, available: true, active: true, sortOrder: 1 },
-        { id: 'v-alitas-10', tenantId: T1, productId: 'p-alitas', name: '10 piezas', price: 175, available: false, active: true, sortOrder: 2 },
-      ], extras: [] },
+        { id: 'v-alitas-10', tenantId: T1, productId: 'p-alitas', name: '10 piezas', price: 175, available: true, active: true, sortOrder: 2 },
+      ], extras: [], choiceGroups: [demoGroup(T1, 'p-alitas', 'g-alitas-salsas', {
+        name: 'Elige tu salsa', kitchenLabel: 'Salsas',
+        minSelections: 1, maxSelections: 2,
+        variantMax: { 'v-alitas-5': 1, 'v-alitas-7': 2, 'v-alitas-10': 2 },
+      }, DEMO_SALSAS.map((name) => ({ name })))] },
+      { id: 'p-malteadas', tenantId: T1, categoryId: 'cat-bebidas', name: 'Malteadas (demo)', description: 'Elaboradas con helado. Elige tu sabor.', kind: 'producto', sku: 'BEB-003', price: 40, cost: 16, stock: 30, minStock: 5, unit: 'pieza', available: true, active: true, variants: [], extras: [], choiceGroups: [demoGroup(T1, 'p-malteadas', 'g-malteadas-sabor', {
+        name: 'Elige tu sabor', minSelections: 1, maxSelections: 1,
+      }, [
+        { name: 'fresa' }, { name: 'vainilla' }, { name: 'galleta' },
+        { name: 'napolitano' }, { name: 'chocolate' },
+        { name: 'Gansito', price: 15 }, { name: 'Ferrero', price: 15 },
+      ])] },
       { id: 'p-tortas', tenantId: T1, categoryId: 'cat-alimentos', name: 'Tortas (demo)', description: 'Del fogón. Grupo de ejemplo: elige opción y extras.', kind: 'producto', sku: 'ALI-004', price: 40, cost: 18, stock: 30, minStock: 5, unit: 'pieza', available: true, active: true, variants: [
         { id: 'v-torta-jamon', tenantId: T1, productId: 'p-tortas', name: 'jamón', price: 40, available: true, active: true, sortOrder: 0 },
         { id: 'v-torta-jamon-quesillo', tenantId: T1, productId: 'p-tortas', name: 'jamón con quesillo', price: 45, available: true, active: true, sortOrder: 1 },

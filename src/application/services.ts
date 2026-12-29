@@ -2,6 +2,10 @@
 // En producción estos casos de uso se ejecutan como RPC protegidas en Supabase (ver migraciones).
 import type { DB, Sale, SaleItem } from '../domain/types';
 import { nowISO, round2, uid } from '../domain/types';
+import {
+  activeChoiceGroups, choiceSnapshot, choicesPrice,
+  validateChoiceSelections,
+} from '../domain/choiceGroups';
 
 export function audit(db: DB, tenantId: string, userId: string, action: string, detail: string): void {
   db.audit.unshift({ id: uid(), tenantId, userId, action, detail, createdAt: nowISO() });
@@ -45,9 +49,27 @@ export function createSale(db: DB, input: CreateSaleInput): Sale {
       }
       extrasTotal = round2(extrasTotal + found.price);
     }
+    // Elecciones: mismas reglas que el servidor (requerido, máximo según
+    // variante, disponibilidad); el snapshot debe coincidir con la lista.
+    const groups = activeChoiceGroups(p);
+    const selections = groups.map((g) => ({
+      groupId: g.id,
+      optionIds: ((item.choices ?? [])
+        .find((c) => c.groupId === g.id)?.options ?? [])
+        .map((o) => o.id ?? ''),
+    })).filter((sel) => sel.optionIds.length > 0);
+    const choiceErrors = validateChoiceSelections(
+      p.name, groups, item.variantId ?? null, selections);
+    if (choiceErrors.length > 0) throw new Error(choiceErrors[0]);
+    const expectedSnapshot = choiceSnapshot(groups, selections);
+    if (JSON.stringify(expectedSnapshot)
+        !== JSON.stringify(item.choices ?? [])) {
+      throw new Error(`Elecciones incorrectas: ${p.name}`);
+    }
     const optionPrice = variants.length > 0
       ? variants.find((v) => v.id === item.variantId)!.price : p.price;
-    if (round2(item.unitPrice) !== round2(optionPrice + extrasTotal)) {
+    if (round2(item.unitPrice) !== round2(
+      optionPrice + extrasTotal + choicesPrice(groups, selections))) {
       throw new Error(`Precio incorrecto: ${p.name}`);
     }
     if (p.kind === 'producto') {

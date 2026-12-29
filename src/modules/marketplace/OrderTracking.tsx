@@ -15,6 +15,7 @@ import {
   customerCanCancel, customerWhatsAppMessage, isTerminalStatus,
   orderTimeline, telLink, whatsappLink,
 } from '../../domain/orderFlow';
+import { choiceSnapshotLabel } from '../../domain/choiceGroups';
 import { money } from './format';
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
@@ -95,6 +96,8 @@ export function OrderStatusCard({ tracking, demo = false, onCancel, cancelling =
               <span>
                 {item.quantity} × {item.name}
                 {item.variantName ? ` · ${item.variantName}` : ''}
+                {choiceSnapshotLabel(item.choices)
+                  ? ` · ${choiceSnapshotLabel(item.choices)}` : ''}
                 {(item.extras ?? []).length > 0
                   ? ` + ${(item.extras ?? []).map((e) => e.name).join(', + ')}`
                   : ''}

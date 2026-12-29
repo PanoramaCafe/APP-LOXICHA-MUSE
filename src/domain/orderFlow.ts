@@ -3,6 +3,9 @@
 // alarma. Sin React ni infraestructura: todo se prueba con unit tests.
 
 /** Forma de entrega que el negocio puede ofrecer (configuración por tienda). */
+import { choiceSnapshotLabel } from './choiceGroups';
+import type { ChoiceSnapshot } from './types';
+
 export type FulfillmentType = 'domicilio' | 'recoger' | 'comer_dentro';
 
 export const FULFILLMENT_TYPES: FulfillmentType[] = [
@@ -209,16 +212,22 @@ export const canRegisterPayment = (
 ): boolean => paymentStatus === 'pendiente'
   && ['confirmada', 'en_ejecucion', 'lista', 'finalizada'].includes(status);
 
-/** Etiqueta de una línea: «Tortas · tasajo con quesillo + chorizo extra». */
+/**
+ * Etiqueta de una línea para cocina/historial:
+ * «Alitas · 7 piezas · Salsas: BBQ miel, Buffalo clásica»,
+ * «Malteadas · Fresa», «Tortas · tasajo con quesillo · + chorizo extra».
+ */
 export function orderLineLabel(item: {
   name: string;
   variantName?: string;
   extras?: { name: string }[];
+  choices?: ChoiceSnapshot[];
 }): string {
   const extras = (item.extras ?? []).map((e) => e.name).filter(Boolean);
   return [
     item.name,
     item.variantName ?? '',
+    choiceSnapshotLabel(item.choices),
     extras.length > 0 ? `+ ${extras.join(', + ')}` : '',
   ].filter(Boolean).join(' · ');
 }

@@ -18,6 +18,7 @@ import { Icon } from '../../shared/icons';
 import { useSession } from '../../shared/auth';
 import { useFavorites } from '../cuenta-cliente';
 import { StoreCard } from './Marketplace';
+import { activeChoiceGroups } from '../../domain/choiceGroups';
 import { friendlyError, money } from './format';
 import './Marketplace.css';
 
@@ -41,6 +42,7 @@ function FoodProductCard({ item }: { item: MarketFoodProduct }) {
           <strong>{product.name}</strong>
           <span className="market-price">
             {product.variants.length > 0
+              || activeChoiceGroups(product).length > 0
               ? `desde ${money(marketFromPrice(product))}`
               : money(product.price)}
             {product.variants.length === 0 && product.unit && product.unit !== 'pieza'
@@ -57,6 +59,9 @@ function FoodProductCard({ item }: { item: MarketFoodProduct }) {
           {product.variants.length > 0
             ? ` · ${product.variants.length} opciones` : ''}
           {product.extras.length > 0 ? ' · con extras' : ''}
+          {activeChoiceGroups(product).length > 0
+            ? ` · ${activeChoiceGroups(product)
+              .map((g) => g.name).join(' · ')}` : ''}
           {' · '}{store.isOpen ? 'Abierto' : 'Cerrado'}
         </span>
       </div>

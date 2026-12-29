@@ -3,7 +3,16 @@
 // Sin Supabase configurado muestra tiendas de ejemplo etiquetadas; nunca
 // mezcla datos reales con demo y nunca sustituye un error real por demo.
 import { supabase } from '../lib/supabase';
-import type { PublicPaymentMethod } from '../domain/types';
+import type {
+  ChoiceSelection, ChoiceSnapshot, ProductChoiceGroup, PublicPaymentMethod,
+} from '../domain/types';
+import {
+  activeChoiceGroups, buildChoicesPayload, choiceSnapshot,
+  choiceSnapshotLabel, choicesPrice, normalizeSelections,
+  requiredChoicesFromPrice, selectionsKey, validateChoiceSelections,
+} from '../domain/choiceGroups';
+
+export type { ChoiceSelection, ChoiceSnapshot, ProductChoiceGroup };
 import {
   FOOD_SECTORS, isFoodSector, normalizeSector,
 } from '../shared/catalogLabels';
@@ -112,14 +121,20 @@ export interface MarketProduct {
   variants: MarketVariant[];
   /** Extras marcables con precio adicional por unidad. */
   extras: MarketExtra[];
+  /** Grupos de elección (salsas, sabores…); ausente antes de la migración 013. */
+  choiceGroups?: ProductChoiceGroup[];
 }
 
 /** Precio «desde» público: menor variante disponible, o el precio base. */
 export function marketFromPrice(product: MarketProduct): number {
+  const groups = activeChoiceGroups(product);
   const available = product.variants.filter((v) => v.available);
-  return available.length > 0
-    ? Math.min(...available.map((v) => v.price))
-    : product.price;
+  if (available.length === 0) {
+    return Math.round((product.price
+      + requiredChoicesFromPrice(groups, null)) * 100) / 100;
+  }
+  return Math.min(...available.map((v) => Math.round(
+    (v.price + requiredChoicesFromPrice(groups, v.id)) * 100) / 100));
 }
 
 export interface MarketPromotion {
@@ -279,6 +294,8 @@ export interface CartLine {
   variantId?: string | null;
   /** Extras marcados (ids); aplican a CADA unidad de la línea. */
   extraIds?: string[];
+  /** Elecciones del cliente (salsas/sabor); aplican a CADA unidad. */
+  choices?: ChoiceSelection[];
   quantity: number;
   /** Comentario para el negocio («sin cebolla»), máximo 200 caracteres. */
   note?: string;
@@ -293,7 +310,7 @@ export const normalizeExtraIds = (extraIds?: string[] | null): string[] =>
 
 /** Identidad de una línea: grupo + opción + conjunto de extras. */
 export const cartLineKey = (line: CartLine): string =>
-  `${line.productId}|${line.variantId ?? ''}|${normalizeExtraIds(line.extraIds).join(',')}`;
+  `${line.productId}|${line.variantId ?? ''}|${normalizeExtraIds(line.extraIds).join(',')}|${selectionsKey(line.choices)}`;
 
 export const MAX_NOTE_LENGTH = 200;
 
@@ -301,9 +318,10 @@ export const MAX_NOTE_LENGTH = 200;
 export function setCartNote(
   cart: CartLine[], productId: string, note: string,
   variantId?: string | null, extraIds?: string[],
+  choices?: ChoiceSelection[],
 ): CartLine[] {
   const clean = note.slice(0, MAX_NOTE_LENGTH);
-  return cart.map((l) => (sameLine(l, productId, variantId, extraIds)
+  return cart.map((l) => (sameLine(l, productId, variantId, extraIds, choices)
     ? { ...l, note: clean } : l));
 }
 
@@ -336,6 +354,7 @@ export function parseStoredCart(raw: string | null): StoredCart | null {
         variantId: typeof l.variantId === 'string' ? l.variantId : null,
         extraIds: normalizeExtraIds(
           Array.isArray(l.extraIds) ? l.extraIds : []),
+        ...choicesField(Array.isArray(l.choices) ? l.choices : []),
         quantity: Math.min(l.quantity, MAX_CART_QUANTITY),
         note: typeof l.note === 'string'
           ? l.note.slice(0, MAX_NOTE_LENGTH) : undefined,
@@ -380,13 +399,22 @@ export function cartConflict(
     ? stored : null;
 }
 
+const choicesField = (
+  choices?: ChoiceSelection[] | null,
+): { choices: ChoiceSelection[] } | Record<string, never> => {
+  const normalized = normalizeSelections(choices)
+    .filter((c) => c.optionIds.length > 0);
+  return normalized.length > 0 ? { choices: normalized } : {};
+};
+
 const sameLine = (
   l: CartLine, productId: string, variantId?: string | null,
-  extraIds?: string[],
+  extraIds?: string[], choices?: ChoiceSelection[],
 ) => l.productId === productId
   && (l.variantId ?? null) === (variantId ?? null)
   && normalizeExtraIds(l.extraIds).join(',')
-    === normalizeExtraIds(extraIds).join(',');
+    === normalizeExtraIds(extraIds).join(',')
+  && selectionsKey(l.choices) === selectionsKey(choices);
 
 export const MAX_CART_LINES = 30;
 export const MAX_CART_QUANTITY = 99;
@@ -394,20 +422,24 @@ export const MAX_REQUEST_TOTAL = 50000;
 
 export function addToCart(
   cart: CartLine[], productId: string, variantId?: string | null,
-  extraIds?: string[], note?: string,
+  extraIds?: string[], note?: string, choices?: ChoiceSelection[],
 ): CartLine[] {
-  const existing = cart.find((l) => sameLine(l, productId, variantId, extraIds));
+  const existing = cart.find(
+    (l) => sameLine(l, productId, variantId, extraIds, choices));
   if (existing) {
     const next = setCartQuantity(
-      cart, productId, existing.quantity + 1, variantId, extraIds);
+      cart, productId, existing.quantity + 1, variantId, extraIds,
+      undefined, choices);
     // El comentario más reciente del grupo manda en esa línea.
     return note?.trim()
-      ? setCartNote(next, productId, note, variantId, extraIds) : next;
+      ? setCartNote(next, productId, note, variantId, extraIds, choices)
+      : next;
   }
   if (cart.length >= MAX_CART_LINES) return cart;
   return [...cart, {
     productId, variantId: variantId ?? null,
-    extraIds: normalizeExtraIds(extraIds), quantity: 1,
+    extraIds: normalizeExtraIds(extraIds),
+    ...choicesField(choices), quantity: 1,
     ...(note?.trim() ? { note: note.slice(0, MAX_NOTE_LENGTH) } : {}),
   }];
 }
@@ -416,37 +448,95 @@ export function addToCart(
 export function setCartQuantity(
   cart: CartLine[], productId: string, quantity: number,
   variantId?: string | null, extraIds?: string[], note?: string,
+  choices?: ChoiceSelection[],
 ): CartLine[] {
   const qty = Math.trunc(quantity);
   if (!Number.isFinite(qty) || qty <= 0) {
-    return cart.filter((l) => !sameLine(l, productId, variantId, extraIds));
+    return cart.filter(
+      (l) => !sameLine(l, productId, variantId, extraIds, choices));
   }
   const capped = Math.min(qty, MAX_CART_QUANTITY);
-  if (!cart.some((l) => sameLine(l, productId, variantId, extraIds))) {
+  if (!cart.some((l) => sameLine(l, productId, variantId, extraIds, choices))) {
     return cart.length >= MAX_CART_LINES
       ? cart
       : [...cart, {
         productId, variantId: variantId ?? null,
-        extraIds: normalizeExtraIds(extraIds), quantity: capped,
+        extraIds: normalizeExtraIds(extraIds),
+        ...choicesField(choices), quantity: capped,
         ...(note?.trim() ? { note: note.slice(0, MAX_NOTE_LENGTH) } : {}),
       }];
   }
-  const next = cart.map((l) => (sameLine(l, productId, variantId, extraIds)
+  const next = cart.map((l) => (sameLine(l, productId, variantId, extraIds, choices)
     ? {
       ...l, variantId: l.variantId ?? null,
-      extraIds: normalizeExtraIds(l.extraIds), quantity: capped,
+      extraIds: normalizeExtraIds(l.extraIds),
+      choices: undefined, ...choicesField(l.choices), quantity: capped,
     } : l));
   return note?.trim()
-    ? setCartNote(next, productId, note, variantId, extraIds) : next;
+    ? setCartNote(next, productId, note, variantId, extraIds, choices) : next;
 }
 
 /** Cantidad en carrito de una opción con un conjunto de extras (stepper). */
 export function cartQuantityOf(
   cart: CartLine[], productId: string, variantId?: string | null,
-  extraIds?: string[],
+  extraIds?: string[], choices?: ChoiceSelection[],
 ): number {
-  return cart.find((l) => sameLine(l, productId, variantId, extraIds))
+  return cart.find((l) => sameLine(l, productId, variantId, extraIds, choices))
     ?.quantity ?? 0;
+}
+
+/** Unidades de una opción sumando todas sus combinaciones de elecciones. */
+export const cartVariantQuantity = (
+  cart: CartLine[], productId: string, variantId?: string | null,
+): number => cart
+  .filter((l) => l.productId === productId
+    && (l.variantId ?? null) === (variantId ?? null))
+  .reduce((acc, l) => acc + l.quantity, 0);
+
+/**
+ * Quita UNA unidad de una opción (stepper −): de la última línea agregada
+ * de esa opción, para no tocar las demás combinaciones.
+ */
+export function decrementCartVariant(
+  cart: CartLine[], productId: string, variantId?: string | null,
+): CartLine[] {
+  const index = cart.map((l, i) => ({ l, i }))
+    .filter(({ l }) => l.productId === productId
+      && (l.variantId ?? null) === (variantId ?? null))
+    .at(-1)?.i;
+  if (index === undefined) return cart;
+  const line = cart[index];
+  if (line.quantity <= 1) return cart.filter((_, i) => i !== index);
+  return cart.map((l, i) => (i === index
+    ? { ...l, quantity: l.quantity - 1 } : l));
+}
+
+/**
+ * Corrige las elecciones (y extras/comentario) de una línea del carrito.
+ * Si choca con otra línea igual, se fusionan sumando cantidades.
+ */
+export function updateCartLineChoices(
+  cart: CartLine[], lineKey: string,
+  patch: { choices: ChoiceSelection[]; extraIds?: string[]; note?: string },
+): CartLine[] {
+  const index = cart.findIndex((l) => cartLineKey(l) === lineKey);
+  if (index < 0) return cart;
+  const changed: CartLine = {
+    ...cart[index],
+    choices: undefined, ...choicesField(patch.choices),
+    ...(patch.extraIds !== undefined
+      ? { extraIds: normalizeExtraIds(patch.extraIds) } : {}),
+    ...(patch.note !== undefined
+      ? { note: patch.note.slice(0, MAX_NOTE_LENGTH) } : {}),
+  };
+  const rest = cart.filter((_, i) => i !== index);
+  const clash = rest.findIndex((l) => cartLineKey(l) === cartLineKey(changed));
+  if (clash < 0) return cart.map((l, i) => (i === index ? changed : l));
+  return rest.map((l, i) => (i === clash ? {
+    ...l,
+    quantity: Math.min(MAX_CART_QUANTITY, l.quantity + changed.quantity),
+    note: changed.note?.trim() ? changed.note : l.note,
+  } : l));
 }
 
 /** Unidades totales de un grupo en el carrito (badge de la tarjeta). */
@@ -490,11 +580,15 @@ export interface CartLineDetail {
   product: MarketProduct;
   variant: MarketVariant | undefined;
   extras: MarketExtra[];
-  /** Precio de la opción sin extras. */
+  /** Elecciones de la línea (snapshot para mostrar). */
+  choices: ChoiceSnapshot[];
+  /** Precio de la opción sin extras ni elecciones. */
   optionPrice: number;
   /** Suma de extras por unidad. */
   extrasPrice: number;
-  /** Precio por unidad ya con extras. */
+  /** Suma de elecciones por unidad. */
+  choicesPrice: number;
+  /** Precio por unidad ya con extras y elecciones. */
   unitPrice: number;
   lineTotal: number;
   /** «Tortas · tasajo con quesillo + chorizo extra» */
@@ -515,13 +609,19 @@ export function cartLineDetail(
   const optionPrice = variant ? variant.price : product.price;
   const extrasPrice = Math.round(
     extras.reduce((acc, e) => acc + e.price, 0) * 100) / 100;
-  const unitPrice = Math.round((optionPrice + extrasPrice) * 100) / 100;
+  const groups = activeChoiceGroups(product);
+  const choices = choiceSnapshot(groups, line.choices);
+  const lineChoicesPrice = choicesPrice(groups, line.choices);
+  const unitPrice = Math.round(
+    (optionPrice + extrasPrice + lineChoicesPrice) * 100) / 100;
   return {
-    line, product, variant, extras, optionPrice, extrasPrice, unitPrice,
+    line, product, variant, extras, choices, optionPrice, extrasPrice,
+    choicesPrice: lineChoicesPrice, unitPrice,
     lineTotal: Math.round(unitPrice * line.quantity * 100) / 100,
     label: [
       product.name,
       variant?.name ?? '',
+      choiceSnapshotLabel(choices),
       extras.length > 0 ? `+ ${extras.map((e) => e.name).join(', + ')}` : '',
     ].filter(Boolean).join(' · '),
   };
@@ -609,6 +709,12 @@ export function validatePublicRequest(input: PublicRequestInput): string[] {
   })) {
     errors.push('Un producto, opción o extra ya no está disponible. Actualiza tu carrito.');
   }
+  for (const l of input.cart) {
+    const p = byId.get(l.productId);
+    if (!p) continue;
+    errors.push(...validateChoiceSelections(
+      p.name, activeChoiceGroups(p), l.variantId ?? null, l.choices));
+  }
   if (input.cart.some((l) => (l.note ?? '').length > MAX_NOTE_LENGTH)) {
     errors.push('La nota de cada producto puede tener hasta 200 caracteres.');
   }
@@ -676,6 +782,8 @@ export interface PublicRequestStatusItem {
   variantName?: string;
   /** Extras snapshot de la línea (nombre + precio adicional por unidad). */
   extras?: { name: string; price: number }[];
+  /** Elecciones snapshot (salsas/sabor) de la línea. */
+  choices?: ChoiceSnapshot[];
   note?: string;
   quantity: number;
   unitPrice: number;
@@ -730,6 +838,9 @@ export function buildPublicRequestPayload(input: {
       // Solo ids de extras: el precio adicional lo pone la base de datos.
       ...(normalizeExtraIds(l.extraIds).length > 0
         ? { extra_ids: normalizeExtraIds(l.extraIds) } : {}),
+      // Solo ids de elecciones: reglas y precios los pone la base.
+      ...(buildChoicesPayload(l.choices).length > 0
+        ? { choices: buildChoicesPayload(l.choices) } : {}),
       quantity: l.quantity,
       ...((l.note ?? '').trim()
         ? { note: (l.note ?? '').trim().replace(/\s+/g, ' ') } : {}),
@@ -806,6 +917,21 @@ export function mapPublicRequestStatus(row: Row): PublicRequestStatus {
           const e = (extra ?? {}) as Row;
           return { name: str(e.name), price: num(e.price) };
         }).filter((e) => e.name),
+        choices: (Array.isArray(r.choices) ? r.choices : []).map((choice) => {
+          const c = (choice ?? {}) as Row;
+          return {
+            groupId: str(c.group_id) || undefined,
+            groupName: str(c.group_name),
+            label: str(c.label) || undefined,
+            options: (Array.isArray(c.options) ? c.options : []).map((o) => {
+              const opt = (o ?? {}) as Row;
+              return {
+                id: str(opt.id) || undefined,
+                name: str(opt.name), price: num(opt.price),
+              };
+            }).filter((o) => o.name),
+          };
+        }).filter((c) => c.options.length > 0),
         note: str(r.note) || undefined,
         quantity,
         unitPrice,
@@ -980,6 +1106,7 @@ export function initialCartForProduct(
   // despliega y la persona elige opción, extras y cantidad con steppers.
   return product && product.available && product.variants.length === 0
       && product.extras.length === 0
+      && activeChoiceGroups(product).length === 0
     ? [{ productId, variantId: null, extraIds: [], quantity: 1 }]
     : [];
 }
@@ -1075,6 +1202,66 @@ export function attachExtras(
   }));
 }
 
+export interface MarketChoiceRows {
+  groups: Row[]; options: Row[]; limits: Row[];
+}
+
+/** Pega grupos de elección públicos a su producto (ordenados). */
+export function attachChoiceGroups(
+  products: MarketProduct[], rows: MarketChoiceRows,
+): MarketProduct[] {
+  const limitsByGroup = new Map<string, Record<string, number>>();
+  for (const row of rows.limits) {
+    const groupId = str(row.group_id);
+    const variantId = str(row.variant_id);
+    if (!groupId || !variantId) continue;
+    const current = limitsByGroup.get(groupId) ?? {};
+    current[variantId] = num(row.max_selections);
+    limitsByGroup.set(groupId, current);
+  }
+  const optionsByGroup = new Map<string, ProductChoiceGroup['options']>();
+  for (const row of rows.options) {
+    const groupId = str(row.group_id);
+    const list = optionsByGroup.get(groupId) ?? [];
+    list.push({
+      id: str(row.id), tenantId: str(row.store_id),
+      productId: str(row.product_id), groupId,
+      name: str(row.name), price: num(row.price),
+      available: row.is_available !== false, active: true,
+      sortOrder: num(row.sort_order),
+    });
+    optionsByGroup.set(groupId, list);
+  }
+  const groupsByProduct = new Map<string, ProductChoiceGroup[]>();
+  for (const row of rows.groups) {
+    const group: ProductChoiceGroup = {
+      id: str(row.id), tenantId: str(row.store_id),
+      productId: str(row.product_id), name: str(row.name),
+      kitchenLabel: str(row.kitchen_label),
+      required: row.is_required === true,
+      minSelections: num(row.min_selections),
+      maxSelections: num(row.max_selections),
+      variantMax: limitsByGroup.get(str(row.id)) ?? {},
+      options: (optionsByGroup.get(str(row.id)) ?? [])
+        .sort((a, b) => a.sortOrder - b.sortOrder
+          || a.name.localeCompare(b.name, 'es')),
+      active: true, sortOrder: num(row.sort_order),
+    };
+    const list = groupsByProduct.get(group.productId) ?? [];
+    list.push(group);
+    groupsByProduct.set(group.productId, list);
+  }
+  return products.map((product) => ({
+    ...product,
+    choiceGroups: (groupsByProduct.get(product.id) ?? [])
+      .sort((a, b) => a.sortOrder - b.sortOrder
+        || a.name.localeCompare(b.name, 'es')),
+  }));
+}
+
+const emptyChoiceRows = (): MarketChoiceRows =>
+  ({ groups: [], options: [], limits: [] });
+
 export function mapMarketVariant(row: Row): MarketVariant {
   return {
     id: str(row.id),
@@ -1149,12 +1336,16 @@ export interface FoodMarketplaceData {
  */
 export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
   const client = requireClient();
-  const [stores, products, categories, variants, extras] = await Promise.all([
+  const [stores, products, categories, variants, extras,
+    choiceGroups, choiceOptions, choiceLimits] = await Promise.all([
     fetchMarketStores(),
     client.from('marketplace_products').select('*').order('name'),
     client.from('marketplace_categories').select('*').order('sort_order').order('name'),
     client.from('marketplace_product_variants').select('*').order('sort_order'),
     client.from('marketplace_product_extras').select('*').order('sort_order'),
+    client.from('marketplace_product_choice_groups').select('*').order('sort_order'),
+    client.from('marketplace_product_choice_options').select('*').order('sort_order'),
+    client.from('marketplace_product_choice_variant_limits').select('*'),
   ]);
   if (products.error) throw products.error;
   if (categories.error) throw categories.error;
@@ -1167,13 +1358,22 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
   const marketExtras = extras.error
     ? []
     : (extras.data ?? []).map((row) => mapMarketExtra(row as Row));
+  // Sin la migración 013 las vistas de elecciones aún no existen.
+  const marketChoices: MarketChoiceRows = choiceGroups.error
+      || choiceOptions.error || choiceLimits.error
+    ? emptyChoiceRows()
+    : {
+      groups: (choiceGroups.data ?? []) as Row[],
+      options: (choiceOptions.data ?? []) as Row[],
+      limits: (choiceLimits.data ?? []) as Row[],
+    };
   return {
     stores,
     foodProducts: buildFoodProducts(
       stores,
-      attachExtras(attachVariants(
+      attachChoiceGroups(attachExtras(attachVariants(
         (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
-        marketVariants), marketExtras),
+        marketVariants), marketExtras), marketChoices),
       (categories.data ?? []).map((row) => {
         const r = row as Row;
         return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order) };
@@ -1193,7 +1393,8 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
   if (!storeRows?.length) return null;
   const store = mapMarketStore(storeRows[0] as Row);
 
-  const [branches, categories, products, promotions, variants, extras] = await Promise.all([
+  const [branches, categories, products, promotions, variants, extras,
+    choiceGroups, choiceOptions, choiceLimits] = await Promise.all([
     client.from('marketplace_branches').select('*').eq('store_id', store.id).order('name'),
     client.from('marketplace_categories').select('*').eq('store_id', store.id)
       .order('sort_order').order('name'),
@@ -1203,6 +1404,12 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
       .eq('store_id', store.id).order('sort_order'),
     client.from('marketplace_product_extras').select('*')
       .eq('store_id', store.id).order('sort_order'),
+    client.from('marketplace_product_choice_groups').select('*')
+      .eq('store_id', store.id).order('sort_order'),
+    client.from('marketplace_product_choice_options').select('*')
+      .eq('store_id', store.id).order('sort_order'),
+    client.from('marketplace_product_choice_variant_limits').select('*')
+      .eq('store_id', store.id),
   ]);
   for (const result of [branches, categories, products, promotions]) {
     if (result.error) throw result.error;
@@ -1214,6 +1421,14 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
   const marketExtras = extras.error
     ? []
     : (extras.data ?? []).map((row) => mapMarketExtra(row as Row));
+  const marketChoices: MarketChoiceRows = choiceGroups.error
+      || choiceOptions.error || choiceLimits.error
+    ? emptyChoiceRows()
+    : {
+      groups: (choiceGroups.data ?? []) as Row[],
+      options: (choiceOptions.data ?? []) as Row[],
+      limits: (choiceLimits.data ?? []) as Row[],
+    };
   return {
     store,
     branches: (branches.data ?? []).map((row) => {
@@ -1224,9 +1439,9 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
       const r = row as Row;
       return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order) };
     }),
-    products: attachExtras(attachVariants(
+    products: attachChoiceGroups(attachExtras(attachVariants(
       (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
-      marketVariants), marketExtras),
+      marketVariants), marketExtras), marketChoices),
     promotions: (promotions.data ?? []).map((row) => mapMarketPromotion(row as Row)),
   };
 }
@@ -1342,6 +1557,23 @@ const DEMO_FOOD_CATEGORIES: MarketCategory[] = [
   { id: 'demo-panorama-cat-antojitos', storeId: 'demo-panorama', name: 'Antojitos', sortOrder: 1 },
 ];
 
+// Demo etiquetada de grupos de elección (ejemplo, no menú real cargado):
+// alitas con salsas según tamaño y malteadas por sabor.
+const DEMO_SALSAS = [
+  'natural', 'BBQ original', 'BBQ miel', 'BBQ chipotle', 'BBQ picante',
+  'Buffalo clásica', 'Buffalo red', 'BBQ habanero', 'Valentina clásica',
+  'salsa brava', 'mango habanero dulce', 'extrapicante',
+  'tamarindo habanero', 'mango habanero infierno', 'habanero',
+];
+const demoChoiceOptions = (
+  productId: string, groupId: string,
+  options: { name: string; price?: number }[],
+): ProductChoiceGroup['options'] => options.map((option, i) => ({
+  id: `${groupId}-op-${i}`, tenantId: 'demo-panorama', productId, groupId,
+  name: option.name, price: option.price ?? 0,
+  available: true, active: true, sortOrder: i,
+}));
+
 const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
   {
     id: 'demo-panorama-cafe-americano', storeId: 'demo-panorama',
@@ -1367,15 +1599,48 @@ const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
   {
     id: 'demo-panorama-alitas', storeId: 'demo-panorama',
     categoryId: 'demo-panorama-cat-antojitos', name: 'Alitas (ejemplo)',
-    description: 'Producto de demostración con variantes, no es el menú real.',
+    description: 'Ejemplo: 5 piezas llevan 1 salsa; 7 y 10 piezas, hasta 2. No es el menú real.',
     kind: 'producto', price: 100, unit: 'orden', imageUrl: null,
     available: true,
     variants: [
       { id: 'demo-alitas-5', productId: 'demo-panorama-alitas', storeId: 'demo-panorama', name: '5 piezas', price: 100, available: true, sortOrder: 0 },
       { id: 'demo-alitas-7', productId: 'demo-panorama-alitas', storeId: 'demo-panorama', name: '7 piezas', price: 125, available: true, sortOrder: 1 },
-      { id: 'demo-alitas-10', productId: 'demo-panorama-alitas', storeId: 'demo-panorama', name: '10 piezas', price: 175, available: false, sortOrder: 2 },
+      { id: 'demo-alitas-10', productId: 'demo-panorama-alitas', storeId: 'demo-panorama', name: '10 piezas', price: 175, available: true, sortOrder: 2 },
     ],
     extras: [],
+    choiceGroups: [{
+      id: 'demo-alitas-salsas', tenantId: 'demo-panorama',
+      productId: 'demo-panorama-alitas', name: 'Elige tu salsa',
+      kitchenLabel: 'Salsas', required: true,
+      minSelections: 1, maxSelections: 2,
+      variantMax: {
+        'demo-alitas-5': 1, 'demo-alitas-7': 2, 'demo-alitas-10': 2,
+      },
+      options: demoChoiceOptions(
+        'demo-panorama-alitas', 'demo-alitas-salsas',
+        DEMO_SALSAS.map((name) => ({ name }))),
+      active: true, sortOrder: 0,
+    }],
+  },
+  {
+    id: 'demo-panorama-malteadas', storeId: 'demo-panorama',
+    categoryId: 'demo-panorama-cat-bebidas', name: 'Malteadas (ejemplo)',
+    description: 'Ejemplo: elige tu sabor, mismo precio. No es el menú real.',
+    kind: 'producto', price: 40, unit: 'pieza', imageUrl: null,
+    available: true, variants: [], extras: [],
+    choiceGroups: [{
+      id: 'demo-malteadas-sabor', tenantId: 'demo-panorama',
+      productId: 'demo-panorama-malteadas', name: 'Elige tu sabor',
+      kitchenLabel: '', required: true,
+      minSelections: 1, maxSelections: 1, variantMax: {},
+      options: demoChoiceOptions(
+        'demo-panorama-malteadas', 'demo-malteadas-sabor', [
+          { name: 'fresa' }, { name: 'vainilla' }, { name: 'galleta' },
+          { name: 'napolitano' }, { name: 'chocolate' },
+          { name: 'Gansito', price: 15 }, { name: 'Ferrero', price: 15 },
+        ]),
+      active: true, sortOrder: 0,
+    }],
   },
   {
     id: 'demo-panorama-tortas', storeId: 'demo-panorama',

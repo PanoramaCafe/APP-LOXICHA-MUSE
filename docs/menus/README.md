@@ -55,3 +55,21 @@ Procedimiento exacto (agente principal):
    historial y se puede reejecutar.
 5. Confirmar con Jordy el precio de quesillo ($40 real vs $50 de su
    ejemplo) y extras de Tortas.
+
+### Grupos de elección: alitas y malteadas (29-dic-2026, tras migración 013)
+
+- `panorama-cafe-2026-agrupado.csv` ya trae columnas de elección
+  (`eleccion…limite_por_variante`): Alitas con «Elige tu salsa»
+  (15 salsas del menú real, requerido, 5 piezas máx. 1 y 7/10 máx. 2) y
+  Malteadas $40 con «Elige tu sabor» (7 sabores; Gansito/Ferrero +$15
+  porque en el menú real cuestan $55). Las variantes por sabor de
+  Malteadas ya no van en el CSV.
+- `panorama-cafe-elecciones.sql` — idempotente: confirma grupos,
+  opciones, límites y descripciones, y desactiva las variantes viejas
+  por sabor de Malteadas si el menú se importó antes sin elecciones.
+
+Procedimiento exacto (agente principal): aplicar 012 (si falta) y 013,
+republicar, importar el CSV agrupado actualizado, ejecutar
+`panorama-cafe-elecciones.sql` (revisar slug real y los NOTICE),
+verificar tienda pública/cocina/POS y confirmar con Jordy el precio de
+Gansito/Ferrero. Detalle: `docs/GRUPOS_ELECCION.md`.
