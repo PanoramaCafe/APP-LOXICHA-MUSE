@@ -952,3 +952,10 @@ está verificado contra el contrato de las migraciones y con pruebas de
 mapeo, no contra una base real con sesión. Pendiente: crear el proyecto,
 aplicar migraciones, configurar variables y probar por rol con cuentas
 reales (owner/admin/staff/platform admin/anónimo).
+
+## 28-dic-2026 — Proyecto Supabase nuevo aplicado
+
+- Proyecto creado por Jordy: **MUSE APP** (`dgqghpudosrnvamvwets`, us-west-2, ACTIVE_HEALTHY).
+- Las 5 migraciones del esquema nuevo se aplicaron automáticamente vía Management API con el token guardado en Secure Vault. Verificación: **32 tablas públicas, 61 políticas RLS**.
+- URL pública: https://dgqghpudosrnvamvwets.supabase.co — la clave pública quedó en `.env.local` local (fuera de Git).
+- Pendiente: crear el primer usuario (confirmación por correo activa), dar de alta Panorama Café y pruebas por rol con cuentas reales. El intento de registro de prueba por API expiró por tiempo de espera; no se confirmó si ese usuario de prueba se creó.
