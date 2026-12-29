@@ -1,0 +1,66 @@
+// Contrato compartido del panel: lo único que los módulos del panel
+// conocen del orquestador (PanelApp). Un módulo recibe PanelContext y
+// nunca importa internos de otro módulo; ver docs/ARQUITECTURA_MODULAR.md.
+import type { ComponentType } from 'react';
+import type { DB, Tenant } from '../domain/types';
+import type { Permission } from '../security/permissions';
+import type { PanelDataSource } from '../infrastructure/panelData';
+import type { StorePanelData } from '../infrastructure/supabaseRepository';
+
+export type PanelTabKey =
+  | 'dashboard' | 'productos' | 'inventario' | 'ventas' | 'gastronomia'
+  | 'clientes' | 'lealtad' | 'proveedores' | 'caja' | 'reportes'
+  | 'personal' | 'planes' | 'configuracion';
+
+export interface PanelContext {
+  db: DB;
+  userId: string;
+  tenant: Tenant;
+  branchId: string;
+  /** Escritura en el adaptador local demo; en modo real avisa y no guarda. */
+  mutate: (fn: (db: DB) => void) => boolean;
+  notify: (msg: string) => void;
+  canDo: (p: Permission) => boolean;
+  source: PanelDataSource;
+  /** Ejecuta una escritura real en Supabase y recarga; null en demo. */
+  runRemote: ((fn: () => Promise<unknown>, successMsg: string) => Promise<boolean>) | null;
+  /** Filas reales crudas (solo modo Supabase); null en demo. */
+  raw: StorePanelData | null;
+  /** Cambia de módulo (accesos rápidos del resumen); opcional. */
+  onNavigate?: (tab: PanelTabKey) => void;
+}
+
+/**
+ * Definición de un módulo del panel en el registro central
+ * (src/modules/registry.ts). Agregar o quitar un módulo del panel es
+ * agregar o quitar una entrada ahí; el layout no se toca.
+ */
+export interface PanelModuleDef {
+  /** Clave de pestaña/ruta interna del panel. */
+  id: PanelTabKey;
+  /** Nombre visible en la navegación. */
+  label: string;
+  /** Nombre corto para la barra inferior móvil. */
+  shortLabel: string;
+  /** Icono (src/shared/icons.tsx). */
+  icon: string;
+  /**
+   * Módulo SaaS que debe estar activado para el establecimiento
+   * (domain/catalog + store_modules). null = siempre disponible
+   * (configuración, para poder activar módulos).
+   */
+  moduleKey: string | null;
+  /** Permiso de UI requerido para verlo (la BD impone el suyo con RLS). */
+  permission: Permission;
+  /** true si va en la barra inferior móvil principal. */
+  primary?: boolean;
+  /** true si en el layout real solo lo ven owner/admin. */
+  ownerOnly?: boolean;
+  component: ComponentType<{ ctx: PanelContext; resetDemo?: () => void }>;
+}
+
+export const money = (n: number, cur = 'MXN'): string =>
+  `$${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+
+export const fmtDate = (iso: string): string =>
+  new Date(iso).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' });

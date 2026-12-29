@@ -1,0 +1,348 @@
+// Ruta /cuenta — cuenta opcional de cliente de plataforma (Bloque B).
+// El marketplace funciona sin cuenta; con cuenta hay favoritos, historial
+// y seguimiento de las solicitudes enviadas con sesión. La lealtad de cada
+// negocio NO se muestra aquí todavía: vincularla exige una verificación
+// aprobada (decisión pendiente), no se finge. En demo todo se etiqueta.
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  signInWithEmail, signOut, signUpWithEmail, useSession,
+} from '../../shared/auth';
+import { Icon } from '../../shared/icons';
+import {
+  paymentStatusLabel, requestStatusLabel, validateCustomerProfile,
+  type CustomerProfile, type FavoriteStore, type MyRequest,
+} from './account';
+import {
+  ensureMyCustomerProfile, listMyFavoriteStores, listMyRequests,
+  loadDemoFavorites, saveDemoFavorites, setFavorite,
+  upsertMyCustomerProfile, type DemoFavorite,
+} from './services';
+import '../../presentation/styles.css';
+import './cuenta.css';
+
+const money = (value: number): string =>
+  value.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
+const fmtDate = (iso: string): string => (iso
+  ? new Date(iso).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
+  : '');
+
+export function CuentaClientePage() {
+  const { session, loading, demo } = useSession();
+  if (demo) return <DemoAccount />;
+  if (loading) {
+    return (
+      <main className="wrap"><section className="card" aria-busy="true">
+        <h1>Mi cuenta</h1>
+        <p role="status"><span className="spinner" aria-hidden="true" /> Cargando tu cuenta…</p>
+      </section></main>
+    );
+  }
+  return session
+    ? <AccountHome userId={session.user.id} email={session.user.email ?? ''}
+        metadataName={String(session.user.user_metadata?.display_name ?? '')} />
+    : <AccountAuth />;
+}
+
+function DemoAccount() {
+  const [favorites, setFavorites] = useState<DemoFavorite[]>(
+    () => loadDemoFavorites());
+  return (
+    <main className="wrap">
+      <p><Link to="/marketplace">← Todas las tiendas</Link></p>
+      <section className="card">
+        <h1>Mi cuenta <span className="badge">Demostración</span></h1>
+        <p className="muted">
+          Este entorno no está conectado a Supabase, así que no hay cuentas
+          reales aquí. Tus favoritos de ejemplo se guardan solo en este
+          navegador; el historial y el seguimiento reales aparecen cuando la
+          app está conectada y envías solicitudes con tu sesión iniciada.
+        </p>
+        <h2>Mis favoritos (ejemplo)</h2>
+        {favorites.length === 0 ? (
+          <p className="muted">Aún no marcas favoritos. Toca el corazón en una
+            tienda del <Link to="/marketplace">marketplace</Link>.</p>
+        ) : favorites.map((fav) => (
+          <div key={fav.id} className="row spread cuenta-row">
+            {fav.slug
+              ? <Link to={`/marketplace/${fav.slug}`}><strong>{fav.name}</strong></Link>
+              : <strong>{fav.name}</strong>}
+            <button type="button" onClick={() => {
+              const next = favorites.filter((f) => f.id !== fav.id);
+              setFavorites(next);
+              saveDemoFavorites(next);
+            }}>Quitar</button>
+          </div>
+        ))}
+        <h2>Mis solicitudes</h2>
+        <p className="muted">En la demostración no se guarda ninguna solicitud
+          real, así que no hay historial que mostrar.</p>
+      </section>
+    </main>
+  );
+}
+
+function AccountAuth() {
+  const [mode, setMode] = useState<'login' | 'register'>('register');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (mode === 'login') {
+        await signInWithEmail(String(f.get('email') ?? ''), String(f.get('password') ?? ''));
+      } else {
+        const hasSession = await signUpWithEmail({
+          email: String(f.get('email') ?? ''),
+          password: String(f.get('password') ?? ''),
+          displayName: String(f.get('displayName') ?? ''),
+        });
+        if (!hasSession) {
+          setNotice('Cuenta creada. Revisa tu correo para confirmarla y después inicia sesión aquí.');
+          setMode('login');
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo completar la acción.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="wrap">
+      <p><Link to="/marketplace">← Todas las tiendas</Link></p>
+      <section className="card">
+        <h1>Mi cuenta</h1>
+        <p className="muted">
+          La cuenta es <strong>opcional</strong>: puedes ver tiendas y enviar
+          solicitudes sin cuenta. Con cuenta guardas tus tiendas favoritas y
+          ves el historial y seguimiento de las solicitudes que envíes con
+          sesión iniciada. Es una cuenta de cliente: no da acceso al panel de
+          ningún negocio.
+        </p>
+        {error && <p className="notice error" role="alert">{error}</p>}
+        {notice && <p className="notice" role="status">{notice}</p>}
+        <div className="row" role="tablist" aria-label="Acceso">
+          <button type="button" role="tab" aria-selected={mode === 'register'}
+            className={mode === 'register' ? 'primary' : ''}
+            onClick={() => setMode('register')}>Crear mi cuenta</button>
+          <button type="button" role="tab" aria-selected={mode === 'login'}
+            className={mode === 'login' ? 'primary' : ''}
+            onClick={() => setMode('login')}>Ya tengo cuenta</button>
+        </div>
+        <form className="form" onSubmit={(e) => void submit(e)}>
+          {mode === 'register' && (
+            <label>Tu nombre
+              <input name="displayName" autoComplete="name" maxLength={120}
+                placeholder="Ej. Ana López" />
+            </label>
+          )}
+          <label>Correo
+            <input name="email" type="email" required autoComplete="email"
+              placeholder="tu@correo.com" />
+          </label>
+          <label>Contraseña
+            <input name="password" type="password" required minLength={6}
+              autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
+          </label>
+          <button className="primary" disabled={busy}>
+            {busy ? 'Un momento…'
+              : mode === 'register' ? 'Crear mi cuenta' : 'Iniciar sesión'}
+          </button>
+        </form>
+        <p className="muted small">
+          ¿Trabajas en un negocio? Tu acceso al panel es con la invitación de
+          tu equipo; esta cuenta de cliente es otra cosa.
+        </p>
+      </section>
+    </main>
+  );
+}
+
+function AccountHome({ userId, email, metadataName }: {
+  userId: string; email: string; metadataName: string;
+}) {
+  const [profile, setProfile] = useState<CustomerProfile | null>(null);
+  const [favorites, setFavorites] = useState<FavoriteStore[]>([]);
+  const [requests, setRequests] = useState<MyRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const fetchAll = useCallback(() => Promise.all([
+    ensureMyCustomerProfile(userId, metadataName),
+    listMyFavoriteStores(),
+    listMyRequests(),
+  ]), [userId, metadataName]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAll()
+      .then(([loadedProfile, loadedFavorites, loadedRequests]) => {
+        if (cancelled) return;
+        setProfile(loadedProfile);
+        setFavorites(loadedFavorites);
+        setRequests(loadedRequests);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'No se pudo cargar tu cuenta.');
+        }
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [fetchAll]);
+
+  const load = () => {
+    setLoading(true);
+    setError('');
+    fetchAll()
+      .then(([loadedProfile, loadedFavorites, loadedRequests]) => {
+        setProfile(loadedProfile);
+        setFavorites(loadedFavorites);
+        setRequests(loadedRequests);
+      })
+      .catch((err: unknown) =>
+        setError(err instanceof Error ? err.message : 'No se pudo cargar tu cuenta.'))
+      .finally(() => setLoading(false));
+  };
+
+  const saveProfile = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const next = {
+      displayName: String(f.get('displayName') ?? ''),
+      phone: String(f.get('phone') ?? ''),
+    };
+    const errors = validateCustomerProfile(next);
+    if (errors.length > 0) {
+      setError(errors.join(' '));
+      return;
+    }
+    setError('');
+    try {
+      await upsertMyCustomerProfile(userId, next);
+      setProfile(next);
+      setNotice('Perfil guardado. Tu nombre y teléfono se usan para llenar tus solicitudes más rápido.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar tu perfil.');
+    }
+  };
+
+  return (
+    <main className="wrap">
+      <p><Link to="/marketplace">← Todas las tiendas</Link></p>
+      <section className="card">
+        <div className="row spread">
+          <h1>Mi cuenta</h1>
+          <button type="button" onClick={() => {
+            void signOut().catch((err: unknown) =>
+              setError(err instanceof Error ? err.message : 'No se pudo cerrar sesión.'));
+          }}>Cerrar sesión</button>
+        </div>
+        <p className="muted">{email}</p>
+        {error && <p className="notice error" role="alert">{error}</p>}
+        {notice && <p className="notice" role="status">{notice}</p>}
+        {loading ? (
+          <p role="status"><span className="spinner" aria-hidden="true" /> Cargando…</p>
+        ) : (
+          <>
+            <h2>Mi perfil</h2>
+            <form className="form" onSubmit={(e) => void saveProfile(e)}
+              key={`${profile?.displayName ?? ''}-${profile?.phone ?? ''}`}>
+              <label>Nombre
+                <input name="displayName" autoComplete="name" maxLength={120}
+                  defaultValue={profile?.displayName ?? ''}
+                  placeholder="Ej. Ana López" />
+              </label>
+              <label>Teléfono (10 dígitos)
+                <input name="phone" type="tel" inputMode="tel" autoComplete="tel"
+                  defaultValue={profile?.phone ?? ''} placeholder="Ej. 951 123 4567" />
+                <small>Solo lo verá el negocio cuando envíes una solicitud.</small>
+              </label>
+              <button className="primary">Guardar perfil</button>
+            </form>
+
+            <h2>Mis tiendas favoritas</h2>
+            {favorites.length === 0 ? (
+              <p className="muted">Aún no tienes favoritos. Toca el corazón en
+                una tienda del <Link to="/marketplace">marketplace</Link>.</p>
+            ) : favorites.map((fav) => (
+              <div key={fav.storeId} className="row spread cuenta-row">
+                <span>
+                  {fav.slug && fav.name
+                    ? <Link to={`/marketplace/${fav.slug}`}><strong>{fav.name}</strong></Link>
+                    : <strong>Tienda ya no disponible en el marketplace</strong>}
+                  <span className="muted small">
+                    {[fav.locality, fav.municipality].filter(Boolean).join(', ')}
+                    {fav.isOpen === null ? '' : fav.isOpen ? ' · Abierto' : ' · Cerrado'}
+                  </span>
+                </span>
+                <button type="button" onClick={() => {
+                  void setFavorite(userId, fav.storeId, false)
+                    .then(() => setFavorites(
+                      favorites.filter((f) => f.storeId !== fav.storeId)))
+                    .catch((err: unknown) => setError(
+                      err instanceof Error ? err.message : 'No se pudo quitar el favorito.'));
+                }}>Quitar</button>
+              </div>
+            ))}
+
+            <div className="row spread">
+              <h2>Mis solicitudes</h2>
+              <button type="button" onClick={load}>Actualizar</button>
+            </div>
+            {requests.length === 0 ? (
+              <p className="muted">
+                Aún no hay solicitudes en tu cuenta. Las que envíes con sesión
+                iniciada aparecerán aquí con su seguimiento. Las enviadas sin
+                cuenta se consultan con su código de seguimiento en la tienda.
+              </p>
+            ) : requests.map((req) => (
+              <article key={req.folio} className="cuenta-request">
+                <div className="row spread">
+                  <strong>{req.storeName}</strong>
+                  <span className="badge">{requestStatusLabel(req.status)}</span>
+                </div>
+                <p className="muted small">
+                  Folio {req.folio} · {fmtDate(req.createdAt)} · {money(req.total)}
+                  {' '}· {paymentStatusLabel(req.paymentStatus)}
+                </p>
+                {req.items.length > 0 && (
+                  <ul className="cuenta-items">
+                    {req.items.map((item, i) => (
+                      <li key={`${item.name}-${i}`}>
+                        {item.quantity} × {item.name} — {money(item.quantity * item.unitPrice)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="small">
+                  <Link to={`/marketplace/${req.storeSlug}`}>Ver tienda</Link>
+                  {req.trackingCode && (
+                    <span className="muted"> · Código de seguimiento: {req.trackingCode}</span>
+                  )}
+                </p>
+              </article>
+            ))}
+
+            <h2>Sellos y lealtad</h2>
+            <p className="muted">
+              <Icon name="lealtad" /> Tus sellos viven en cada negocio y aún no
+              se muestran en esta cuenta: vincularlos requiere una verificación
+              segura con el negocio, que está pendiente de aprobarse. Pregunta
+              en tu tienda por tus sellos mientras tanto.
+            </p>
+          </>
+        )}
+      </section>
+    </main>
+  );
+}

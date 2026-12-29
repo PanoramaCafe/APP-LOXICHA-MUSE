@@ -35,6 +35,29 @@ variables de entorno.
 5. `20261228000500_seed_catalogs.sql` — permisos, roles, perfiles, módulos y
    planes de referencia. Sin negocios ni usuarios reales; los precios de
    planes no son cobros ni oferta vigente.
+6. `20261228000600_fix_audit_store_delete.sql` — auditoría al borrar tienda.
+7. `20261228000700_marketplace_public.sql` — marketplace público opt-in:
+   vistas curadas `marketplace_*` para `anon`, sin acceso a tablas base.
+8. `20261228000800_public_requests.sql` — solicitudes públicas desde el
+   marketplace: opt-in por tienda y métodos de pago (defecto solo efectivo),
+   RPC `create_public_request` (precios desde la base, idempotente, sin
+   cobro ni descuento de inventario) y seguimiento por código uuid con
+   `get_public_request_status`. Pruebas repetibles en
+   `supabase/tests/public_requests_tests.sql`.
+9. `20261229000900_personas.sql` — Bloque B (Personas): invitaciones de
+   personal por enlace (token solo como hash SHA-256, un solo uso,
+   expiración, jerarquía anti-escalada, sin envío de correo), asignación a
+   sucursal en `store_members` con FK compuesta, nombre visible del
+   personal con correo acotado, cuenta opcional de cliente
+   (`customer_profiles`/`customer_favorites`, RLS por `auth.uid()`) e
+   historial propio de solicitudes enviadas con sesión
+   (`operations.customer_user_id`, sin vincular solicitudes sin cuenta).
+   Pruebas en `supabase/tests/personas_tests.sql`.
+
+Pruebas SQL locales (Postgres embebido, sin tocar Supabase real):
+`python3 -m venv /tmp/pgvenv && /tmp/pgvenv/bin/pip install pgserver
+"psycopg[binary]" && /tmp/pgvenv/bin/python scripts/test-sql.py`
+(agrega `--install-sql` para probar `install.sql` desde cero).
 
 Compatibilidad con el frontend existente: `stores(id, slug, name,
 accent_color)`, `store_members(store_id, user_id, role)` y RPC
@@ -47,7 +70,7 @@ accent_color)`, `store_members(store_id, user_id, role)` y RPC
    compartas por chat.
 2. Aplica las migraciones, en orden, por una de estas vías:
    - **SQL Editor**: abre cada archivo de `supabase/migrations/` en orden
-     (00100 → 00500), pega su contenido completo y pulsa **Run**. Cada archivo
+     (00100 → 00800), pega su contenido completo y pulsa **Run**. Cada archivo
      debe terminar sin error antes de seguir con el siguiente.
    - **Supabase CLI**: `supabase link --project-ref <ref-del-proyecto>` y
      después `supabase db push` desde la raíz del repo.
@@ -88,8 +111,9 @@ accent_color)`, `store_members(store_id, user_id, role)` y RPC
 - Todavía **no** se probó contra un proyecto Supabase real (Auth, PostgREST y
   Realtime se comportan igual en lo esencial, pero la primera aplicación debe
   hacerse en el proyecto nuevo y revisarse en el SQL Editor).
-- No hay políticas públicas para `anon`: el menú/directorio público es una
-  etapa posterior con su propio diseño de lectura mínima.
+- `anon` solo lee las vistas `marketplace_*` y ejecuta las RPC públicas de
+  solicitudes/seguimiento (migraciones 007–008); ninguna tabla base. El
+  antiabuso en Postgres no sustituye rate limiting de borde ni CAPTCHA.
 - Las credenciales de integraciones (WhatsApp, pagos, CFDI) no viven en
   `store_integrations` (la tabla rechaza claves secretas); irán en el vault o
   en el servidor cuando se conecten.

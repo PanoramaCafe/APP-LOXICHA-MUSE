@@ -10,12 +10,14 @@ import { useAuthStore } from "./features/auth/useAuthStore";
 import { StoreRouteGuard } from "./features/auth/StoreRouteGuard";
 import { DashboardLayout } from "./features/store-tablet/DashboardLayout";
 import PanelApp from "./presentation/PanelApp";
-import { MarketplacePage, MarketplaceStorePage } from "./presentation/Marketplace";
+import { MarketplacePage, MarketplaceStorePage } from "./modules/marketplace";
+import { CuentaClientePage } from "./modules/cuenta-cliente";
+import { InvitationAcceptPage } from "./modules/personal";
 import { isSupabaseConfigured } from "./lib/supabase";
 import { Link } from "react-router-dom";
 
 import "./App.css";
-import { Icon } from "./presentation/icons";
+import { Icon } from "./shared/icons";
 
 function HomePage() {
   return (
@@ -47,6 +49,9 @@ function HomePage() {
           </Link>
           <Link className="home-btn secondary" to="/panel/panorama-cafe">
             <Icon name="cafe" /> Entrar al panel de Panorama Café
+          </Link>
+          <Link className="home-btn secondary" to="/cuenta">
+            <Icon name="personal" /> Mi cuenta de cliente (opcional)
           </Link>
           <Link className="home-btn secondary" to="/demo">
             Probar la demostración (datos de ejemplo)
@@ -122,6 +127,8 @@ function AppRoutes() {
       <Route path="/demo" element={<PanelApp forceDemo />} />
       <Route path="/marketplace" element={<MarketplacePage />} />
       <Route path="/marketplace/:slug" element={<MarketplaceStorePage />} />
+      <Route path="/cuenta" element={<CuentaClientePage />} />
+      <Route path="/invitacion/:token" element={<InvitationAcceptPage />} />
 
       <Route
         path="/panel/:slug"

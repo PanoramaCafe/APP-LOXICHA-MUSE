@@ -425,3 +425,28 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   registrado sin pasarela, RPC segura e idempotente (migración 008, pendiente de
   aplicar a Supabase real), seguimiento por código, gestión en Pedidos y
   configuración por tienda. 41/41 pruebas.
+
+## 29-dic-2026 — Arquitectura modular y Bloque B (Personas)
+
+- Frontend reorganizado en módulos por dominio (`src/modules/<modulo>/`
+  con componente, services, lógica pura, estilos propios e index público)
+  y registro central del panel (`src/modules/registry.ts`): `PanelApp`
+  pasa de ~1,575 a ~360 líneas como orquestador; marketplace a su módulo;
+  contrato compartido en `src/shared/`. Sin cambiar rutas, permisos,
+  fuentes real/demo ni diseño. Guía en `docs/ARQUITECTURA_MODULAR.md`.
+- Invitaciones de personal por enlace de un solo uso (migración
+  `20261229000900_personas.sql`): token solo como hash SHA-256, jerarquía
+  anti-escalada, aceptación con correo coincidente, expiración/revocación,
+  asignación a sucursal con FK compuesta y nombres reales con correo
+  acotado. Ruta `/invitacion/:token`. Sin envío de correo (sin proveedor
+  conectado; se comparte el enlace manualmente).
+- Cuenta opcional de cliente (`/cuenta`): perfil, favoritos con corazón en
+  el marketplace e historial/seguimiento de solicitudes enviadas con
+  sesión, con RLS estricto por usuario. Sin cuenta el marketplace sigue
+  igual; demo etiquetada. Lealtad en cuenta pendiente de vinculación
+  verificada (documentada, no fingida).
+- Pruebas: 52/52 unitarias, lint 0 errores, build con base
+  `/APP-LOXICHA-MUSE/` correcto, SQL en Postgres embebido en verde
+  (migraciones + `install.sql` regenerado + pruebas Personas/A/RLS) con
+  el nuevo runner `scripts/test-sql.py`. Migración 009 sin aplicar aún a
+  Supabase real (pendiente del coordinador, igual que republicar).

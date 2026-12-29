@@ -1,0 +1,41 @@
+/* Estilos propios del módulo cuenta-cliente (favoritos e historial).
+   El corazón también lo usa el marketplace, que importa este módulo solo
+   por su index; por eso el CSS del botón vive aquí y se importa en el index. */
+.favorite-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--toque);
+  height: var(--toque);
+  min-height: var(--toque);
+  border-radius: var(--radio-pill);
+  border: 1px solid var(--linea);
+  background: var(--papel);
+  color: var(--tinta-suave);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.favorite-btn.active {
+  color: var(--cafe-700);
+  border-color: var(--cafe-500);
+  background: var(--cafe-50);
+}
+.favorite-btn:focus-visible {
+  outline: 3px solid var(--cafe-500);
+  outline-offset: 2px;
+}
+.cuenta-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--linea-suave);
+}
+.cuenta-request {
+  padding: 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--linea-suave);
+  border-radius: var(--radio);
+  background: var(--papel);
+}
+.cuenta-items {
+  margin: 6px 0;
+  padding-left: 18px;
+}

@@ -766,3 +766,35 @@ de imágenes, pruebas E2E/concurrencia/rendimiento, respaldo y restauración
 probados, auditoría completa (sesiones, motivo/resultado) y revisión de
 seguridad. Integraciones reales una por una con credenciales del negocio
 (WhatsApp, impresora térmica, CFDI) solo cuando exista la cuenta/servicio.
+
+---
+
+## Actualización 29 de diciembre de 2026 — Bloque B construido en local
+
+Arquitectura modular por dominio + Bloque B (Personas) construidos y
+probados en local (ver `CURRENT_STATUS.md` y
+`docs/ARQUITECTURA_MODULAR.md`): invitaciones de personal por enlace,
+asignación a sucursal, nombres reales, cuenta opcional de cliente con
+favoritos e historial. Migración `20261229000900_personas.sql` **sin
+aplicar** a Supabase real y sin republicar: eso lo hace el coordinador
+(aplicar 009, verificar con cuentas reales owner/admin/staff/invitado/
+cliente/anon, republicar, probar invitación y cuenta reales).
+
+Decisiones que quedan abiertas para Jordy:
+
+1. **Correo de invitaciones**: hoy el enlace se comparte manualmente. Para
+   envío automático hace falta proveedor transaccional + dominio
+   verificado + función de servidor (credenciales del negocio/plataforma).
+2. **Lealtad en la cuenta de cliente**: no se muestra hasta aprobar una
+   vinculación verificada entre la cuenta y el cliente privado de cada
+   negocio (p. ej. código que entrega el negocio o confirmación en tienda).
+
+### Siguiente bloque: C — Compras, gastos y rentabilidad
+
+Órdenes de compra a proveedores, recepción de mercancía que alimenta
+inventario con costo, gastos del negocio, saldos/obligaciones y reportes
+que distingan ventas, cobros, costos, gastos y utilidad. Devoluciones de
+comercio. Se construye como módulos nuevos (`src/modules/compras`,
+`src/modules/gastos` o similar) siguiendo `docs/ARQUITECTURA_MODULAR.md`,
+con su migración versionada siguiente (010), RLS/RPC y pruebas unitarias +
+SQL en Postgres embebido. Sin pasarela ni cobros simulados.

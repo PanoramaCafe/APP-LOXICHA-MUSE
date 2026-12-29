@@ -1,0 +1,1 @@
+export { ProveedoresPanel } from './ProveedoresPanel';

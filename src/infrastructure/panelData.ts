@@ -193,15 +193,26 @@ export function mapStorePanelToDb(
       id: b.id, tenantId: store.id, name: b.name,
       address: b.address ?? '', active: b.is_active,
     })),
-    users: memberUserIds.map((id) => ({
-      id,
-      name: id === identity.userId
-        ? (identity.userEmail || 'Mi usuario')
-        : `Miembro ${id.slice(0, 8)}`,
-      email: id === identity.userId ? identity.userEmail : '',
-      isSuperAdmin: id === identity.userId && identity.isPlatformAdmin,
-      active: true,
-    })),
+    // Nombre real desde user_profiles vía directorio (migración 009); el
+    // correo de otros solo viene si la RPC lo permite (staff.write). Sin
+    // directorio (migración sin aplicar) se conserva el identificador corto.
+    users: memberUserIds.map((id) => {
+      const directory = (data.memberDirectory ?? [])
+        .find((d) => d.user_id === id);
+      const displayName = directory?.display_name?.trim();
+      return {
+        id,
+        name: displayName
+          || (id === identity.userId
+            ? (identity.userEmail || 'Mi usuario')
+            : `Miembro ${id.slice(0, 8)}`),
+        email: id === identity.userId
+          ? identity.userEmail
+          : (directory?.email ?? ''),
+        isSuperAdmin: id === identity.userId && identity.isPlatformAdmin,
+        active: true,
+      };
+    }),
     memberships: data.members.map((m) => ({
       id: m.id,
       userId: m.user_id,
@@ -211,6 +222,7 @@ export function mapStorePanelToDb(
       grants: overridesFor(m.user_id, 'grant'),
       denies: overridesFor(m.user_id, 'deny'),
       active: m.is_active,
+      branchId: m.branch_id ?? undefined,
     })),
     categories: data.categories.map((c) => ({
       id: c.id, tenantId: store.id, name: c.name, active: c.is_active,

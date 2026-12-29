@@ -1,0 +1,25 @@
+/* Estilos propios del módulo personal (invitaciones). Usa los tokens del
+   sistema visual compartido (src/index.css). */
+.invitation-link {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px dashed var(--cafe-700);
+  border-radius: var(--radio);
+  background: var(--cafe-50);
+}
+.invitation-link input {
+  flex: 1 1 260px;
+  min-height: var(--toque);
+  font-size: var(--texto-sm);
+}
+.primary-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--toque);
+  padding: 10px 18px;
+  border-radius: var(--radio-pill);
+  background: var(--cafe-700);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}

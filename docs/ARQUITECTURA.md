@@ -4,11 +4,17 @@ Monolito modular React + Vite + TypeScript. Tres aplicaciones lógicas en el
 mismo proyecto (marketplace público, panel de negocio, administración general);
 este bloque construye el **panel de negocio** sobre lo existente.
 
+> **Actualización 29-dic-2026 (Bloque B):** el frontend se organizó en
+> módulos por dominio con registro central del panel. El detalle vigente
+> (mapa de módulos, reglas de dependencia, cómo crear/corregir un módulo)
+> está en [`docs/ARQUITECTURA_MODULAR.md`](ARQUITECTURA_MODULAR.md). Este
+> documento conserva las capas y decisiones de fondo.
+
 ## Capas
 
 | Capa | Carpeta | Responsabilidad |
 |---|---|---|
-| Presentación | `src/presentation/`, `src/features/` | UI responsive; `PanelApp` (módulos), auth y `DashboardLayout` existentes |
+| Presentación | `src/modules/`, `src/shared/`, `src/presentation/`, `src/features/` | UI responsive por módulos de dominio con registro central; `PanelApp` orquestador delgado, auth y `DashboardLayout` existentes. Ver `docs/ARQUITECTURA_MODULAR.md` |
 | Aplicación | `src/application/` | Casos de uso transaccionales: venta, cancelación, inventario, caja, reportes |
 | Dominio | `src/domain/` | Tipos, catálogo de módulos/planes, motor de operaciones (máquina de estados) |
 | Seguridad | `src/security/` | RBAC+ABAC de dominio: roles, perfiles combinables, permisos individuales, denegaciones que prevalecen |

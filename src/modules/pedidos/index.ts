@@ -1,0 +1,1 @@
+export { PedidosPanel } from './PedidosPanel';

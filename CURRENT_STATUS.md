@@ -987,3 +987,94 @@ reales (owner/admin/staff/platform admin/anónimo).
 - Pendiente del agente principal: aplicar la migración 008 al proyecto real
   MUSE APP, verificar anon contra PostgREST, republicar y probar una solicitud
   real de Panorama Café. Siguiente bloque: B (invitaciones y cuentas de cliente).
+
+## 29-dic-2026 — Arquitectura modular + Bloque B (Personas), sin aplicar aún
+
+Contexto del coordinador: la migración 008 (Bloque A) ya está aplicada al
+proyecto real MUSE APP. Este bloque se construyó en local; **no** se hizo
+push ni se aplicó ninguna migración a Supabase real (lo verifica/aplica el
+coordinador).
+
+**Parte 1 — Arquitectura modular (sin cambiar comportamiento):**
+
+- Las 13 pantallas del panel salieron del monolito `PanelApp.tsx`
+  (~1,575 líneas) a `src/modules/<modulo>/` (resumen, productos/inventario,
+  ventas, pedidos, clientes/lealtad, proveedores, caja, reportes, personal,
+  configuración/planes), cada uno con componente, `services.ts` (frontera
+  de datos sobre el repositorio existente), lógica pura cuando aplica,
+  estilos propios cuando los necesita e `index.ts` público.
+- `PanelApp.tsx` quedó como orquestador delgado (~360 líneas): fuente de
+  datos excluyente, `PanelContext` y render desde el **registro central**
+  `src/modules/registry.ts` (id, nombre, icono, módulo SaaS, permiso,
+  componente). `DashboardLayout` lee la misma navegación; agregar/quitar
+  un módulo ya no toca el layout.
+- Marketplace público movido a `src/modules/marketplace/` con su CSS;
+  shims de compatibilidad en `src/presentation/`. Contrato compartido en
+  `src/shared/` (panel, sesión, iconos). Guía completa en
+  `docs/ARQUITECTURA_MODULAR.md`, enlazada desde `docs/ARQUITECTURA.md`,
+  con reglas de dependencia, cómo crear un módulo, cómo corregir un error
+  sin tocar los demás y qué sigue sin modularizar (CSS compartido del
+  panel, `features/auth|store-tablet`, repositorio único tras los
+  services) con plan de extracción.
+- Mismas rutas, permisos, datos reales/demo excluyentes y diseño delivery.
+  Único cambio visible menor: la barra lateral del panel real dice
+  «Dashboard» (antes «Resumen») por el nombre único del registro.
+
+**Parte 2 — Bloque B Personas (migración `20261229000900_personas.sql`):**
+
+- **Invitaciones de personal**: tabla `store_invitations` (correo
+  normalizado, rol, perfiles, sucursal opcional, token solo como hash
+  SHA-256, estado pendiente/aceptada/revocada/expirada, expiración 7 días,
+  quién invitó, auditoría), RLS deny-by-default y RPC security definer
+  `create/revoke/accept_store_invitation`: jerarquía (admin solo invita
+  staff, staff no invita, nadie se invita a sí mismo ni se eleva),
+  aceptación solo con sesión y correo coincidente, un solo uso,
+  expiración y revocación validadas en servidor, reinvitar revoca el
+  enlace anterior. UI en Personal con enlace copiable e historial;
+  ruta pública `/invitacion/:token` con registro/login y errores en
+  español. **Sin envío de correo**: no hay proveedor conectado; se dice
+  en la UI y el adaptador queda documentado pendiente de credenciales.
+- **Asignación a sucursal**: `store_members.branch_id` con FK compuesta
+  multi-tenant; se asigna al invitar o al editar la membresía y se ve en
+  Personal. Null = toda la tienda (como hoy).
+- **Nombres reales**: `user_profiles` (nombre visible propio) + RPC
+  `list_store_member_directory`: compañeros ven el nombre; el correo solo
+  quien tiene `staff.write` o la propia persona.
+- **Cuenta opcional de cliente** (`/cuenta`, módulo `cuenta-cliente`):
+  registro/login con Supabase Auth sin mezclar con membresías;
+  `customer_profiles` + `customer_favorites` con RLS estricto por
+  `auth.uid()`; corazón de favorito en tarjetas y tienda del marketplace,
+  acceso «Mi cuenta», favoritos e historial/seguimiento propios
+  (`list_my_public_requests`). Las solicitudes nuevas con sesión se
+  vinculan (`operations.customer_user_id` desde `auth.uid()`); las
+  anteriores sin cuenta **no** se vinculan por correo/teléfono (sin
+  verificación sería inseguro) y siguen con su código de seguimiento.
+  Marketplace sigue usable sin cuenta; en demo, favoritos locales
+  etiquetados y sin fingir cuentas ni historial. Lealtad en la cuenta:
+  documentada como pendiente de vinculación verificada aprobada por el
+  propietario; no se muestra ni se finge.
+- Si la migración 009 aún no está aplicada, el panel sigue funcionando y
+  Personal/Mi cuenta lo explican sin sustituir por demo.
+
+**Verificaciones ejecutadas (29-dic-2026):**
+
+- `npm test`: **52/52** (41 anteriores + 11 nuevas de Personas/registro).
+- `npm run lint`: 0 errores (1 warning preexistente en `useAuthStore`).
+- Build `VITE_BASE_PATH=/APP-LOXICHA-MUSE/ npm run build`: correcto
+  (aviso de chunk >500 kB preexistente). Preview local: `/`, `/marketplace`,
+  `/cuenta`, `/invitacion/abc` y `/demo` responden 200.
+- Postgres embebido (`scripts/test-sql.py`, nuevo): migraciones 00100–00900
+  + `personas_tests.sql` + `public_requests_tests.sql` + `rls_tests.sql`
+  en verde; también `--install-sql` con `supabase/install.sql` regenerado
+  (9 migraciones) desde cero en verde. Casos Personas: aceptación solo por
+  correo correcto, reutilización rechazada, expiración, revocación,
+  reinvitación, admin no invita admin, staff no invita, auto-invitación
+  rechazada, sucursal ajena imposible, directorio con correo acotado,
+  favoritos/historial solo propios, solicitud con/sin sesión, anon
+  bloqueado.
+
+**Pendiente del coordinador:** aplicar la migración 009 al proyecto real
+MUSE APP, verificar RPC/RLS contra PostgREST con cuentas reales
+(owner/admin/staff/invitado/cliente/anon), republicar y probar una
+invitación real de Panorama Café y una cuenta de cliente. Siguiente
+bloque: C (compras, gastos y rentabilidad).

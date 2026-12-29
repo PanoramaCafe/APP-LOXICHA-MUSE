@@ -1,7 +1,9 @@
 import "./DashboardLayout.css";
 import { useState } from "react";
 import PanelApp, { type PanelTabKey } from "../../presentation/PanelApp";
-import { Icon } from "../../presentation/icons";
+import { Icon } from "../../shared/icons";
+import { panelModuleById } from "../../modules/registry";
+import type { PanelModuleDef } from "../../shared/panel";
 
 export type PanelTab = PanelTabKey;
 
@@ -16,31 +18,19 @@ interface DashboardLayoutProps {
   onSignOut: () => Promise<void> | void;
 }
 
-interface NavItem {
-  id: PanelTab;
-  label: string;
-  shortLabel: string;
-  ownerOnly?: boolean;
-}
-
-const NAV_ITEMS: NavItem[] = [
-  { id: "dashboard", label: "Resumen", shortLabel: "Resumen" },
-  { id: "ventas", label: "Ventas / POS", shortLabel: "Vender" },
-  { id: "gastronomia", label: "Pedidos y cocina", shortLabel: "Pedidos" },
-  { id: "productos", label: "Productos", shortLabel: "Productos" },
-  { id: "inventario", label: "Inventario", shortLabel: "Inventario" },
-  { id: "clientes", label: "Clientes", shortLabel: "Clientes" },
-  { id: "lealtad", label: "Lealtad / Sellos", shortLabel: "Sellos" },
-  { id: "proveedores", label: "Proveedores", shortLabel: "Proveedores", ownerOnly: true },
-  { id: "caja", label: "Caja", shortLabel: "Caja" },
-  { id: "reportes", label: "Reportes", shortLabel: "Reportes", ownerOnly: true },
-  { id: "personal", label: "Personal", shortLabel: "Personal", ownerOnly: true },
-  { id: "planes", label: "Planes y módulos", shortLabel: "Planes", ownerOnly: true },
-  { id: "configuracion", label: "Configuración", shortLabel: "Ajustes", ownerOnly: true },
+// La navegación sale del registro central de módulos
+// (src/modules/registry.ts): agregar/quitar un módulo no toca este layout.
+// Solo se fija aquí el orden visual de la barra lateral (ventas y pedidos
+// primero, como en una app de delivery).
+const NAV_ORDER: PanelTab[] = [
+  "dashboard", "ventas", "gastronomia", "productos", "inventario",
+  "clientes", "lealtad", "proveedores", "caja", "reportes", "personal",
+  "planes", "configuracion",
 ];
 
-/** Módulos principales en la barra inferior móvil; el resto va en "Más". */
-const PRIMARY_IDS: PanelTab[] = ["dashboard", "ventas", "gastronomia", "caja"];
+const NAV_ITEMS: PanelModuleDef[] = NAV_ORDER
+  .map((id) => panelModuleById(id))
+  .filter((def): def is PanelModuleDef => def !== undefined);
 
 const ROLE_LABEL: Record<DashboardLayoutProps["userRole"], string> = {
   owner: "Propietario",
@@ -66,8 +56,8 @@ export function DashboardLayout({
   const visibleItems = NAV_ITEMS.filter(
     (item) => !item.ownerOnly || isOwnerOrAdmin
   );
-  const primaryItems = visibleItems.filter((item) => PRIMARY_IDS.includes(item.id));
-  const moreItems = visibleItems.filter((item) => !PRIMARY_IDS.includes(item.id));
+  const primaryItems = visibleItems.filter((item) => item.primary);
+  const moreItems = visibleItems.filter((item) => !item.primary);
   const activeItem = visibleItems.find((item) => item.id === activeTab);
   const activeInMore = moreItems.some((item) => item.id === activeTab);
 
@@ -121,7 +111,7 @@ export function DashboardLayout({
               aria-current={activeTab === item.id ? "page" : undefined}
               onClick={() => goTo(item.id)}
             >
-              <span className="nav-ico"><Icon name={item.id} size={20} /></span>
+              <span className="nav-ico"><Icon name={item.icon} size={20} /></span>
               {item.label}
             </button>
           ))}
@@ -180,7 +170,7 @@ export function DashboardLayout({
             aria-current={activeTab === item.id ? "page" : undefined}
             onClick={() => goTo(item.id)}
           >
-            <Icon name={item.id} size={22} />
+            <Icon name={item.icon} size={22} />
             {item.shortLabel}
           </button>
         ))}
@@ -216,7 +206,7 @@ export function DashboardLayout({
                   aria-current={activeTab === item.id ? "page" : undefined}
                   onClick={() => goTo(item.id)}
                 >
-                  <Icon name={item.id} size={20} />
+                  <Icon name={item.icon} size={20} />
                   {item.label}
                 </button>
               ))}

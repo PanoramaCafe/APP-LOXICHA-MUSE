@@ -736,3 +736,33 @@ La auditoría podrá considerarse cerrada cuando:
 - `anon` sigue sin acceso a tablas base; solo vistas `marketplace_*` y las dos
   RPC públicas. Probado en Postgres embebido; pendiente verificar en el
   proyecto real tras aplicar la migración. Seguridad sigue sin certificar.
+
+## 29-dic-2026 — Personas: invitaciones y cuentas de cliente (migración 009, sin aplicar aún)
+
+- Invitaciones: el token en claro nunca se guarda (solo SHA-256 nativo,
+  sin depender de pgcrypto); se devuelve una sola vez a quien invita.
+  Aceptar exige sesión y correo exacto invitado, un solo uso, expiración
+  y revocación en servidor; jerarquía en RPC (admin solo invita staff,
+  staff no invita, nadie se invita a sí mismo ni eleva su rol: el guard de
+  membresías verifica que la membresía creada sea exactamente la invitada).
+  Lectura de invitaciones solo con `staff.write` de esa tienda; escritura
+  solo por RPC. Sin envío de correo: no hay proveedor conectado y la UI lo
+  dice; el enlace se comparte manualmente (quien tenga el enlace y el
+  correo invitado puede aceptar: tratarlo como credencial temporal).
+- Sucursal asignada con FK compuesta `(branch_id, store_id)`: imposible
+  asignar una sucursal de otra tienda, también por UPDATE directo.
+- Nombre visible del personal para compañeros de tienda; correo solo para
+  `staff.write`/propia persona vía RPC acotada. `auth.users` no se expone.
+- Cuenta de cliente separada de membresías y de `customers` privados:
+  `customer_profiles`/`customer_favorites` con RLS estricto por
+  `auth.uid()`; favoritos solo de tiendas públicas (validados contra la
+  vista pública, sin sondear tiendas ocultas); historial solo de
+  solicitudes enviadas con sesión (`customer_user_id = auth.uid()` en la
+  RPC). No se vinculan solicitudes sin cuenta por correo/teléfono (sin
+  verificación expondría datos ajenos) ni la lealtad de cada negocio hasta
+  aprobar una vinculación verificada. Un cliente no accede a datos
+  internos; un invitado no accede a otra tienda.
+- `anon` sin acceso a tablas ni RPC nuevas (todo exige sesión); el
+  marketplace sigue usable sin cuenta. Probado en Postgres embebido
+  (`supabase/tests/personas_tests.sql`); pendiente verificar en el
+  proyecto real tras aplicar la migración. Seguridad sigue sin certificar.

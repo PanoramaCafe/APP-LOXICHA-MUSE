@@ -17,6 +17,8 @@ export interface User { id: ID; name: string; email: string; isSuperAdmin: boole
 export interface Membership {
   id: ID; userId: ID; tenantId: ID; role: Role;
   profiles: string[]; grants: string[]; denies: string[]; active: boolean;
+  /** Sucursal asignada (Bloque B); sin asignar = toda la tienda. */
+  branchId?: ID;
 }
 export interface Category { id: ID; tenantId: ID; name: string; active: boolean }
 export interface Product {

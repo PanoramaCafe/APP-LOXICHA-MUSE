@@ -22,7 +22,8 @@ export const MODULE_TABLE_MAP: Record<string, string[]> = {
   proveedores: ['suppliers'],
   caja: ['cash_sessions', 'cash_movements'],
   personal: ['store_members', 'permissions', 'role_permissions',
-    'profile_permissions', 'store_member_permissions', 'platform_admins'],
+    'profile_permissions', 'store_member_permissions', 'platform_admins',
+    'store_invitations', 'user_profiles'],
   configuracion: ['stores', 'branches', 'store_modules', 'store_integrations'],
   planes: ['plans', 'plan_modules', 'store_subscriptions', 'store_modules'],
   auditoria: ['audit_log'],
@@ -123,6 +124,23 @@ export interface SubscriptionRow {
 export interface MemberRow {
   id: string; store_id: string; user_id: string;
   role: 'owner' | 'admin' | 'staff'; profiles: string[]; is_active: boolean;
+  /** Sucursal asignada (migración 009); ausente antes de aplicarla. */
+  branch_id?: string | null;
+}
+/** Invitación de personal (migración 009; nunca trae el token). */
+export interface InvitationRow {
+  id: string; store_id: string; email: string;
+  role: 'owner' | 'admin' | 'staff'; profiles: string[];
+  branch_id: string | null;
+  status: 'pendiente' | 'aceptada' | 'revocada' | 'expirada';
+  expires_at: string; created_at: string;
+  invited_by: string | null; accepted_at: string | null;
+}
+/** Directorio de miembros con nombre real (RPC migración 009). */
+export interface MemberDirectoryRow {
+  user_id: string; display_name: string; email: string | null;
+  role: 'owner' | 'admin' | 'staff'; branch_id: string | null;
+  is_active: boolean;
 }
 export interface StoreModuleRow {
   store_id: string; module_key: string; contracted: boolean;
@@ -483,11 +501,14 @@ export async function refundOperationRemote(operationId: string): Promise<void> 
 export async function updateMember(input: {
   memberId: string; role?: 'owner' | 'admin' | 'staff';
   profiles?: string[]; isActive?: boolean;
+  /** Sucursal asignada; null = sin sucursal. Omitir = no tocar. */
+  branchId?: string | null;
 }): Promise<MemberRow> {
   const patch: Record<string, unknown> = {};
   if (input.role) patch.role = input.role;
   if (input.profiles) patch.profiles = input.profiles;
   if (input.isActive !== undefined) patch.is_active = input.isActive;
+  if (input.branchId !== undefined) patch.branch_id = input.branchId;
   return unwrap(await client().from('store_members').update(patch)
     .eq('id', input.memberId).select('*').single());
 }
@@ -533,6 +554,26 @@ export interface StorePanelData {
   memberPermissions: MemberPermissionRow[];
   restaurantTables: RestaurantTableRow[];
   subscription: SubscriptionRow | null;
+  /** Bloque B (migración 009). Opcionales: si la migración aún no está
+   * aplicada, personasAvailable=false y el panel lo explica sin fingir. */
+  invitations?: InvitationRow[];
+  memberDirectory?: MemberDirectoryRow[];
+  personasAvailable?: boolean;
+}
+
+/** Invitaciones de la tienda (RLS: solo staff.write). Sin token: solo hash en BD. */
+export async function listInvitations(storeId: string): Promise<InvitationRow[]> {
+  return unwrap(await client().from('store_invitations')
+    .select('id, store_id, email, role, profiles, branch_id, status, expires_at, created_at, invited_by, accepted_at')
+    .eq('store_id', storeId).order('created_at', { ascending: false }));
+}
+
+/** Nombres reales del personal; correo solo si la RPC lo permite. */
+export async function listMemberDirectory(
+  storeId: string,
+): Promise<MemberDirectoryRow[]> {
+  return unwrap(await client()
+    .rpc('list_store_member_directory', { p_store_id: storeId }));
 }
 
 export interface SupabasePanelRepository {
@@ -558,9 +599,23 @@ export const supabasePanelRepository: SupabasePanelRepository = {
       listAuditLog(storeId), listMemberPermissions(storeId),
       listRestaurantTables(storeId), listSubscription(storeId),
     ]);
+    // Bloque B opcional: si la migración 009 aún no está aplicada en el
+    // proyecto, el panel sigue funcionando y Personal lo explica; nunca se
+    // sustituye por datos demo.
+    let invitations: InvitationRow[] = [];
+    let memberDirectory: MemberDirectoryRow[] = [];
+    let personasAvailable = true;
+    try {
+      [invitations, memberDirectory] = await Promise.all([
+        listInvitations(storeId), listMemberDirectory(storeId),
+      ]);
+    } catch {
+      personasAvailable = false;
+    }
     return { store, branches, categories, products, inventory, customers,
       suppliers, operations, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
-      memberPermissions, restaurantTables, subscription };
+      memberPermissions, restaurantTables, subscription,
+      invitations, memberDirectory, personasAvailable };
   },
 };

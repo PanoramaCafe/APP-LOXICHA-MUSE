@@ -22,6 +22,8 @@ function fixture(): StorePanelData {
       accent_color: null, sector: 'cafeteria', municipality: 'San Agustín Loxicha',
       state: 'Oaxaca', currency: 'MXN', timezone: 'America/Mexico_City',
       tax_rate: 0, is_active: true, phone: null, schedule: null,
+      is_public: true, is_open: true, accepts_public_requests: true,
+      public_payment_methods: ['transferencia', 'efectivo', 'inventado'],
     },
     branches: [
       { id: BRANCH, store_id: STORE, name: 'Principal', address: null, is_active: true },
@@ -54,6 +56,17 @@ function fixture(): StorePanelData {
         status: 'confirmada', payment_status: 'pendiente', subtotal: 45,
         discount: 0, tax: 0, total: 45, folio: null, created_by: STAFF,
         created_at: '2026-12-28T12:05:00Z',
+      },
+      {
+        id: '99999999-9999-4999-8999-999999999999', store_id: STORE,
+        branch_id: BRANCH, customer_id: null,
+        operation_type: 'pedido', channel: 'marketplace',
+        customer_name: 'Luis', customer_phone: '9511234567',
+        requested_payment_method: 'transferencia',
+        public_tracking_code: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        status: 'solicitada', payment_status: 'pendiente', subtotal: 90,
+        discount: 0, tax: 0, total: 90, folio: 'M-000001',
+        created_by: null, created_at: '2026-12-28T12:10:00Z',
       },
     ],
     cashSessions: [],
@@ -139,11 +152,22 @@ describe('mapeo Supabase → panel', () => {
       status: 'confirmada',
     });
     expect(db.sales[0].items[0]).toMatchObject({ name: 'Café', quantity: 2 });
-    expect(db.operations).toHaveLength(1);
+    expect(db.operations).toHaveLength(2);
     expect(db.operations[0]).toMatchObject({
       type: 'pedido', status: 'confirmada', paymentStatus: 'pendiente',
       customerName: 'Ana',
     });
+    // Solicitud marketplace: origen, contacto y método elegido para Pedidos.
+    expect(db.operations[1]).toMatchObject({
+      type: 'pedido', channel: 'marketplace', tableLabel: 'Marketplace',
+      status: 'solicitada', paymentStatus: 'pendiente',
+      customerName: 'Luis', customerPhone: '9511234567',
+      requestedPaymentMethod: 'transferencia', folio: 'M-000001', total: 90,
+    });
+    // Configuración de solicitudes públicas de la tienda.
+    expect(db.tenants[0].acceptsPublicRequests).toBe(true);
+    expect(db.tenants[0].publicPaymentMethods)
+      .toEqual(['efectivo', 'transferencia']);
   });
 
   it('permisos reales: grant suma y deny explícito prevalece en la UI', () => {

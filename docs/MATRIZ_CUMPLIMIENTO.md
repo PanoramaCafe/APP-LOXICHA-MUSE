@@ -81,3 +81,33 @@ real MUSE APP.
 - La migración `20261228000800_public_requests.sql` está probada en Postgres
   embebido; falta que el agente principal la aplique al proyecto real y
   republica para considerarla hecho en producción.
+
+## Actualización tras la arquitectura modular y el Bloque B (29-dic-2026, sin aplicar aún a Supabase real)
+
+- §18 arquitectura técnica pasa de parcial a **parcial avanzado**: módulos
+  por dominio con index público, registro central del panel, orquestador
+  delgado y reglas de dependencia documentadas
+  (`docs/ARQUITECTURA_MODULAR.md`). Siguen pendientes de modularizar el CSS
+  compartido del panel, `features/auth|store-tablet` y partir el
+  repositorio único tras los services de cada módulo.
+- §6.1 empresas/sucursales: personal asignable a sucursal con FK compuesta
+  multi-tenant (al invitar o editar membresía).
+- §6.2 usuarios/personal pasa de parcial a **parcial avanzado**:
+  invitaciones por enlace de un solo uso con jerarquía anti-escalada,
+  nombres reales con correo acotado y asignación a sucursal. Falta envío
+  automático de correo (sin proveedor conectado; enlace manual) y aplicar
+  la migración 009 al proyecto real.
+- §4 experiencia pública y §6.3 clientes: cuenta opcional de cliente de
+  plataforma separada de los clientes privados, con favoritos e
+  historial/seguimiento de solicitudes enviadas con sesión. Siguen
+  faltando búsqueda de productos entre tiendas, destacados y la lealtad
+  visible en cuenta (pendiente de vinculación verificada aprobada).
+- §19 modelo de datos: nuevas entidades `store_invitations`,
+  `user_profiles`, `customer_profiles`, `customer_favorites` y
+  `operations.customer_user_id`. Siguen faltando compras, gastos, citas,
+  reservaciones y notificaciones.
+- Verificado en local: 52/52 pruebas unitarias, lint 0 errores, build con
+  base `/APP-LOXICHA-MUSE/`, Postgres embebido con migraciones 00100–00900
+  e `install.sql` desde cero. Pendiente del coordinador: aplicar 009 a
+  MUSE APP, verificar con cuentas reales y republicar para considerarlo
+  hecho en producción. Siguiente bloque: C (compras/gastos/rentabilidad).
