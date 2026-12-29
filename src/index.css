@@ -1,111 +1,105 @@
+/* ============================================================
+   APP RESTAURANTE — Sistema visual
+   Tema claro profesional con acento cálido de café.
+   Tokens compartidos por inicio, login, panel y demo.
+   ============================================================ */
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  /* Color */
+  --cafe-950: #2b1a12;
+  --cafe-900: #3b2417;
+  --cafe-800: #b23a1f;
+  --cafe-700: #c94c2e;
+  --cafe-600: #e0643c;
+  --cafe-500: #ee8a5f;
+  --cafe-100: #f3e7da;
+  --cafe-50: #faf4ec;
+  --crema: #fbf8f3;
+  --papel: #ffffff;
+  --tinta: #292019;
+  --tinta-suave: #5f5348;
+  --tinta-tenue: #857769;
+  --linea: #e7dccd;
+  --linea-suave: #f0e7da;
+  --verde: #2e7d4f;
+  --verde-fondo: #e7f4ec;
+  --ambar: #9a6206;
+  --ambar-fondo: #fdf3dd;
+  --rojo: #b3261e;
+  --rojo-fondo: #fdecea;
+  --azul: #1d5fa8;
+  --azul-fondo: #e8f1fa;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  /* Tipografía */
+  --fuente: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --texto-xs: 0.8125rem;   /* 13px, solo metadatos */
+  --texto-sm: 0.875rem;    /* 14px */
+  --texto-base: 1rem;      /* 16px */
+  --texto-lg: 1.125rem;
+  --texto-xl: 1.375rem;
+  --texto-2xl: 1.75rem;
+  --texto-kpi: 2rem;
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
+  /* Espaciado y forma */
+  --e1: 4px; --e2: 8px; --e3: 12px; --e4: 16px; --e5: 20px; --e6: 24px; --e8: 32px;
+  --radio-sm: 10px; --radio: 16px; --radio-lg: 22px; --radio-pill: 999px;
+  --sombra-sm: 0 1px 2px rgba(59, 36, 23, 0.06);
+  --sombra: 0 6px 20px rgba(59, 36, 23, 0.10);
+  --sombra-lg: 0 12px 32px rgba(59, 36, 23, 0.16);
+  --toque: 44px; /* tamaño táctil mínimo */
+
+  font-family: var(--fuente);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--tinta);
+  background: var(--crema);
+  color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
+* { box-sizing: border-box; }
 
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
+html { scroll-behavior: smooth; }
 
 body {
   margin: 0;
+  background: var(--crema);
+  color: var(--tinta);
+  font-family: var(--fuente);
+  font-size: var(--texto-base);
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
+#root { min-height: 100svh; }
+
+h1, h2, h3, h4 {
+  color: var(--cafe-950);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+h1 { font-size: var(--texto-2xl); margin: 0 0 var(--e4); }
+h2 { font-size: var(--texto-xl); margin: 0 0 var(--e3); }
+h3 { font-size: var(--texto-lg); margin: 0 0 var(--e3); }
+h4 { font-size: var(--texto-base); margin: var(--e4) 0 var(--e2); }
+p { margin: 0 0 var(--e3); }
+a { color: var(--cafe-700); }
+a:hover { color: var(--cafe-900); }
+
+/* Foco visible y consistente para teclado */
+:focus-visible {
+  outline: 3px solid var(--cafe-500);
+  outline-offset: 2px;
+  border-radius: var(--radio-sm);
 }
 
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
+::selection { background: var(--cafe-100); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
 }

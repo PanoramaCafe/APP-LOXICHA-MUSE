@@ -1,4 +1,4 @@
-﻿import { useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import "./LoginPage.css";
 
 interface LoginPageProps {
@@ -16,6 +16,7 @@ export function LoginPage({
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,11 +41,11 @@ export function LoginPage({
 
   return (
     <main className="login-page">
-      <section className="login-card">
+      <section className="login-card" aria-labelledby="login-title">
         <div className="login-brand">
-          <span className="login-symbol">AR</span>
-          <h1>APP RESTAURANTE</h1>
-          <p>Panel de operación</p>
+          <span className="login-symbol" aria-hidden="true">AR</span>
+          <h1 id="login-title">APP RESTAURANTE</h1>
+          <p>Inicia sesión para administrar tu negocio</p>
         </div>
 
         <form onSubmit={handleSubmit} className="login-form">
@@ -53,7 +54,9 @@ export function LoginPage({
             id="email"
             type="email"
             autoComplete="username"
+            inputMode="email"
             placeholder="tu@correo.com"
+            aria-describedby={(localError || error) ? "login-error" : undefined}
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             disabled={busy}
@@ -63,17 +66,27 @@ export function LoginPage({
           <label htmlFor="password">Contraseña</label>
           <input
             id="password"
-            type="password"
+            type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             placeholder="Tu contraseña"
+            aria-describedby={(localError || error) ? "login-error" : undefined}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             disabled={busy}
             required
           />
 
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            aria-pressed={showPassword}
+            style={{ alignSelf: "flex-start", minHeight: 44, padding: "6px 4px", border: 0, background: "transparent", color: "var(--cafe-700)", font: "inherit", fontSize: "0.875rem", fontWeight: 700, cursor: "pointer" }}
+          >
+            {showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+          </button>
+
           {(localError || error) && (
-            <p className="login-error" role="alert">
+            <p className="login-error" id="login-error" role="alert">
               {localError || error}
             </p>
           )}
@@ -84,7 +97,7 @@ export function LoginPage({
         </form>
 
         <p className="login-footer">
-          Acceso exclusivo para personal autorizado.
+          Acceso exclusivo para personal autorizado de tu establecimiento.
         </p>
       </section>
     </main>

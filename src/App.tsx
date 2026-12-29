@@ -14,45 +14,52 @@ import { isSupabaseConfigured } from "./lib/supabase";
 import { Link } from "react-router-dom";
 
 import "./App.css";
+import { Icon } from "./presentation/icons";
 
 function HomePage() {
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        padding: 24,
-        fontFamily: "Arial, sans-serif",
-        background: "#f3f4f6",
-      }}
-    >
-      <section
-        style={{
-          background: "white",
-          padding: 36,
-          borderRadius: 16,
-          maxWidth: 480,
-          width: "100%",
-          textAlign: "center",
-          boxShadow: "0 8px 30px rgba(0,0,0,0.08)",
-        }}
-      >
-        <h1>APP RESTAURANTE</h1>
-        <p>Plataforma de gestión multi-restaurante.</p>
-        <p style={{ color: "#64748b" }}>
-          Para acceder al panel, utiliza la dirección de tu restaurante
-          (por ejemplo, /panel/panorama-cafe).
+    <main className="home-page">
+      <section className="home-card" aria-labelledby="home-title">
+        <div className="home-mark" aria-hidden="true">AR</div>
+        <h1 id="home-title">APP RESTAURANTE</h1>
+        <p className="home-tagline">
+          Administra tu negocio desde el celular: ventas, productos,
+          inventario, pedidos y caja en un solo lugar.
+        </p>
+        <ul className="home-features">
+          <li>
+            <span className="home-ico"><Icon name="ventas" /></span>
+            <span><strong>Vende rápido</strong>Punto de venta pensado para cobrar en segundos, con ticket imprimible.</span>
+          </li>
+          <li>
+            <span className="home-ico"><Icon name="gastronomia" /></span>
+            <span><strong>Pedidos y cocina</strong>Comandas por mesa o para llevar, con estados claros para tu equipo.</span>
+          </li>
+          <li>
+            <span className="home-ico"><Icon name="inventario" /></span>
+            <span><strong>Control sin complicaciones</strong>Inventario, caja y reportes con números que se entienden de un vistazo.</span>
+          </li>
+        </ul>
+        <div className="home-actions">
+          <Link className="home-btn primary" to="/panel/panorama-cafe">
+            <Icon name="cafe" /> Entrar al panel de Panorama Café
+          </Link>
+          <Link className="home-btn secondary" to="/demo">
+            Probar la demostración (datos de ejemplo)
+          </Link>
+        </div>
+        <p className="home-note">
+          ¿Tu negocio tiene otra dirección? Entra con el enlace de tu
+          establecimiento, por ejemplo <code>/panel/tu-negocio</code>.
+          La demostración usa datos locales de ejemplo y no toca tu información real.
         </p>
         {!isSupabaseConfigured && (
-          <p style={{ color: "#92400e" }}>
-            Supabase no está configurado en este entorno. Puedes probar los
-            módulos en modo demo local, con datos de demostración etiquetados.
+          <p className="home-warning" role="note">
+            En este entorno no está configurada la conexión con Supabase, así que
+            el panel real no cargará datos. Puedes explorar los módulos en la
+            demostración con datos locales etiquetados.
           </p>
         )}
-        <p>
-          <Link to="/demo">Probar panel demo (datos locales)</Link>
-        </p>
       </section>
     </main>
   );

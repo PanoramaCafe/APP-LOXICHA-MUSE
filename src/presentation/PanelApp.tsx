@@ -25,6 +25,7 @@ import {
   type StorePanelData,
 } from '../infrastructure/supabaseRepository';
 import './styles.css';
+import { Icon } from './icons';
 
 const repo = new LocalStorageRepository();
 const money = (n: number, cur = 'MXN') => `$${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
@@ -39,6 +40,8 @@ interface Ctx {
   /** Ejecuta una escritura real en Supabase y recarga; null en demo. */
   runRemote: ((fn: () => Promise<unknown>, successMsg: string) => Promise<boolean>) | null;
   raw: StorePanelData | null;
+  /** Cambia de módulo (accesos rápidos del resumen); opcional en contextos parciales. */
+  onNavigate?: (tab: PanelTabKey) => void;
 }
 
 export type PanelTabKey = 'dashboard' | 'productos' | 'inventario' | 'ventas' | 'gastronomia' | 'clientes' | 'lealtad' | 'proveedores' | 'caja' | 'reportes' | 'personal' | 'planes' | 'configuracion';
@@ -88,6 +91,7 @@ export default function PanelApp({
   const [branchId, setBranchId] = useState('');
   const [tab, setTab] = useState<PanelTabKey>(initialTab);
   const [toast, setToast] = useState('');
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -156,14 +160,20 @@ export default function PanelApp({
   };
 
   if (isRemote && loading && !raw) {
-    return <main className="wrap"><h1>APP RESTAURANTE</h1>
-      <p role="status">Cargando datos reales de {storeName ?? 'tu establecimiento'} desde Supabase…</p></main>;
+    return <main className="wrap" aria-busy="true">
+      <h1>{storeName ?? 'Tu establecimiento'}</h1>
+      <p role="status"><span className="spinner" aria-hidden="true" /> Cargando datos reales desde Supabase…</p>
+      <div className="skeleton" aria-hidden="true">
+        <div className="skeleton-block" style={{ height: 120 }} />
+        <div className="skeleton-block" style={{ height: 220 }} />
+        <div className="skeleton-block" style={{ height: 160 }} />
+      </div></main>;
   }
   if (isRemote && loadError && !raw) {
     return <main className="wrap"><h1>APP RESTAURANTE</h1>
       <section className="card"><h2>No se pudieron cargar los datos</h2>
-        <p>{loadError}</p>
-        <p className="muted">No se mostraron datos demo en su lugar: las fuentes no se mezclan.</p>
+        <div className="notice error" role="alert"><Icon name="alerta" /><span>{loadError}</span></div>
+        <p className="muted">No se mostraron datos de demostración en su lugar: tus datos reales y la demo nunca se mezclan. Revisa tu conexión e inténtalo de nuevo.</p>
         <button className="primary" onClick={() => { setLoading(true); void reload(); }}>Reintentar</button>
       </section></main>;
   }
@@ -214,6 +224,7 @@ export default function PanelApp({
   const ctx: Ctx = {
     db, userId: user.id, tenant, branchId: branch.id, mutate, notify, canDo,
     source, runRemote: isRemote ? runRemote : null, raw,
+    onNavigate: hideNav ? undefined : (key) => { setTab(key); setMoreOpen(false); window.scrollTo({ top: 0 }); },
   };
   const nav: [PanelTabKey, string, string, Permission][] = [
     ['dashboard', 'Dashboard', 'dashboard', 'dashboard.ver'], ['productos', 'Productos', 'productos', 'productos.ver'],
@@ -228,57 +239,120 @@ export default function PanelApp({
     key === 'configuracion' ? canDo(perm) : (moduleOn(mod) && canDo(perm)));
   const activeTab = visible.some(([k]) => k === tab) ? tab : (visible[0]?.[0] ?? 'configuracion');
 
+  const primaryKeys: PanelTabKey[] = ['dashboard', 'ventas', 'gastronomia', 'caja'];
+  const primaryNav = visible.filter(([k]) => primaryKeys.includes(k));
+  const roleLabel = user.isSuperAdmin ? 'Admin de plataforma'
+    : membership?.role === 'owner' ? 'Propietario'
+    : membership?.role === 'admin' ? 'Administrador'
+    : membership?.role === 'staff' ? 'Personal' : 'Sin membresía';
+  const goTab = (key: PanelTabKey) => { setTab(key); setMoreOpen(false); window.scrollTo({ top: 0 }); };
+
   return (
     <div className="shell">
       <header className="topbar">
-        <div>
-          <strong>APP RESTAURANTE{embedded && storeName ? ` — ${storeName}` : ''}</strong>
-          <span className="badge">{isRemote
-            ? `Supabase · datos reales de ${tenant.name}`
-            : 'adaptador local de desarrollo · datos demo'}</span>
+        <div className="topbar-main">
+          <div className="topbar-brand">
+            <span className="topbar-mark" aria-hidden="true">AR</span>
+            <div>
+              <div className="topbar-title">Hola, {tenant.name}</div>
+              <div className="topbar-subtitle">
+                {tenant.sector} · {tenant.municipality}, {tenant.state} · {roleLabel}
+              </div>
+            </div>
+            <span className={`source-badge ${isRemote ? 'real' : 'demo'}`}>
+              {isRemote ? 'Datos reales · Supabase' : 'Demostración · datos de ejemplo'}
+            </span>
+          </div>
+          {!embedded && !isRemote && (
+            <div className="top-controls">
+              <label>Ver como (demo, sin cuenta real)
+                <select value={user.id} onChange={(e) => setDemoUserId(e.target.value)}>
+                  {db.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </select>
+              </label>
+              <label>Establecimiento
+                <select value={tenant.id} onChange={(e) => setTenantId(e.target.value)}>
+                  {tenants.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+          {isRemote && db.branches.length > 1 && (
+            <div className="top-controls">
+              <label>Sucursal activa
+                <select value={branch.id} onChange={(e) => setBranchId(e.target.value)}>
+                  {db.branches.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+              <button type="button" onClick={() => { setLoading(true); void reload(); }} disabled={loading}>
+                {loading ? 'Actualizando…' : 'Actualizar datos'}
+              </button>
+            </div>
+          )}
         </div>
-        {!embedded && !isRemote && (
-          <div className="top-controls">
-            <label>Usuario (demo, sin Auth real)
-              <select value={user.id} onChange={(e) => setDemoUserId(e.target.value)}>
-                {db.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-              </select>
-            </label>
-            <label>Establecimiento
-              <select value={tenant.id} onChange={(e) => setTenantId(e.target.value)}>
-                {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
-            </label>
-          </div>
-        )}
-        {isRemote && db.branches.length > 1 && (
-          <div className="top-controls">
-            <label>Sucursal activa
-              <select value={branch.id} onChange={(e) => setBranchId(e.target.value)}>
-                {db.branches.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </label>
-            <button type="button" onClick={() => { setLoading(true); void reload(); }} disabled={loading}>
-              {loading ? 'Actualizando…' : 'Actualizar datos'}
-            </button>
-          </div>
-        )}
-        <p className="muted small">
-          {tenant.sector} · {tenant.municipality}, {tenant.state} · Rol: {user.isSuperAdmin ? 'superadmin de plataforma' : membership?.role ?? 'sin membresía'}
-          {' '}· {isRemote
-            ? 'Fuente activa: Supabase (RLS + RPC). Los datos demo no se mezclan aquí.'
-            : 'Estos módulos guardan en el navegador (localStorage), aún no en Supabase. Los datos demo no son reales.'}
-          {loadError && raw ? ` Última recarga falló: ${loadError}` : ''}
+        <p className="topbar-meta">
+          {isRemote
+            ? 'Estás trabajando con la información real de tu negocio. La seguridad la impone la base de datos (RLS + funciones protegidas).'
+            : 'Modo demostración: todo se guarda solo en este navegador y son datos de ejemplo, no de tu negocio.'}
+          {loadError && raw ? ` La última actualización falló: ${loadError}` : ''}
         </p>
       </header>
       {!hideNav && (
-        <nav className="nav" aria-label="Módulos">
-          {visible.map(([key, label]) => (
-            <button key={key} type="button" className={activeTab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>
-          ))}
-        </nav>
+        <>
+          <nav className="nav" aria-label="Módulos">
+            {visible.map(([key, label]) => (
+              <button key={key} type="button" className={activeTab === key ? 'active' : ''}
+                aria-current={activeTab === key ? 'page' : undefined}
+                onClick={() => goTab(key)}>
+                <span className="nav-ico"><Icon name={key} size={18} /></span>{label}
+              </button>
+            ))}
+          </nav>
+          <nav className="bottom-nav" aria-label="Módulos principales">
+            {primaryNav.map(([key, label]) => (
+              <button key={key} type="button" className={activeTab === key ? 'active' : ''}
+                aria-current={activeTab === key ? 'page' : undefined}
+                onClick={() => goTab(key)}>
+                <Icon name={key} size={22} />
+                {key === 'dashboard' ? 'Resumen' : key === 'ventas' ? 'Vender' : key === 'gastronomia' ? 'Pedidos' : 'Caja'}
+                <span className="sr-only">{label}</span>
+              </button>
+            ))}
+            <button type="button"
+              className={!primaryKeys.includes(activeTab) ? 'active' : ''}
+              aria-haspopup="dialog" aria-expanded={moreOpen}
+              onClick={() => setMoreOpen(true)}>
+              <Icon name="mas" size={22} />Más
+            </button>
+          </nav>
+          {moreOpen && (
+            <div className="more-sheet" role="dialog" aria-modal="true" aria-label="Todos los módulos"
+              onClick={() => setMoreOpen(false)}>
+              <div className="more-panel" onClick={(e) => e.stopPropagation()}>
+                <h2>Todos los módulos</h2>
+                <p className="muted small">{tenant.name} · {isRemote ? 'Datos reales' : 'Demostración'}</p>
+                <div className="more-grid">
+                  {visible.map(([key, label]) => (
+                    <button key={key} type="button" className={activeTab === key ? 'active' : ''}
+                      aria-current={activeTab === key ? 'page' : undefined}
+                      onClick={() => goTab(key)}>
+                      <Icon name={key} size={20} />{label}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" style={{ width: '100%', marginTop: 16 }} onClick={() => setMoreOpen(false)}>Cerrar</button>
+              </div>
+            </div>
+          )}
+        </>
       )}
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {toast && (
+        <div className="toast" role="status">
+          <Icon name="ok" size={20} />
+          <span>{toast}</span>
+          <button type="button" onClick={() => setToast('')} aria-label="Cerrar aviso">Cerrar</button>
+        </div>
+      )}
       <main className="wrap">
         {activeTab === 'dashboard' && <Guard ctx={ctx} module="dashboard" perm="dashboard.ver"><Dashboard ctx={ctx} /></Guard>}
         {activeTab === 'productos' && <Guard ctx={ctx} module="productos" perm="productos.ver"><Products ctx={ctx} /></Guard>}
@@ -320,23 +394,75 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
     return { label: d.toLocaleDateString('es-MX', { weekday: 'short' }), total };
   });
   const max = Math.max(...days.map((d) => d.total), 1);
+  const hasSales = sales.length > 0;
   return (
     <section>
-      <h1>Dashboard — {tenant.name}</h1>
+      <h1>Hola, {tenant.name}</h1>
+      <p className="page-intro">Así va tu negocio hoy. ¿Qué quieres hacer?</p>
+      {ctx.onNavigate && (
+        <div className="quick-grid" role="group" aria-label="Accesos rápidos">
+          {([['ventas', 'Vender'], ['gastronomia', 'Pedidos'], ['productos', 'Productos'], ['caja', 'Caja']] as [PanelTabKey, string][]).map(([key, label]) => (
+            <button key={key} type="button" className="quick-action" onClick={() => ctx.onNavigate?.(key)}>
+              <span className="qa-ico"><Icon name={key} size={26} /></span>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="grid">
-        <div className="card"><h3>Ventas de hoy</h3><p className="kpi">{money(todaySales.reduce((a, s) => a + s.total, 0), tenant.currency)}</p><p className="muted">{todaySales.length} operaciones</p></div>
-        <div className="card"><h3>Ingresos brutos (histórico local)</h3><p className="kpi">{money(sales.reduce((a, s) => a + s.total, 0), tenant.currency)}</p><p className="muted">Ingresos, no utilidades.</p></div>
-        <div className="card"><h3>Pedidos en curso</h3><p className="kpi">{pendingOps.length}</p></div>
-        <div className="card"><h3>Alertas de stock mínimo</h3><p className="kpi">{low.length}</p>{low.map((p) => <p key={p.id} className="alert">{p.name}: {p.stock} {p.unit} (mín. {p.minStock})</p>)}</div>
+        <div className="card kpi-card verde">
+          <p className="kpi-label"><Icon name="ventas" size={18} /> Ventas de hoy</p>
+          <p className="kpi">{money(todaySales.reduce((a, s) => a + s.total, 0), tenant.currency)}</p>
+          <p className="muted small">{todaySales.length === 1 ? '1 venta registrada hoy' : `${todaySales.length} ventas registradas hoy`}</p>
+        </div>
+        <div className="card kpi-card">
+          <p className="kpi-label"><Icon name="reportes" size={18} /> Ingresos brutos</p>
+          <p className="kpi">{money(sales.reduce((a, s) => a + s.total, 0), tenant.currency)}</p>
+          <p className="muted small">Total vendido histórico. Son ingresos, no utilidades.</p>
+        </div>
+        <div className="card kpi-card ambar">
+          <p className="kpi-label"><Icon name="gastronomia" size={18} /> Pedidos en curso</p>
+          <p className="kpi">{pendingOps.length}</p>
+          <p className="muted small">{pendingOps.length > 0 ? 'Revísalos en Pedidos y cocina.' : 'No hay pedidos pendientes.'}</p>
+        </div>
+        <div className="card kpi-card ambar">
+          <p className="kpi-label"><Icon name="inventario" size={18} /> Stock por acabarse</p>
+          <p className="kpi">{low.length}</p>
+          {low.length === 0
+            ? <p className="muted small">Todo tu inventario está por encima del mínimo.</p>
+            : low.slice(0, 4).map((x) => <p key={x.id} className="small"><span className="alert">{x.name}</span>: quedan {x.stock} {x.unit} (mínimo {x.minStock})</p>)}
+          {low.length > 4 && <p className="muted small">y {low.length - 4} más en Inventario.</p>}
+        </div>
       </div>
-      <div className="card"><h3>Ventas últimos 7 días</h3>
-        <div className="chart">{days.map((d) => (
-          <div key={d.label} className="bar-wrap"><div className="bar" style={{ height: `${Math.max(4, (d.total / max) * 100)}%` }} title={money(d.total)} /><span>{d.label}</span><small>{money(d.total)}</small></div>
-        ))}</div>
+      <div className="card">
+        <h3>Ventas de los últimos 7 días</h3>
+        {hasSales ? (
+          <div className="chart" role="img" aria-label={`Gráfica de ventas: ${days.map((d) => `${d.label} ${money(d.total, tenant.currency)}`).join(', ')}`}>
+            {days.map((d, i) => (
+              <div key={d.label + i} className="bar-wrap">
+                <span className="bar-value">{d.total > 0 ? money(d.total, tenant.currency) : ''}</span>
+                <div className={`bar${i === days.length - 1 ? ' today' : ''}`} style={{ height: `${Math.max(3, (d.total / max) * 72)}%` }} />
+                <span className="bar-day">{i === days.length - 1 ? 'hoy' : d.label}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state">
+            <span className="empty-ico"><Icon name="ventas" size={36} /></span>
+            <strong>Aún no hay ventas registradas</strong>
+            <p>Cuando hagas tu primera venta en Ventas / POS, aquí verás cómo va tu semana.</p>
+          </div>
+        )}
       </div>
       <div className="card"><h3>Actividad reciente</h3>
         {scoped(db, user, tenant.id, db.audit).slice(0, 8).map((a) => <p key={a.id} className="small">{fmtDate(a.createdAt)} · {a.action} · {a.detail}</p>)}
-        {db.audit.length === 0 && <p className="muted">Aún sin actividad registrada en esta sesión demo.</p>}
+        {db.audit.length === 0 && (
+          <div className="empty-state">
+            <span className="empty-ico"><Icon name="ok" size={32} /></span>
+            <strong>Sin actividad todavía</strong>
+            <p>Empieza agregando tus productos y haciendo tu primera venta; cada movimiento quedará registrado aquí.</p>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -397,15 +523,15 @@ function Products({ ctx }: { ctx: Ctx }) {
       {canEdit && (
         <form className="card form" onSubmit={submit} key={editing?.id ?? 'nuevo'}>
           <h3>{editing ? `Editar: ${editing.name}` : 'Nuevo producto o servicio'}</h3>
-          <label>Nombre<input name="name" required defaultValue={editing?.name} /></label>
+          <label>Nombre del producto o servicio<input name="name" required defaultValue={editing?.name} placeholder="Ej. Café americano, corte de cabello…" /></label>
           <label>Descripción<input name="description" defaultValue={editing?.description} /></label>
           <label>Categoría<select name="categoryId" defaultValue={editing?.categoryId}>{categories.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <label>Tipo<select name="kind" defaultValue={editing?.kind ?? 'producto'}><option value="producto">Producto físico</option><option value="servicio">Servicio</option></select></label>
           <label>Código interno<input name="sku" defaultValue={editing?.sku} /></label>
-          <label>Precio<input name="price" type="number" min="0" step="0.01" required defaultValue={editing?.price} /></label>
+          <label>Precio de venta<input name="price" type="number" min="0" step="0.01" inputMode="decimal" required defaultValue={editing?.price} /><span className="field-help">Lo que paga el cliente, en {tenant.currency}.</span></label>
           <label>Costo<input name="cost" type="number" min="0" step="0.01" defaultValue={editing?.cost ?? 0} /></label>
-          <label>Existencias<input name="stock" type="number" min="0" step="0.01" defaultValue={editing?.stock ?? 0} /></label>
-          <label>Stock mínimo<input name="minStock" type="number" min="0" step="0.01" defaultValue={editing?.minStock ?? 0} /></label>
+          <label>Existencias actuales<input name="stock" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={editing?.stock ?? 0} /></label>
+          <label>Avisar cuando queden<input name="minStock" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={editing?.minStock ?? 0} /><span className="field-help">Stock mínimo: te avisaremos en el resumen cuando baje de esta cantidad.</span></label>
           <label>Unidad<input name="unit" defaultValue={editing?.unit ?? 'pza'} /></label>
           <label>Variantes (tallas/colores/presentación)<input name="variants" defaultValue={editing?.variants} /></label>
           <label className="check"><input name="available" type="checkbox" defaultChecked={editing?.available ?? true} /> Disponible para venta/menú</label>
@@ -425,8 +551,14 @@ function Products({ ctx }: { ctx: Ctx }) {
               <button onClick={() => ctx.runRemote
                 ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_active: !p.active }), p.active ? 'Producto desactivado en Supabase.' : 'Producto activado en Supabase.')
                 : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.active = !x.active; audit(d, tenant.id, ctx.userId, x.active ? 'producto.activar' : 'producto.desactivar', p.name); })}>{p.active ? 'Desactivar' : 'Activar'}</button></>}</td>
-          </tr>))}</tbody></table>
-        {products.length === 0 && <p className="muted">Aún no hay productos{ctx.source === 'supabase' ? ' en Supabase para esta tienda' : ''}. Crea el primero con el formulario.</p>}</div>
+          </tr>))}</tbody></table><p className="table-hint">Desliza la tabla hacia los lados para ver todas las columnas.</p>
+        {products.length === 0 && (
+          <div className="empty-state">
+            <span className="empty-ico"><Icon name="productos" size={36} /></span>
+            <strong>Aún no hay productos</strong>
+            <p>Agrega el primero con el formulario de arriba: nombre, precio y existencias. Después aparecerá en el punto de venta y en el menú.</p>
+          </div>
+        )}</div>
     </section>
   );
 }
@@ -485,10 +617,16 @@ function Inventory({ ctx }: { ctx: Ctx }) {
       )}
       <div className="card"><h3>Existencias y alertas</h3>
         {products.map((p) => <p key={p.id}>{p.name}: <strong>{p.stock} {p.unit}</strong> {p.stock <= p.minStock && <span className="alert">⚠ stock mínimo ({p.minStock})</span>}</p>)}
-        {products.length === 0 && <p className="muted">Sin productos con inventario todavía.</p>}
+        {products.length === 0 && (
+          <div className="empty-state">
+            <span className="empty-ico"><Icon name="inventario" size={36} /></span>
+            <strong>Sin productos con inventario</strong>
+            <p>Agrega productos físicos en el módulo Productos y aquí controlarás sus existencias y movimientos.</p>
+          </div>
+        )}
       </div>
       <div className="card table-wrap"><h3>Movimientos trazables</h3><table><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Existencia después</th><th>Motivo</th></tr></thead>
-        <tbody>{movements.slice(0, 50).map((m) => <tr key={m.id}><td>{fmtDate(m.createdAt)}</td><td>{db.products.find((p) => p.id === m.productId)?.name ?? m.productId}</td><td>{m.type}</td><td>{m.quantity}</td><td>{m.stockAfter}</td><td>{m.reason}</td></tr>)}</tbody></table>
+        <tbody>{movements.slice(0, 50).map((m) => <tr key={m.id}><td>{fmtDate(m.createdAt)}</td><td>{db.products.find((p) => p.id === m.productId)?.name ?? m.productId}</td><td>{m.type}</td><td>{m.quantity}</td><td>{m.stockAfter}</td><td>{m.reason}</td></tr>)}</tbody></table><p className="table-hint">Desliza la tabla hacia los lados para ver todas las columnas.</p>
         {movements.length === 0 && <p className="muted">Sin movimientos todavía.</p>}</div>
     </section>
   );
@@ -505,6 +643,12 @@ function Pos({ ctx }: { ctx: Ctx }) {
   const [method, setMethod] = useState<Sale['paymentMethod']>('efectivo');
   const [customerId, setCustomerId] = useState('');
   const [ticket, setTicket] = useState<Sale | null>(null);
+  const [search, setSearch] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const categories = scoped(db, user, tenant.id, db.categories).filter((c) => c.active);
+  const visibleProducts = products.filter((x) =>
+    (!categoryId || x.categoryId === categoryId)
+    && x.name.toLocaleLowerCase('es-MX').includes(search.trim().toLocaleLowerCase('es-MX')));
   const items = cart.map((c) => { const p = products.find((x) => x.id === c.productId)!; return { productId: p.id, name: p.name, quantity: c.quantity, unitPrice: p.price }; });
   const subtotal = items.reduce((a, i) => a + i.quantity * i.unitPrice, 0);
   const total = Math.max(0, subtotal - discount) * (1 + tenant.taxRate);
@@ -543,27 +687,124 @@ function Pos({ ctx }: { ctx: Ctx }) {
     if (ok && created) { setTicket(created); setCart([]); setDiscount(0); ctx.notify(`Venta ${(created as Sale).folio} confirmada; inventario descontado.`); }
   };
   return (
-    <section><h1>Ventas / POS</h1>
+    <section>
+      <h1>Ventas / Punto de venta</h1>
+      <p className="page-intro">Toca los productos para agregarlos al carrito, elige cómo paga el cliente y confirma la venta.</p>
       <div className="grid2">
-        <div className="card"><h3>Productos disponibles</h3>
-          <div className="product-grid">{products.map((p) => (
-            <button key={p.id} className="product-btn" onClick={() => add(p.id)} disabled={!ctx.canDo('ventas.crear')}>
-              {p.name}<br /><strong>{money(p.price, tenant.currency)}</strong><br /><small>{p.kind === 'producto' ? `${p.stock} ${p.unit}` : 'servicio'}</small>
-            </button>))}</div>
+        <div className="card">
+          <div className="pos-search">
+            <span className="search-ico"><Icon name="buscar" size={22} /></span>
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar producto…" aria-label="Buscar producto" />
+          </div>
+          {categories.length > 1 && (
+            <div className="category-chips" role="group" aria-label="Filtrar por categoría">
+              <button type="button" className={categoryId === '' ? 'active' : ''} onClick={() => setCategoryId('')}>Todo</button>
+              {categories.map((c) => (
+                <button key={c.id} type="button" className={categoryId === c.id ? 'active' : ''}
+                  onClick={() => setCategoryId(c.id)}>{c.name}</button>
+              ))}
+            </div>
+          )}
+          {visibleProducts.length > 0 ? (
+            <div className="product-grid">{visibleProducts.map((x) => {
+              const inCart = cart.find((c) => c.productId === x.id)?.quantity ?? 0;
+              return (
+                <button key={x.id} type="button" className="product-btn" onClick={() => add(x.id)}
+                  disabled={!ctx.canDo('ventas.crear')}
+                  aria-label={`Agregar ${x.name}, ${money(x.price, tenant.currency)}`}>
+                  {inCart > 0 && <span className="p-in-cart" aria-label={`${inCart} en el carrito`}>{inCart}</span>}
+                  <span className="p-visual" aria-hidden="true">{x.name.trim().charAt(0).toLocaleUpperCase('es-MX')}</span>
+                  <span className="p-body">
+                    <span className="p-name">{x.name}</span>
+                    <span className={`p-stock${x.kind === 'producto' && x.stock <= x.minStock ? ' low' : ''}`}>
+                      {x.kind === 'producto' ? (x.stock <= 0 ? 'Sin existencias' : `Quedan ${x.stock} ${x.unit}`) : 'Servicio'}
+                    </span>
+                    <span className="p-price">{money(x.price, tenant.currency)}</span>
+                  </span>
+                  <span className="p-add" aria-hidden="true">+</span>
+                </button>
+              );
+            })}</div>
+          ) : (
+            <div className="empty-state">
+              <span className="empty-ico"><Icon name="productos" size={36} /></span>
+              <strong>{products.length === 0 ? 'Aún no hay productos para vender' : 'Ningún producto coincide'}</strong>
+              <p>{products.length === 0
+                ? 'Agrega tu primer producto en el módulo Productos y aparecerá aquí para venderlo.'
+                : 'Prueba con otro nombre o elige la categoría "Todo".'}</p>
+            </div>
+          )}
         </div>
-        <div className="card"><h3>Carrito</h3>
+        <div className="card cart-card" id="pos-cart">
+          <h3>Carrito {items.length > 0 && <span className="badge ok">{items.reduce((a, i) => a + i.quantity, 0)} artículos</span>}</h3>
           {items.map((i) => (
-            <div key={i.productId} className="row spread"><span>{i.name} × {i.quantity}</span><span>{money(i.quantity * i.unitPrice, tenant.currency)}</span>
-              <button onClick={() => setCart((c) => c.map((x) => x.productId === i.productId ? { ...x, quantity: x.quantity - 1 } : x).filter((x) => x.quantity > 0))}>−</button></div>
+            <div key={i.productId} className="cart-item">
+              <div className="ci-info">
+                <div className="ci-name">{i.name}</div>
+                <div className="ci-unit">{money(i.unitPrice, tenant.currency)} c/u</div>
+              </div>
+              <span className="qty-control">
+                <button type="button" aria-label={`Quitar uno de ${i.name}`}
+                  onClick={() => setCart((c) => c.map((x) => x.productId === i.productId ? { ...x, quantity: x.quantity - 1 } : x).filter((x) => x.quantity > 0))}>−</button>
+                <span className="qty-value" aria-label={`Cantidad: ${i.quantity}`}>{i.quantity}</span>
+                <button type="button" aria-label={`Agregar uno más de ${i.name}`} onClick={() => add(i.productId)}>+</button>
+              </span>
+              <span className="ci-total">{money(i.quantity * i.unitPrice, tenant.currency)}</span>
+            </div>
           ))}
-          {items.length === 0 && <p className="muted">Toca un producto para agregarlo.</p>}
-          <label>Cliente (opcional)<select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Público general</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-          <label>Descuento ({tenant.currency})<input type="number" min="0" step="0.01" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} /></label>
-          <label>Método de pago<select value={method} onChange={(e) => setMethod(e.target.value as Sale['paymentMethod'])}><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option><option value="otro">Otro</option></select></label>
-          <p>Subtotal {money(subtotal, tenant.currency)} · Impuesto {(tenant.taxRate * 100).toFixed(0)}% · <strong>Total {money(total, tenant.currency)}</strong></p>
-          <button className="primary big" disabled={items.length === 0 || !ctx.canDo('ventas.crear')} onClick={confirm}>Confirmar venta</button>
+          {items.length === 0 && (
+            <div className="empty-state">
+              <span className="empty-ico"><Icon name="ventas" size={32} /></span>
+              <strong>El carrito está vacío</strong>
+              <p>Toca un producto de la lista para empezar la venta.</p>
+            </div>
+          )}
+          <div className="form" style={{ marginTop: 16 }}>
+            <label>Cliente (opcional)
+              <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                <option value="">Público general</option>
+                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <span className="field-help">Si eliges un cliente con tarjeta de sellos, la venta suma a su lealtad.</span>
+            </label>
+            <label>Descuento ({tenant.currency})
+              <input type="number" min="0" step="0.01" inputMode="decimal" value={discount}
+                onChange={(e) => setDiscount(Number(e.target.value))} />
+            </label>
+            <div className="field">
+              <span>¿Cómo paga el cliente?</span>
+              <div className="pay-methods" role="group" aria-label="Método de pago">
+                {([['efectivo', 'Efectivo'], ['tarjeta', 'Tarjeta'], ['transferencia', 'Transferencia'], ['otro', 'Otro']] as [Sale['paymentMethod'], string][]).map(([value, label]) => (
+                  <button key={value} type="button" className={method === value ? 'active' : ''}
+                    aria-pressed={method === value} onClick={() => setMethod(value)}>
+                    <Icon name={value} size={22} />{label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="cart-summary">
+            <div className="row"><span>Subtotal</span><span>{money(subtotal, tenant.currency)}</span></div>
+            {discount > 0 && <div className="row"><span>Descuento</span><span>−{money(discount, tenant.currency)}</span></div>}
+            <div className="row"><span>Impuesto ({(tenant.taxRate * 100).toFixed(0)}%)</span><span>{money(Math.max(0, total - (subtotal - discount)), tenant.currency)}</span></div>
+          </div>
+          <div className="cart-total"><span>Total a cobrar</span><span className="amount">{money(total, tenant.currency)}</span></div>
+          <button type="button" className="primary big" style={{ marginTop: 16 }}
+            disabled={items.length === 0 || !ctx.canDo('ventas.crear')} onClick={confirm}>
+            <Icon name="ok" size={22} /> Cobrar {items.length > 0 ? money(total, tenant.currency) : ''}
+          </button>
+          {!ctx.canDo('ventas.crear') && <p className="notice warn"><Icon name="alerta" size={18} /><span>Tu perfil no tiene permiso para registrar ventas.</span></p>}
         </div>
       </div>
+      {items.length > 0 && (
+        <button type="button" className="cart-bar"
+          onClick={() => document.getElementById('pos-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          aria-label={`Ver carrito, ${items.reduce((a, i) => a + i.quantity, 0)} artículos, total ${money(total, tenant.currency)}`}>
+          <span>Ver carrito <span className="cb-count">{items.reduce((a, i) => a + i.quantity, 0)}</span></span>
+          <span>{money(total, tenant.currency)}</span>
+        </button>
+      )}
       {ticket && (
         <div className="card ticket" id="ticket"><h3>Ticket {ticket.folio} — {tenant.name}</h3>
           <p className="small">{fmtDate(ticket.createdAt)} · Pago: {ticket.paymentMethod}</p>
@@ -575,12 +816,23 @@ function Pos({ ctx }: { ctx: Ctx }) {
         </div>
       )}
       <div className="card table-wrap"><h3>Historial de ventas</h3><table><thead><tr><th>Folio</th><th>Fecha</th><th>Total</th><th>Pago</th><th>Estado</th><th></th></tr></thead>
-        <tbody>{sales.slice(0, 30).map((s) => <tr key={s.id}><td>{s.folio}</td><td>{fmtDate(s.createdAt)}</td><td>{money(s.total, tenant.currency)}</td><td>{s.paymentMethod}</td><td>{s.status}</td>
+        <tbody>{sales.slice(0, 30).map((s) => <tr key={s.id}><td>{s.folio}</td><td>{fmtDate(s.createdAt)}</td><td>{money(s.total, tenant.currency)}</td><td>{s.paymentMethod}</td><td><span className={`badge ${s.status === 'confirmada' ? 'ok' : 'bad'}`}>{s.status === 'confirmada' ? 'Confirmada' : 'Cancelada'}</span></td>
           <td className="row"><button onClick={() => setTicket(s)}>Ticket</button>
-          {s.status === 'confirmada' && ctx.canDo('ventas.cancelar') && <button onClick={() => ctx.runRemote
-            ? void ctx.runRemote(() => cancelOperationRemote(s.id, 'Cancelación desde POS'), `Venta ${s.folio} cancelada en Supabase; la base revirtió inventario, pago y caja.`)
-            : (ctx.mutate((d) => { cancelSale(d, tenant.id, s.id, ctx.userId); }) && ctx.notify(`Venta ${s.folio} cancelada; inventario revertido.`))}>Cancelar</button>}</td></tr>)}</tbody></table>
-        {sales.length === 0 && <p className="muted">Sin ventas registradas todavía.</p>}</div>
+          {s.status === 'confirmada' && ctx.canDo('ventas.cancelar') && <button className="danger" onClick={() => {
+            if (!window.confirm(`¿Cancelar la venta ${s.folio} por ${money(s.total, tenant.currency)}? Se revertirá el inventario y el pago.`)) return;
+            if (ctx.runRemote) {
+              void ctx.runRemote(() => cancelOperationRemote(s.id, 'Cancelación desde POS'), `Venta ${s.folio} cancelada en Supabase; la base revirtió inventario, pago y caja.`);
+            } else if (ctx.mutate((d) => { cancelSale(d, tenant.id, s.id, ctx.userId); })) {
+              ctx.notify(`Venta ${s.folio} cancelada; inventario revertido.`);
+            }
+          }}>Cancelar venta</button>}</td></tr>)}</tbody></table><p className="table-hint">Desliza la tabla hacia los lados para ver todas las columnas.</p>
+        {sales.length === 0 && (
+          <div className="empty-state">
+            <span className="empty-ico"><Icon name="ventas" size={32} /></span>
+            <strong>Sin ventas todavía</strong>
+            <p>Tu primera venta aparecerá aquí con su folio, total y método de pago.</p>
+          </div>
+        )}</div>
     </section>
   );
 }
@@ -595,6 +847,7 @@ function Gastro({ ctx }: { ctx: Ctx }) {
   const [channel, setChannel] = useState('mesa');
   const [table, setTable] = useState('Mesa 1');
   const [customer, setCustomer] = useState('');
+  const [nowMs] = useState(() => Date.now());
   const add = (id: string) => setCart((c) => { const ex = c.find((x) => x.productId === id); return ex ? c.map((x) => x.productId === id ? { ...x, quantity: x.quantity + 1 } : x) : [...c, { productId: id, quantity: 1 }]; });
   const create = () => {
     const items = cart.map((c) => { const p = products.find((x) => x.id === c.productId)!; return { productId: p.id, name: p.name, quantity: c.quantity, unitPrice: p.price }; });
@@ -635,9 +888,18 @@ function Gastro({ ctx }: { ctx: Ctx }) {
         : 'Estado actualizado en Supabase (RPC transition_operation).',
     );
   };
-  const statusLabel: Record<string, string> = { solicitada: 'Solicitada', confirmada: 'Confirmada', en_ejecucion: 'En cocina / ejecución', finalizada: 'Finalizada', rechazada: 'Rechazada', cancelada: 'Cancelada', vencida: 'Vencida' };
+  const statusLabel: Record<string, string> = { solicitada: 'Nuevo', confirmada: 'Confirmado', en_ejecucion: 'En preparación', finalizada: 'Listo / entregado', rechazada: 'Rechazado', cancelada: 'Cancelado', vencida: 'Vencido' };
+  const actionLabel: Record<string, string> = { confirmada: 'Confirmar pedido', en_ejecucion: 'Empezar preparación', finalizada: 'Marcar listo', rechazada: 'Rechazar', cancelada: 'Cancelar pedido', vencida: 'Marcar vencido' };
+  const ago = (iso: string) => {
+    const mins = Math.max(0, Math.round((nowMs - new Date(iso).getTime()) / 60000));
+    if (mins < 1) return 'recién creado';
+    if (mins < 60) return `hace ${mins} min`;
+    const hrs = Math.floor(mins / 60);
+    return hrs < 24 ? `hace ${hrs} h ${mins % 60} min` : fmtDate(iso);
+  };
   return (
-    <section><h1>Gastronomía: menú, pedidos y cocina</h1>
+    <section><h1>Pedidos y cocina</h1>
+      <p className="page-intro">Sigue cada pedido como en una app de delivery: nuevo, confirmado, en preparación y listo. El pago se controla por separado.</p>
       <div className="card"><h3>Menú digital (disponibilidad)</h3>
         {categories.map((cat) => (
           <div key={cat.id}><h4>{cat.name}</h4>
@@ -662,16 +924,27 @@ function Gastro({ ctx }: { ctx: Ctx }) {
       <div className="card"><h3>Comandas / cocina y pedidos</h3>
         {ops.map((op) => (
           <article key={op.id} className="op">
-            <div className="row spread"><strong>{op.folio} · {op.tableLabel} · {op.customerName}</strong><span>{money(op.total, tenant.currency)}</span></div>
+            <div className="op-head"><strong>{op.folio} · {op.tableLabel} · {op.customerName}</strong><span className="kpi" style={{ fontSize: '1.15rem', margin: 0 }}>{money(op.total, tenant.currency)}</span></div>
             <p className="small">{op.items.map((i) => `${i.name} × ${i.quantity}`).join(' · ') || 'Sin artículos'}</p>
-            <p className="small">Estado: <strong>{statusLabel[op.status]}</strong> · Pago: <strong>{op.paymentStatus}</strong> (ejes separados)</p>
+            <p className="muted small">Pedido {ago(op.createdAt)} · {fmtDate(op.createdAt)}</p>
+            <p className="row wrap" style={{ margin: '8px 0' }}>
+              <span className={`status-pill ${op.status}`}>{statusLabel[op.status]}</span>
+              <span className={`pay-pill ${op.paymentStatus}`}>{op.paymentStatus === 'pagada' ? 'Pagado' : op.paymentStatus === 'reembolsada' ? 'Reembolsado' : 'Pago pendiente'}</span>
+            </p>
             <div className="row wrap">
               {TRANSITIONS[op.status].map((to) => (
-                <button key={to} disabled={!ctx.canDo('operaciones.editar')} onClick={() => ctx.runRemote ? actRemote(op.id, to as OperationStatus) : act(op.id, (d) => {
-                  const i = d.operations.findIndex((o) => o.id === op.id);
-                  d.operations[i] = transitionOperation(d.operations[i], to as OperationStatus, ctx.userId);
-                  audit(d, tenant.id, ctx.userId, 'operacion.transicion', `${op.folio}: ${op.status} → ${to}`);
-                }, `${op.folio}: ${statusLabel[to]}`)}>{statusLabel[to]}</button>
+                <button key={to} className={to === 'cancelada' || to === 'rechazada' ? 'danger' : ''} disabled={!ctx.canDo('operaciones.editar')} onClick={() => {
+                  if ((to === 'cancelada' || to === 'rechazada') && !window.confirm(`¿${to === 'cancelada' ? 'Cancelar' : 'Rechazar'} el pedido ${op.folio}? Esta acción no se puede deshacer.`)) return;
+                  if (ctx.runRemote) {
+                    actRemote(op.id, to as OperationStatus);
+                  } else {
+                    act(op.id, (d) => {
+                      const i = d.operations.findIndex((o) => o.id === op.id);
+                      d.operations[i] = transitionOperation(d.operations[i], to as OperationStatus, ctx.userId);
+                      audit(d, tenant.id, ctx.userId, 'operacion.transicion', `${op.folio}: ${op.status} → ${to}`);
+                    }, `${op.folio}: ${statusLabel[to]}`);
+                  }
+                }}>{actionLabel[to] ?? statusLabel[to]}</button>
               ))}
               {op.paymentStatus === 'pendiente' && ['confirmada', 'en_ejecucion', 'finalizada'].includes(op.status) && (
                 <button className="primary" disabled={!ctx.canDo('operaciones.editar')} onClick={() => ctx.runRemote
@@ -697,7 +970,13 @@ function Gastro({ ctx }: { ctx: Ctx }) {
             <p className="muted small">Historial: {op.history.map((h) => `${h.status} ${fmtDate(h.at)}`).join(' → ')}</p>
           </article>
         ))}
-        {ops.length === 0 && <p className="muted">Sin pedidos.</p>}
+        {ops.length === 0 && (
+          <div className="empty-state">
+            <span className="empty-ico"><Icon name="gastronomia" size={36} /></span>
+            <strong>Sin pedidos en curso</strong>
+            <p>Crea un pedido desde el menú de arriba: elige los platillos, la mesa o para llevar, y confírmalo para enviarlo a cocina.</p>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -770,7 +1049,15 @@ function People({ ctx, kind }: { ctx: Ctx; kind: 'customers' | 'suppliers' }) {
                 })}>{r.active ? 'Desactivar' : 'Activar'}</button>}
           </div>
         ))}
-        {rows.length === 0 && <p className="muted">Sin registros.</p>}
+        {rows.length === 0 && (
+          <div className="empty-state">
+            <span className="empty-ico"><Icon name={isCustomers ? 'clientes' : 'proveedores'} size={36} /></span>
+            <strong>{isCustomers ? 'Aún no hay clientes registrados' : 'Aún no hay proveedores registrados'}</strong>
+            <p>{isCustomers
+              ? 'Agrega a tu primer cliente para identificar sus compras y darle sellos de lealtad.'
+              : 'Agrega a tu primer proveedor para tener a la mano sus datos y condiciones de compra.'}</p>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -796,7 +1083,7 @@ function Cash({ ctx }: { ctx: Ctx }) {
             return;
           }
           if (ctx.mutate((d) => openCash(d, tenant.id, ctx.branchId, ctx.userId, amt))) ctx.notify('Caja abierta.');
-        }}><h3>Apertura de caja</h3><label>Fondo inicial<input name="amount" type="number" min="0" step="0.01" required /></label>
+        }}><h3>Apertura de caja</h3><p className="muted small">Cuenta el efectivo con el que empiezas el día. Al cerrar, compararemos contra lo esperado.</p><label>Fondo inicial<input name="amount" type="number" min="0" step="0.01" inputMode="decimal" required /></label>
           <button className="primary">Abrir caja</button></form>
       )}
       {!open && <p className="card muted">No hay caja abierta.{!canOperate && ' Tu perfil no incluye caja.operar.'}</p>}
@@ -825,6 +1112,7 @@ function Cash({ ctx }: { ctx: Ctx }) {
             </form>
             <form className="form inline" onSubmit={(e) => {
               e.preventDefault(); const counted = Number(new FormData(e.currentTarget).get('counted'));
+              if (!window.confirm(`¿Cerrar la caja con ${money(counted, tenant.currency)} contados? Se registrará la diferencia contra lo esperado.`)) return;
               if (ctx.runRemote) {
                 void ctx.runRemote(() => closeCashSession(open.id, counted),
                   'Caja cerrada en Supabase (RPC close_cash_session); revisa la diferencia en el historial.');
@@ -840,7 +1128,7 @@ function Cash({ ctx }: { ctx: Ctx }) {
         <tbody>{sessions.map((s) => <tr key={s.id}><td>{fmtDate(s.openedAt)}</td><td>{s.closedAt ? fmtDate(s.closedAt) : '—'}</td>
           <td>{s.expectedAmount !== undefined ? money(s.expectedAmount, tenant.currency) : '—'}</td>
           <td>{s.countedAmount !== undefined ? money(s.countedAmount, tenant.currency) : '—'}</td>
-          <td>{s.difference !== undefined ? money(s.difference, tenant.currency) : '—'}</td><td>{s.status}</td></tr>)}</tbody></table></div>
+          <td>{s.difference !== undefined ? money(s.difference, tenant.currency) : '—'}</td><td>{s.status}</td></tr>)}</tbody></table><p className="table-hint">Desliza la tabla hacia los lados para ver todas las columnas.</p></div>
     </section>
   );
 }
@@ -874,9 +1162,9 @@ function Reports({ ctx }: { ctx: Ctx }) {
         <button onClick={() => download(`reporte-${from}-a-${to}.json`, JSON.stringify(report, null, 2), 'application/json')}>Exportar reporte JSON</button>
       </div>
       <div className="grid">
-        <div className="card"><h3>Ventas confirmadas</h3><p className="kpi">{report.salesCount}</p><p className="muted">Canceladas: {report.cancelledCount}</p></div>
-        <div className="card"><h3>Ingresos brutos</h3><p className="kpi">{money(report.grossIncome, tenant.currency)}</p><p className="muted">No son utilidades: no se restan costos ni gastos.</p></div>
-        <div className="card"><h3>Descuentos</h3><p className="kpi">{money(report.discounts, tenant.currency)}</p><p className="muted">Impuesto incluido/cobrado: {money(report.tax, tenant.currency)}</p></div>
+        <div className="card kpi-card verde"><p className="kpi-label"><Icon name="ventas" size={18} /> Ventas confirmadas</p><p className="kpi">{report.salesCount}</p><p className="muted">Canceladas: {report.cancelledCount}</p></div>
+        <div className="card kpi-card"><p className="kpi-label"><Icon name="reportes" size={18} /> Ingresos brutos</p><p className="kpi">{money(report.grossIncome, tenant.currency)}</p><p className="muted">No son utilidades: no se restan costos ni gastos.</p></div>
+        <div className="card kpi-card ambar"><p className="kpi-label"><Icon name="caja" size={18} /> Descuentos</p><p className="kpi">{money(report.discounts, tenant.currency)}</p><p className="muted">Impuesto incluido/cobrado: {money(report.tax, tenant.currency)}</p></div>
         <div className="card"><h3>Por método de pago</h3>{Object.entries(report.byPayment).map(([k, v]) => <p key={k}>{k}: {money(v, tenant.currency)}</p>)}</div>
       </div>
       <div className="card"><h3>Productos más vendidos (periodo)</h3>
@@ -1023,7 +1311,7 @@ function Plans({ ctx }: { ctx: Ctx }) {
             return <tr key={m.key}><td>{m.name}<br /><small className="muted">{m.description}</small></td><td>{m.sector}</td>
               <td>{moduleState(plan, m.key, !!tm?.contracted, !!tm?.activated)}</td></tr>;
           })}
-        </tbody></table></div>
+        </tbody></table><p className="table-hint">Desliza la tabla hacia los lados para ver todas las columnas.</p></div>
     </section>
   );
 }
@@ -1134,8 +1422,8 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
 
       {ctx.source === 'demo' && <div className="card"><h3>Datos de demostración</h3>
         <p className="muted">Este staging usa un adaptador local (localStorage) con datos demo etiquetados. No son datos reales y se pueden restablecer o borrar del navegador.</p>
-        <div className="row"><button onClick={resetDemo}>Restablecer datos demo</button>
-          <button onClick={() => { localStorage.removeItem('app-restaurante-staging-db-v1'); ctx.notify('Datos locales borrados; recarga la página para regenerar la demo.'); }}>Borrar datos locales</button></div>
+        <div className="row wrap"><button onClick={() => { if (window.confirm('¿Restablecer los datos de demostración? Se perderán los cambios hechos en la demo.')) resetDemo(); }}>Restablecer datos demo</button>
+          <button className="danger" onClick={() => { if (window.confirm('¿Borrar los datos locales de la demostración de este navegador?')) { localStorage.removeItem('app-restaurante-staging-db-v1'); ctx.notify('Datos locales borrados; recarga la página para regenerar la demo.'); } }}>Borrar datos locales</button></div>
       </div>}
 
       <div className="card"><h3>Auditoría reciente</h3>
@@ -1183,7 +1471,12 @@ function Loyalty({ ctx }: { ctx: Ctx }) {
           const complete = card.stamps >= card.goal;
           return (
             <div key={card.id} className="row spread">
-              <span><strong>{customer?.name ?? card.customerId}</strong> — {card.stamps}/{card.goal} sellos · recompensas canjeadas: {card.rewardsRedeemed}{complete ? ' · ¡tarjeta completa!' : ''}</span>
+              <span><strong>{customer?.name ?? card.customerId}</strong> — {card.stamps} de {card.goal} sellos · recompensas canjeadas: {card.rewardsRedeemed}{complete ? ' · ¡tarjeta completa!' : ''}
+                <span className="stamps" role="img" aria-label={`${card.stamps} de ${card.goal} sellos`}>
+                  {Array.from({ length: card.goal }, (_, i) => (
+                    <span key={i} className={`stamp${i < card.stamps ? ' filled' : ''}`}>{i < card.stamps ? '✓' : i + 1}</span>
+                  ))}
+                </span></span>
               {canEdit && <span className="row">
                 <button disabled={complete} onClick={() => ctx.runRemote
                   ? void ctx.runRemote(() => upsertLoyaltyCard({
@@ -1203,7 +1496,15 @@ function Loyalty({ ctx }: { ctx: Ctx }) {
             </div>
           );
         })}
-        {cards.length === 0 && <p className="muted">Sin tarjetas. Crea un cliente primero si hace falta.</p>}
+        {cards.length === 0 && (
+          <div className="empty-state">
+            <span className="empty-ico"><Icon name="lealtad" size={36} /></span>
+            <strong>Sin tarjetas de sellos</strong>
+            <p>{customers.length === 0
+              ? 'Primero registra un cliente en el módulo Clientes y luego crea su tarjeta aquí.'
+              : 'Crea la primera tarjeta eligiendo un cliente arriba; cada compra le sumará sellos.'}</p>
+          </div>
+        )}
       </div>
     </section>
   );

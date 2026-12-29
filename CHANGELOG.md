@@ -400,3 +400,14 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 - Invitaciones, contratación de módulos y cambio de plan se explican como
   pendientes comerciales/Auth en modo real; no se simulan.
 - Pruebas nuevas de adaptador/mapeo/errores: 23/23 en total.
+
+## [2026-12-28] — Rediseño de interfaz y experiencia de usuario
+
+- Sistema visual con tokens en `src/index.css` (color terracota propio, tipografía, espaciado, radios, sombras), foco visible, objetivos táctiles mínimos de 44px y respeto a `prefers-reduced-motion`.
+- Lenguaje tipo app de delivery como inspiración de patrones, sin copiar marca, logotipos ni colores de DiDi Food/Uber Eats: tarjetas grandes redondeadas, títulos grandes, buscador prominente, chips de categoría, tarjetas de producto con inicial y botón circular de agregar (sin fotos falsas), barra flotante de carrito en móvil y pedidos por estado con etiquetas de color.
+- Navegación: barra lateral en escritorio; en móvil barra inferior (Resumen, Vender, Pedidos, Caja, Más) con hoja de módulos. Insignia permanente de fuente de datos (real/demo), tienda, usuario y rol visibles.
+- Resumen con saludo, accesos rápidos, KPI grandes, gráfica de 7 días legible y estados vacíos que indican el siguiente paso.
+- POS para vender rápido: buscador, filtros por categoría, cantidades con botones +/−, métodos de pago visuales, total grande y botón de cobro destacado.
+- Formularios con ayudas breves, tablas con desplazamiento controlado e indicación en móvil, confirmaciones antes de acciones destructivas, esqueletos de carga y avisos cerrables.
+- Portada y login rediseñados con identidad de la plataforma y acceso claro al panel y a la demostración etiquetada.
+- Sin cambios en datos reales/demo, permisos, RPC ni rutas. Iconos SVG propios en `src/presentation/icons.tsx`, sin dependencias nuevas.
