@@ -15,9 +15,11 @@ import {
 } from './account';
 import {
   cancelMyRequest, ensureMyCustomerProfile, listMyAppointments,
-  listMyFavoriteStores, listMyRequests, loadDemoFavorites,
+  listMyEventOrders, listMyFavoriteStores, listMyLodgingReservations,
+  listMyRequests, loadDemoFavorites,
   saveDemoFavorites, setFavorite, upsertMyCustomerProfile,
-  type DemoFavorite, type MyAppointment,
+  type DemoFavorite, type MyAppointment, type MyEventOrder,
+  type MyLodgingReservation,
 } from './services';
 import {
   customerCanCancel, customerWhatsAppMessage, FULFILLMENT_LABELS,
@@ -26,6 +28,9 @@ import {
 import '../../presentation/styles.css';
 import { choiceSnapshotLabel } from '../../domain/choiceGroups';
 import { appointmentCustomerLabel } from '../../domain/agenda';
+import {
+  eventCustomerLabel, lodgingCustomerLabel,
+} from '../../domain/alojamientoEventos';
 import './cuenta.css';
 
 const money = (value: number): string =>
@@ -81,9 +86,10 @@ function DemoAccount() {
             }}>Quitar</button>
           </div>
         ))}
-        <h2>Mis pedidos y citas</h2>
-        <p className="muted">En la demostración no se guarda ningún pedido
-          ni cita real, así que no hay historial que mostrar.</p>
+        <h2>Mis pedidos, citas, reservaciones y boletos</h2>
+        <p className="muted">En la demostración no se guarda ningún pedido,
+          cita, reservación ni compra real, así que no hay historial que
+          mostrar.</p>
       </section>
     </main>
   );
@@ -180,6 +186,10 @@ function AccountHome({ userId, email, metadataName }: {
   const [favorites, setFavorites] = useState<FavoriteStore[]>([]);
   const [requests, setRequests] = useState<MyRequest[]>([]);
   const [appointments, setAppointments] = useState<MyAppointment[] | null>([]);
+  const [reservations, setReservations] = useState<
+    MyLodgingReservation[] | null>([]);
+  const [eventOrders, setEventOrders] = useState<
+    MyEventOrder[] | null>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -191,18 +201,23 @@ function AccountHome({ userId, email, metadataName }: {
     listMyRequests(),
     // Sin la migración 019: null y se avisa, sin romper la cuenta.
     listMyAppointments().catch(() => null),
+    // Sin la migración 020: null y se avisa, sin romper la cuenta.
+    listMyLodgingReservations().catch(() => null),
+    listMyEventOrders().catch(() => null),
   ]), [userId, metadataName]);
 
   useEffect(() => {
     let cancelled = false;
     fetchAll()
       .then(([loadedProfile, loadedFavorites, loadedRequests,
-        loadedAppointments]) => {
+        loadedAppointments, loadedReservations, loadedEventOrders]) => {
         if (cancelled) return;
         setProfile(loadedProfile);
         setFavorites(loadedFavorites);
         setRequests(loadedRequests);
         setAppointments(loadedAppointments);
+        setReservations(loadedReservations);
+        setEventOrders(loadedEventOrders);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -249,11 +264,13 @@ function AccountHome({ userId, email, metadataName }: {
     setError('');
     fetchAll()
       .then(([loadedProfile, loadedFavorites, loadedRequests,
-        loadedAppointments]) => {
+        loadedAppointments, loadedReservations, loadedEventOrders]) => {
         setProfile(loadedProfile);
         setFavorites(loadedFavorites);
         setRequests(loadedRequests);
         setAppointments(loadedAppointments);
+        setReservations(loadedReservations);
+        setEventOrders(loadedEventOrders);
       })
       .catch((err: unknown) =>
         setError(err instanceof Error ? err.message : 'No se pudo cargar tu cuenta.'))
@@ -447,6 +464,91 @@ function AccountHome({ userId, email, metadataName }: {
                   </Link>
                   {cita.trackingCode && (
                     <span className="muted">Código: {cita.trackingCode}</span>
+                  )}
+                </p>
+              </article>
+            ))}
+
+            <h2>Mis reservaciones</h2>
+            {reservations === null ? (
+              <p className="muted">
+                Las reservaciones en línea aún no están activadas en el
+                servidor (falta aplicar la migración 020). Tus
+                reservaciones con código se consultan en la tienda del
+                negocio.
+              </p>
+            ) : reservations.length === 0 ? (
+              <p className="muted">
+                Aún no hay reservaciones en tu cuenta. Las que hagas con
+                sesión iniciada aparecerán aquí; sin cuenta se consultan
+                con su código de seguimiento en la tienda.
+              </p>
+            ) : reservations.map((reserva) => (
+              <article key={reserva.folio} className="cuenta-request">
+                <div className="row spread">
+                  <strong>{reserva.storeName}</strong>
+                  <span className="badge">
+                    {lodgingCustomerLabel(reserva.status)}
+                  </span>
+                </div>
+                <p className="muted small">
+                  Folio {reserva.folio} · {reserva.unitName}
+                  {' · '}{reserva.checkIn} → {reserva.checkOut}
+                  {' · '}{reserva.nights} noche(s)
+                  {' · '}{money(reserva.total)}
+                  {' · saldo '}{money(reserva.balanceDue)}
+                </p>
+                <p className="small cuenta-request-actions">
+                  <Link to={`/marketplace/${reserva.storeSlug}`}>
+                    Ver tienda y seguimiento
+                  </Link>
+                  {reserva.trackingCode && (
+                    <span className="muted">
+                      Código: {reserva.trackingCode}
+                    </span>
+                  )}
+                </p>
+              </article>
+            ))}
+
+            <h2>Mis boletos</h2>
+            {eventOrders === null ? (
+              <p className="muted">
+                La venta de boletos en línea aún no está activada en el
+                servidor (falta aplicar la migración 020). Tus compras
+                con código se consultan en la tienda del negocio.
+              </p>
+            ) : eventOrders.length === 0 ? (
+              <p className="muted">
+                Aún no hay boletos en tu cuenta. Los que compres con
+                sesión iniciada aparecerán aquí; sin cuenta se consultan
+                con su código de seguimiento en la tienda.
+              </p>
+            ) : eventOrders.map((compra) => (
+              <article key={compra.folio} className="cuenta-request">
+                <div className="row spread">
+                  <strong>{compra.storeName}</strong>
+                  <span className="badge">
+                    {eventCustomerLabel(compra.status)}
+                  </span>
+                </div>
+                <p className="muted small">
+                  Folio {compra.folio} · {compra.eventName}
+                  {' · '}{fmtDate(compra.sessionStartsAt)}
+                  {' · '}{compra.ticketCount} boleto(s)
+                  {compra.enteredCount > 0
+                    ? ` · ${compra.enteredCount} ya entró` : ''}
+                  {' · '}{money(compra.total)}
+                  {' · saldo '}{money(compra.balanceDue)}
+                </p>
+                <p className="small cuenta-request-actions">
+                  <Link to={`/marketplace/${compra.storeSlug}`}>
+                    Ver tienda y códigos de acceso
+                  </Link>
+                  {compra.trackingCode && (
+                    <span className="muted">
+                      Código: {compra.trackingCode}
+                    </span>
                   )}
                 </p>
               </article>

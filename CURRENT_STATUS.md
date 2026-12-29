@@ -1457,3 +1457,30 @@ republicar (detalle en `docs/GASTRONOMIA_AVANZADA.md`):
   `agenda_citas_tests.sql` e `install.sql` desde cero en verde.
   Detalle: `docs/AGENDA_CITAS.md`. Siguiente paso del coordinador:
   revisar, aplicar 019, verificar en real y republicar.
+
+## Bloque F — Alojamiento y eventos (29-dic-2026, local, sin aplicar)
+
+- Reservaciones de habitaciones/cabañas (unidades con capacidad,
+  tarifa por noche, cantidad de idénticas, foto, reglas de entrada/
+  salida, noches, anticipación, cancelación y anticipo opcional
+  porcentaje/monto con saldo visible) y eventos (sesiones con
+  capacidad total, tipos de boleto con precio y cupo por tipo,
+  acceso por código/folio sin duplicar, taquilla), reutilizando el
+  motor de operaciones como citas: folio, seguimiento, alarma,
+  cobro/caja con pago parcial, clientes e historial.
+- Anti-sobreventa transaccional en servidor (traslape, unidades
+  idénticas, bloqueos; capacidad de sesión y cupo por tipo),
+  cancelación del cliente según regla documentada, plantillas
+  hotel/cabañas/evento en $0/no disponibles y checklist de
+  publicación. Marketplace con «Reservar»/«Comprar boletos» sin
+  tocar la primera pantalla de comida; demo etiquetada de cabañas y
+  evento. Sin migración 020 la app avisa en español y no finge.
+- Migración `20261229002000_alojamiento_eventos.sql` creada e
+  `install.sql` regenerado 00100–02000. **Sin aplicar** a Supabase
+  real, sin push y sin republicar por este bloque.
+- Verificado en local: 259/259 unitarias (17 archivos), `tsc -b` sin
+  errores, lint 0 errores (1 aviso previo), build base
+  `/APP-LOXICHA-MUSE/`, SQL embebido 001–020 +
+  `alojamiento_eventos_tests.sql` e `install.sql` desde cero en
+  verde. Detalle: `docs/ALOJAMIENTO_EVENTOS.md`. Siguiente paso del
+  coordinador: revisar, aplicar 020, verificar en real y republicar.

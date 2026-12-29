@@ -49,6 +49,41 @@ export function normalizeDemoDb(db: DB): DB {
     db.agendaSettings.push(...ofBarber(fresh.agendaSettings));
     db.appointments.push(...ofBarber(fresh.appointments));
   }
+  // Bloque F: listas de alojamiento/eventos y tenant demo en datos
+  // guardados antes, sin borrar lo capturado.
+  db.lodgingUnits ??= [];
+  db.lodgingSettings ??= [];
+  db.lodgingBlocks ??= [];
+  db.lodgingReservations ??= [];
+  db.eventItems ??= [];
+  db.eventSessions ??= [];
+  db.eventTicketTypes ??= [];
+  db.eventSettings ??= [];
+  db.eventOrders ??= [];
+  db.eventTickets ??= [];
+  const cabinsId = 'tenant-cabanas-eventos-demo';
+  if (!db.tenants.some((tenant) => tenant.id === cabinsId)) {
+    const fresh = seedDB();
+    const ofCabins = <T extends { tenantId: string }>(rows?: T[]): T[] =>
+      (rows ?? []).filter((r) => r.tenantId === cabinsId);
+    db.tenants.push(...fresh.tenants.filter((x) => x.id === cabinsId));
+    db.branches.push(...ofCabins(fresh.branches));
+    db.memberships.push(...ofCabins(fresh.memberships));
+    db.customers.push(...ofCabins(fresh.customers));
+    db.operations.push(...ofCabins(fresh.operations));
+    db.payments.push(...ofCabins(fresh.payments));
+    db.tenantModules.push(...ofCabins(fresh.tenantModules));
+    db.lodgingUnits.push(...ofCabins(fresh.lodgingUnits));
+    db.lodgingSettings.push(...ofCabins(fresh.lodgingSettings));
+    db.lodgingBlocks.push(...ofCabins(fresh.lodgingBlocks));
+    db.lodgingReservations.push(...ofCabins(fresh.lodgingReservations));
+    db.eventItems.push(...ofCabins(fresh.eventItems));
+    db.eventSessions.push(...ofCabins(fresh.eventSessions));
+    db.eventTicketTypes.push(...ofCabins(fresh.eventTicketTypes));
+    db.eventSettings.push(...ofCabins(fresh.eventSettings));
+    db.eventOrders.push(...ofCabins(fresh.eventOrders));
+    db.eventTickets.push(...ofCabins(fresh.eventTickets));
+  }
   for (const tenant of db.tenants) {
     for (const moduleKey of ['compras', 'gastos']) {
       if (!db.tenantModules.some((m) => m.tenantId === tenant.id

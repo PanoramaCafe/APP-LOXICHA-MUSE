@@ -644,3 +644,26 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   `agenda_citas_tests.sql` e `install.sql` desde cero en verde, lint
   0 errores, build con base `/APP-LOXICHA-MUSE/`. Detalle:
   `docs/AGENDA_CITAS.md`.
+
+## [2026-12-29] — Bloque F: alojamiento y eventos (local, sin aplicar)
+
+- Alojamiento: unidades (capacidad, tarifa/noche, cantidad de
+  idénticas, foto, disponible), reglas (entrada/salida, noches,
+  anticipación/horizonte, cancelación, anticipo porcentaje/monto con
+  saldo), reservación pública con disponibilidad real y total del
+  servidor, calendario/ocupación 14 días, bloqueos, manual,
+  check-in/out, no se presentó y anticipo/cobro/saldo en caja.
+- Eventos: sesiones con capacidad total, boletos con precio y cupo
+  por tipo, compra pública con código de acceso por boleto, ventas
+  por sesión y asistentes, validar acceso por código/folio sin
+  duplicar, taquilla y cancelación/reembolso con reversa de caja.
+- Motor de operaciones reutilizado (`reservacion`/`boleto`, pago
+  `parcial`), anti-sobreventa transaccional, RLS deny-by-default,
+  vistas públicas curadas, permisos `lodging.*`/`events.*`, módulos
+  por giro (hotel/cabañas, entretenimiento), demo etiquetada y aviso
+  en español sin migración 020. Migración 020 e `install.sql`
+  00100–02000. **Sin aplicar** a Supabase real ni republicar.
+- Pruebas: 259/259 unitarias, SQL embebido 001–020 +
+  `alojamiento_eventos_tests.sql` e `install.sql` desde cero en
+  verde, lint 0 errores, build con base `/APP-LOXICHA-MUSE/`.
+  Detalle: `docs/ALOJAMIENTO_EVENTOS.md`.

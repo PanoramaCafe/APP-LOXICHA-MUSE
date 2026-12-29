@@ -6,6 +6,7 @@ import { MODULES } from '../domain/catalog';
 const T1 = 'tenant-panorama-demo';
 const T2 = 'tenant-papeleria-demo';
 const T3 = 'tenant-barberia-demo';
+const T4 = 'tenant-cabanas-eventos-demo';
 const ago = (days: number, h = 12): string => {
   const d = new Date(); d.setDate(d.getDate() - days); d.setHours(h, 0, 0, 0); return d.toISOString();
 };
@@ -13,6 +14,12 @@ const ago = (days: number, h = 12): string => {
 const inDays = (days: number, h: number, min = 0): string => {
   const d = new Date(); d.setDate(d.getDate() + days);
   d.setHours(h, min, 0, 0); return d.toISOString();
+};
+/** Fecha demo futura AAAA-MM-DD (reservaciones de ejemplo por venir). */
+const dateInDays = (days: number): string => {
+  const d = new Date(); d.setDate(d.getDate() + days);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
 const DEMO_SALSAS = [
@@ -68,11 +75,25 @@ export function seedDB(): DB {
         deliveryZones: '', offersPickup: false, offersDineIn: false,
         prepTimeMinutes: null,
         contactPhone: '9510000000', contactWhatsapp: '9510000000' },
+      // Bloque F: cabañas y eventos de DEMOSTRACIÓN (unidades, evento,
+      // reservaciones y boletos de ejemplo; nada es un negocio real).
+      { id: T4, name: 'Cabañas y Eventos Ejemplo (demo)', sector: 'cabanas',
+        municipality: 'San Agustín Loxicha', state: 'Oaxaca',
+        currency: 'MXN', timezone: 'America/Mexico_City', taxRate: 0,
+        demo: true, planId: 'negocio',
+        schedule: 'Todos los días (demo)', phone: '',
+        isPublic: true, isOpen: true, acceptsPublicRequests: false,
+        publicPaymentMethods: ['efectivo', 'tarjeta', 'transferencia'],
+        offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
+        deliveryZones: '', offersPickup: false, offersDineIn: false,
+        prepTimeMinutes: null,
+        contactPhone: '9510000000', contactWhatsapp: '9510000000' },
     ],
     branches: [
       { id: 'br-1', tenantId: T1, name: 'Matriz', address: 'Centro (demo)', active: true },
       { id: 'br-2', tenantId: T2, name: 'Matriz', address: 'Centro (demo)', active: true },
       { id: 'br-3', tenantId: T3, name: 'Matriz', address: 'Centro (demo)', active: true },
+      { id: 'br-4', tenantId: T4, name: 'Matriz', address: 'Centro (demo)', active: true },
     ],
     users: [
       { id: 'u-owner', name: 'Propietaria demo', email: 'owner@demo.local', isSuperAdmin: false, active: true },
@@ -87,6 +108,8 @@ export function seedDB(): DB {
       { id: 'm-4', userId: 'u-owner', tenantId: T2, role: 'owner', profiles: [], grants: [], denies: [], active: true },
       { id: 'm-5', userId: 'u-owner', tenantId: T3, role: 'owner', profiles: [], grants: [], denies: [], active: true },
       { id: 'm-6', userId: 'u-staff', tenantId: T3, role: 'staff', profiles: ['recepcion'], grants: [], denies: [], active: true },
+      { id: 'm-7', userId: 'u-owner', tenantId: T4, role: 'owner', profiles: [], grants: [], denies: [], active: true },
+      { id: 'm-8', userId: 'u-staff', tenantId: T4, role: 'staff', profiles: ['recepcion'], grants: [], denies: [], active: true },
     ],
     categories: [
       { id: 'cat-bebidas', tenantId: T1, name: 'Bebidas', active: true },
@@ -137,6 +160,7 @@ export function seedDB(): DB {
     customers: [
       { id: 'c-1', tenantId: T1, name: 'Cliente frecuente (demo)', phone: '', email: '', notes: '', segment: 'frecuente', active: true },
       { id: 'c-barberia-1', tenantId: T3, name: 'Cliente de ejemplo (demo)', phone: '9510000001', email: '', notes: '', segment: 'nuevo', active: true },
+      { id: 'c-cabanas-1', tenantId: T4, name: 'Huésped de ejemplo (demo)', phone: '9510000003', email: '', notes: '', segment: 'nuevo', active: true },
     ],
     suppliers: [
       { id: 's-1', tenantId: T1, name: 'Café de la región (demo)', contact: '', phone: '', email: '', terms: 'Contado', products: 'Café en grano', active: true },
@@ -183,6 +207,48 @@ export function seedDB(): DB {
         history: [{ status: 'confirmada', at: ago(0, 10), userId: 'u-owner' }],
         createdAt: ago(0, 10), folio: 'CITA-000002',
         acknowledgedAt: ago(0, 10), acknowledgedBy: 'u-owner' },
+      // Reservaciones y boletos demo (motor de operaciones, Bloque F).
+      { id: 'op-res-demo-1', tenantId: T4, branchId: 'br-4',
+        type: 'reservacion', channel: 'alojamiento_en_linea',
+        tableLabel: 'Alojamiento', customerId: 'c-cabanas-1',
+        customerName: 'Huésped de ejemplo (demo)',
+        customerPhone: '9510000003', requestedPaymentMethod: 'transferencia',
+        items: [{ productId: '', name: 'Cabaña para 2 (demo)',
+          quantity: 2, unitPrice: 650 }],
+        total: 1300, status: 'solicitada', paymentStatus: 'pendiente',
+        notes: '',
+        history: [{ status: 'solicitada', at: ago(0, 9), userId: '' }],
+        createdAt: ago(0, 9), folio: 'RES-000001' },
+      { id: 'op-res-demo-2', tenantId: T4, branchId: 'br-4',
+        type: 'reservacion', channel: 'alojamiento_manual',
+        tableLabel: 'Alojamiento',
+        customerName: 'Huésped por teléfono (demo)',
+        customerPhone: '9510000004', requestedPaymentMethod: 'efectivo',
+        items: [{ productId: '', name: 'Cabaña familiar (demo)',
+          quantity: 3, unitPrice: 950 }],
+        total: 2850, status: 'confirmada', paymentStatus: 'parcial',
+        notes: '',
+        history: [{ status: 'confirmada', at: ago(0, 10),
+          userId: 'u-owner' }],
+        createdAt: ago(0, 10), folio: 'RES-000002',
+        acknowledgedAt: ago(0, 10), acknowledgedBy: 'u-owner' },
+      { id: 'op-bol-demo-1', tenantId: T4, branchId: 'br-4',
+        type: 'boleto', channel: 'eventos_en_linea',
+        tableLabel: 'Eventos',
+        customerName: 'Asistente de ejemplo (demo)',
+        customerPhone: '9510000005', requestedPaymentMethod: 'tarjeta',
+        items: [
+          { productId: '', name: 'General (demo)', quantity: 2,
+            unitPrice: 100 },
+          { productId: '', name: 'Niños (demo)', quantity: 1,
+            unitPrice: 50 },
+        ],
+        total: 250, status: 'confirmada', paymentStatus: 'pendiente',
+        notes: '',
+        history: [{ status: 'confirmada', at: ago(0, 11),
+          userId: 'u-owner' }],
+        createdAt: ago(0, 11), folio: 'BOL-000001',
+        acknowledgedAt: ago(0, 11), acknowledgedBy: 'u-owner' },
     ],
     tenantModules: [
       ...MODULES.map((m) => ({ tenantId: T1, moduleKey: m.key, contracted: true,
@@ -192,6 +258,10 @@ export function seedDB(): DB {
       ...MODULES.map((m) => ({ tenantId: T3, moduleKey: m.key, contracted: true,
         activated: ['dashboard', 'agenda', 'clientes', 'caja', 'ventas',
           'reportes', 'personal', 'gastos'].includes(m.key) })),
+      ...MODULES.map((m) => ({ tenantId: T4, moduleKey: m.key, contracted: true,
+        activated: ['dashboard', 'alojamiento', 'eventos', 'clientes',
+          'caja', 'ventas', 'reportes', 'personal', 'gastos']
+          .includes(m.key) })),
     ],
     audit: [],
     // Bloque C (demo etiquetada): compra pagada, compra a crédito con
@@ -306,6 +376,110 @@ export function seedDB(): DB {
         customerNote: '', privateNote: 'Nota privada de ejemplo (demo).',
         channel: 'agenda_manual', createdAt: ago(0, 10) },
     ],
+    // Bloque F (demo etiquetada): cabañas, evento y boletos de ejemplo.
+    lodgingUnits: [
+      { id: 'unit-demo-1', tenantId: T4, branchId: 'br-4',
+        name: 'Cabaña para 2 (demo)',
+        description: 'Cabaña de ejemplo con vista al cerro.',
+        capacityGuests: 2, nightlyRate: 650, quantity: 3,
+        available: true, active: true, sortOrder: 0 },
+      { id: 'unit-demo-2', tenantId: T4, branchId: 'br-4',
+        name: 'Cabaña familiar (demo)',
+        description: 'Cabaña de ejemplo para la familia.',
+        capacityGuests: 6, nightlyRate: 950, quantity: 1,
+        available: true, active: true, sortOrder: 1 },
+      { id: 'unit-demo-3', tenantId: T4, branchId: 'br-4',
+        name: 'Cabaña grande (ejemplo sin tarifa)',
+        description: 'Unidad de plantilla: pon tu tarifa y actívala.',
+        capacityGuests: 10, nightlyRate: 0, quantity: 1,
+        available: false, active: true, sortOrder: 2 },
+    ],
+    lodgingSettings: [
+      { tenantId: T4, acceptsOnline: true, checkinTime: '15:00',
+        checkoutTime: '12:00', minNights: 1, maxNights: 30,
+        minNoticeDays: 0, horizonDays: 180, cancelNoticeHours: 48,
+        depositType: 'porcentaje', depositValue: 30 },
+    ],
+    lodgingBlocks: [
+      { id: 'lblock-demo-1', tenantId: T4, unitId: 'unit-demo-2',
+        startsOn: dateInDays(10), endsOn: dateInDays(11), quantity: 1,
+        reason: 'Mantenimiento (demo)' },
+    ],
+    lodgingReservations: [
+      { id: 'res-demo-1', tenantId: T4, branchId: 'br-4',
+        operationId: 'op-res-demo-1', unitId: 'unit-demo-1',
+        unitName: 'Cabaña para 2 (demo)',
+        checkIn: dateInDays(2), checkOut: dateInDays(4), nights: 2,
+        guests: 2, nightlyRate: 650, depositDue: 390,
+        customerNote: 'Llegamos en la tarde (demo).', privateNote: '',
+        channel: 'alojamiento_en_linea', createdAt: ago(0, 9) },
+      { id: 'res-demo-2', tenantId: T4, branchId: 'br-4',
+        operationId: 'op-res-demo-2', unitId: 'unit-demo-2',
+        unitName: 'Cabaña familiar (demo)',
+        checkIn: dateInDays(0), checkOut: dateInDays(3), nights: 3,
+        guests: 5, nightlyRate: 950, depositDue: 855,
+        customerNote: '', privateNote: 'Anticipo en efectivo (demo).',
+        channel: 'alojamiento_manual', createdAt: ago(0, 10) },
+    ],
+    eventItems: [
+      { id: 'event-demo-1', tenantId: T4, branchId: 'br-4',
+        name: 'Noche de música (demo)',
+        description: 'Evento de ejemplo en el patio.',
+        venue: 'Patio de ejemplo (demo)',
+        available: true, active: true, sortOrder: 0 },
+      { id: 'event-demo-2', tenantId: T4, branchId: 'br-4',
+        name: 'Evento de ejemplo (sin activar)',
+        description: 'Evento de plantilla: pon fecha y precios.',
+        venue: '', available: false, active: true, sortOrder: 1 },
+    ],
+    eventSessions: [
+      { id: 'session-demo-1', tenantId: T4, eventId: 'event-demo-1',
+        startsAt: inDays(5, 19), endsAt: inDays(5, 22),
+        capacityTotal: 80, available: true, active: true },
+      { id: 'session-demo-2', tenantId: T4, eventId: 'event-demo-1',
+        startsAt: inDays(12, 19), endsAt: inDays(12, 22),
+        capacityTotal: 80, available: true, active: true },
+    ],
+    eventTicketTypes: [
+      { id: 'ttype-demo-1', tenantId: T4, eventId: 'event-demo-1',
+        name: 'General (demo)', price: 100, quotaPerSession: 60,
+        available: true, active: true, sortOrder: 0 },
+      { id: 'ttype-demo-2', tenantId: T4, eventId: 'event-demo-1',
+        name: 'Niños (demo)', price: 50, quotaPerSession: 20,
+        available: true, active: true, sortOrder: 1 },
+      { id: 'ttype-demo-3', tenantId: T4, eventId: 'event-demo-2',
+        name: 'General (ejemplo sin precio)', price: 0,
+        quotaPerSession: 100, available: false, active: true,
+        sortOrder: 0 },
+    ],
+    eventSettings: [
+      { tenantId: T4, acceptsOnline: true, minNoticeHours: 0,
+        horizonDays: 180, cancelNoticeHours: 24 },
+    ],
+    eventOrders: [
+      { id: 'eorder-demo-1', tenantId: T4, branchId: 'br-4',
+        operationId: 'op-bol-demo-1', eventId: 'event-demo-1',
+        sessionId: 'session-demo-1',
+        eventName: 'Noche de música (demo)',
+        venue: 'Patio de ejemplo (demo)',
+        sessionStartsAt: inDays(5, 19), sessionEndsAt: inDays(5, 22),
+        customerNote: '', privateNote: '',
+        channel: 'eventos_en_linea', createdAt: ago(0, 11) },
+    ],
+    eventTickets: [
+      { id: 'ticket-demo-1', tenantId: T4, orderId: 'eorder-demo-1',
+        operationId: 'op-bol-demo-1', ticketTypeId: 'ttype-demo-1',
+        typeName: 'General (demo)', price: 100,
+        accessCode: '00000000-0000-4000-8000-000000000101' },
+      { id: 'ticket-demo-2', tenantId: T4, orderId: 'eorder-demo-1',
+        operationId: 'op-bol-demo-1', ticketTypeId: 'ttype-demo-1',
+        typeName: 'General (demo)', price: 100,
+        accessCode: '00000000-0000-4000-8000-000000000102' },
+      { id: 'ticket-demo-3', tenantId: T4, orderId: 'eorder-demo-1',
+        operationId: 'op-bol-demo-1', ticketTypeId: 'ttype-demo-2',
+        typeName: 'Niños (demo)', price: 50,
+        accessCode: '00000000-0000-4000-8000-000000000103' },
+    ],
     loyaltyCards: [
       { id: 'lc-1', tenantId: T1, customerId: 'c-1', stamps: 4, goal: 10, rewardsRedeemed: 0, active: true },
     ],
@@ -320,6 +494,10 @@ export function seedDB(): DB {
   db.payments = [
     { id: 'pay-demo-1', tenantId: T1, operationId: 'sale-demo-1', method: 'efectivo', amount: 135, status: 'completado', createdAt: ago(1) },
     { id: 'pay-demo-2', tenantId: T1, operationId: 'sale-demo-2', method: 'tarjeta', amount: 180, status: 'completado', createdAt: ago(0, 10) },
+    // Anticipo demo de la reservación familiar (saldo visible: $1,995).
+    { id: 'pay-demo-3', tenantId: T4, operationId: 'op-res-demo-2',
+      method: 'efectivo', amount: 855, status: 'completado',
+      createdAt: ago(0, 10) },
   ];
   return db;
 }

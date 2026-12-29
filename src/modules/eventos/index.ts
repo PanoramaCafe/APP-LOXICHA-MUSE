@@ -1,0 +1,1 @@
+export { EventosPanel } from './EventosPanel';

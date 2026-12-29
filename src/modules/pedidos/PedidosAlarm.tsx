@@ -4,13 +4,14 @@
 // - Real: consulta periódica (15 s) de pedidos sin atender vía RLS/RPC.
 // - Demo: pedidos de ejemplo etiquetados + simulación etiquetada.
 // Sonido con Web Audio (sin archivos externos). El navegador exige un
-// toque previo: por eso el botón «Activar sonido de pedidos y citas». Con el panel
+// toque previo: por eso el botón «Activar sonido de solicitudes». Con el panel
 // cerrado no suena (eso sería push/PWA, Bloque H; no se finge).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ALARM_BEEP_EVERY_MS, ALARM_PAUSE_MINUTES, ALARM_POLL_MS,
+  ALARM_KIND_LABEL, ALARM_KIND_NEW_LABEL, ALARM_KIND_OPEN_LABEL,
   alarmKind, isAlarmPaused, pauseUntil, shouldRing, unacknowledgedOrders,
-  waitingMinutes, type AlarmOrder,
+  waitingMinutes, type AlarmKind, type AlarmOrder,
 } from './alarm';
 import {
   acknowledgeOrder, listUnacknowledgedOrders,
@@ -28,7 +29,7 @@ export interface PedidosAlarmProps {
   onAcknowledgeDemo?: (operationId: string) => void;
   onSimulateDemo?: () => void;
   /** Abre directo en ese pedido (bandeja) o cita (agenda) con su detalle. */
-  onOpenOrders: (operationId: string, kind: 'pedido' | 'cita') => void;
+  onOpenOrders: (operationId: string, kind: AlarmKind) => void;
 }
 
 function beep(ctx: AudioContext): void {
@@ -93,7 +94,7 @@ export function PedidosAlarm({
     } catch (err) {
       setLoadError(err instanceof Error
         ? err.message
-        : 'No se pudieron revisar los pedidos y citas nuevos.');
+        : 'No se pudieron revisar los solicitudes nuevas.');
     }
   }, [demo, storeId]);
 
@@ -139,7 +140,7 @@ export function PedidosAlarm({
       setSoundEnabled(true);
       setSoundError(null);
     } catch {
-      setSoundError('No se pudo activar el sonido. Toca de nuevo «Activar sonido de pedidos y citas».');
+      setSoundError('No se pudo activar el sonido. Toca de nuevo «Activar sonido de solicitudes».');
     }
   };
 
@@ -165,7 +166,7 @@ export function PedidosAlarm({
   return (
     <section
       className={`pedidos-alarm${orders.length > 0 ? ' urgent' : ''}`}
-      aria-label="Alarma de pedidos y citas nuevos"
+      aria-label="Alarma de solicitudes nuevas"
     >
       <div className="pedidos-alarm-bar">
         <strong>
@@ -184,7 +185,7 @@ export function PedidosAlarm({
           {!soundEnabled && (
             <button type="button" className="primary"
               onClick={() => void activateSound()}>
-              Activar sonido de pedidos y citas
+              Activar sonido de solicitudes
             </button>
           )}
           {orders.length > 0 && soundEnabled && !paused && (
@@ -230,16 +231,15 @@ export function PedidosAlarm({
         <div className="pedidos-alarm-card" role="alert">
           <h2>
             {orders.length === 1
-              ? (alarmKind(orders[0].channel) === 'cita'
-                ? '¡Cita nueva sin atender!' : '¡Pedido nuevo sin atender!')
-              : `¡${orders.length} pedidos/citas sin atender!`}
+              ? ALARM_KIND_NEW_LABEL[alarmKind(orders[0].channel)]
+              : `¡${orders.length} solicitudes sin atender!`}
           </h2>
           <ul>
             {orders.map((order) => (
               <li key={order.id}>
                 <span>
                   <strong>{order.folio}</strong>
-                  {' · '}{alarmKind(order.channel) === 'cita' ? 'Cita' : 'Pedido'}
+                  {' · '}{ALARM_KIND_LABEL[alarmKind(order.channel)]}
                   {' · '}{order.customerName || 'Cliente'}
                   {order.fulfillmentType
                     ? ` · ${FULFILLMENT_SHORT_LABELS[order.fulfillmentType]}`
@@ -259,15 +259,14 @@ export function PedidosAlarm({
                   <button type="button" className="primary"
                     onClick={() => onOpenOrders(
                       order.id, alarmKind(order.channel))}>
-                    {alarmKind(order.channel) === 'cita'
-                      ? 'Ver esta cita' : 'Ver este pedido'}
+                    {ALARM_KIND_OPEN_LABEL[alarmKind(order.channel)]}
                   </button>
                 </span>
               </li>
             ))}
           </ul>
           <p className="pedidos-alarm-note">
-            La alarma se detiene al atender cada pedido o cita: aceptarlo,
+            La alarma se detiene al atender cada solicitud: aceptarla,
             rechazarlo o marcar «Ya lo estoy atendiendo» (queda registrado
             quién y cuándo). Pausar el sonido no atiende nada.
           </p>

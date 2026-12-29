@@ -1,0 +1,1 @@
+export { AlojamientoPanel } from './AlojamientoPanel';

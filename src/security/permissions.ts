@@ -14,6 +14,8 @@ export const PERMISSIONS = [
   'personal.ver', 'personal.editar', 'configuracion.editar', 'modulos.editar',
   'operaciones.ver', 'operaciones.editar', 'cocina.ver', 'planes.ver',
   'agenda.ver', 'agenda.editar', 'agenda.configurar',
+  'alojamiento.ver', 'alojamiento.editar', 'alojamiento.configurar',
+  'eventos.ver', 'eventos.editar', 'eventos.configurar',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -25,7 +27,11 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     'clientes.ver', 'clientes.editar', 'caja.ver', 'operaciones.ver', 'operaciones.editar', 'cocina.ver',
     // Recepción diaria de citas; configurar servicios/horarios es de
     // owner/admin o concesión individual agenda.configurar (Bloque E).
-    'agenda.ver', 'agenda.editar'],
+    'agenda.ver', 'agenda.editar',
+    // Recepción diaria de reservaciones y taquilla; configurar unidades,
+    // eventos y reglas es owner/admin o concesión individual (Bloque F).
+    'alojamiento.ver', 'alojamiento.editar',
+    'eventos.ver', 'eventos.editar'],
 };
 // Perfiles combinables (se suman al rol).
 export const PROFILE_PERMISSIONS: Record<string, Permission[]> = {
@@ -38,7 +44,8 @@ export const PROFILE_PERMISSIONS: Record<string, Permission[]> = {
     'proveedores.editar', 'compras.ver', 'compras.editar'],
   reportes: ['reportes.ver', 'compras.ver', 'gastos.ver'],
   // Recepción: agenda y clientes, sin configurar servicios ni horarios.
-  recepcion: ['agenda.ver', 'agenda.editar', 'clientes.ver', 'clientes.editar'],
+  recepcion: ['agenda.ver', 'agenda.editar', 'clientes.ver', 'clientes.editar',
+    'alojamiento.ver', 'alojamiento.editar', 'eventos.ver', 'eventos.editar'],
 };
 export const PROFILE_NAMES = Object.keys(PROFILE_PERMISSIONS);
 

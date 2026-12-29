@@ -906,3 +906,26 @@ La auditoría podrá considerarse cerrada cuando:
 - Sin datos clínicos por diseño. Migración 019 sin aplicar: pendiente
   aplicar al proyecto real y verificar RLS/RPC con cuentas reales.
   Seguridad sigue sin certificar.
+
+## Bloque F — Alojamiento y eventos (29-dic-2026, sin aplicar)
+
+- Tablas nuevas con FK compuestas multiempresa, checks, índices,
+  auditoría y RLS deny-by-default; escrituras solo por RPC
+  `security definer` con `search_path = ''` y errores en español.
+- Anti-sobreventa transaccional con lock de unidad/sesión y
+  revalidación de ocupación/cupo; idempotencia y antiabuso como en
+  citas. Pago parcial idempotente; reversa de caja solo por lo
+  cobrado en efectivo.
+- Anon solo vistas públicas curadas (disponibilidad/cupo mínimos) y
+  crear/consultar/cancelar lo suyo por código; sin lectura de tablas
+  base ni datos ajenos. Superadministrador sin acceso a
+  reservaciones, boletos ni datos privados ajenos (probado en
+  Postgres embebido con aislamiento y sin permiso).
+- Permisos `lodging.read/write/config` y `events.read/write/config`;
+  recepción opera sin configurar; denegación explícita prevalece.
+  Foto de unidad/evento pública solo referenciada por algo
+  publicado; comprobantes siguen privados. Sin pasarela ni datos de
+  tarjeta.
+- Migración 020 sin aplicar: pendiente aplicar al proyecto real y
+  verificar RLS/RPC con cuentas reales. Seguridad sigue sin
+  certificar.

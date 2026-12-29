@@ -19,7 +19,7 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
   // configurar», no «por acabarse».
   const low = scoped(db, user, tenant.id, db.products).filter(
     (p) => p.active && p.kind === 'producto' && p.minStock > 0 && p.stock <= p.minStock);
-  const pendingOps = scoped(db, user, tenant.id, db.operations).filter((o) => o.type !== 'cita' && ['solicitada', 'confirmada', 'en_ejecucion', 'lista'].includes(o.status));
+  const pendingOps = scoped(db, user, tenant.id, db.operations).filter((o) => o.type === 'pedido' && ['solicitada', 'confirmada', 'en_ejecucion', 'lista'].includes(o.status));
   // Bloque E: recordatorio de citas de hoy (solo si la agenda está activa).
   const agendaOn = db.tenantModules.some((m) => m.tenantId === tenant.id
     && m.moduleKey === 'agenda' && m.activated);
@@ -34,6 +34,45 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
     : [];
   const newAppointmentRequests = todayAppointments.filter((a) => {
     const op = opById.get(a.operationId);
+    return op?.status === 'solicitada' && !op.acknowledgedAt;
+  }).length;
+  // Bloque F: llegadas/hospedados y eventos de hoy (solo módulos activos).
+  const moduleOn = (key: string) => db.tenantModules.some(
+    (m) => m.tenantId === tenant.id && m.moduleKey === key && m.activated);
+  const lodgingOn = moduleOn('alojamiento');
+  const eventsOn = moduleOn('eventos');
+  const todayKey = new Date().toLocaleDateString('en-CA');
+  const todayReservations = lodgingOn
+    ? scoped(db, user, tenant.id, db.lodgingReservations ?? [])
+      .filter((r) => (r.checkIn === todayKey
+          && ['solicitada', 'confirmada'].includes(
+            opById.get(r.operationId)?.status ?? ''))
+        || opById.get(r.operationId)?.status === 'en_ejecucion')
+      .sort((a, b) => a.checkIn.localeCompare(b.checkIn))
+    : [];
+  const arrivalsToday = todayReservations.filter(
+    (r) => r.checkIn === todayKey
+      && opById.get(r.operationId)?.status !== 'en_ejecucion').length;
+  const hostedNow = todayReservations.filter(
+    (r) => opById.get(r.operationId)?.status === 'en_ejecucion').length;
+  const newReservationRequests = todayReservations.filter((r) => {
+    const op = opById.get(r.operationId);
+    return op?.status === 'solicitada' && !op.acknowledgedAt;
+  }).length;
+  const todayEventSessions = eventsOn
+    ? scoped(db, user, tenant.id, db.eventSessions ?? [])
+      .filter((x) => x.active
+        && new Date(x.startsAt).toDateString() === today)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+    : [];
+  const todayEventOrders = eventsOn
+    ? scoped(db, user, tenant.id, db.eventOrders ?? [])
+      .filter((o) => new Date(o.sessionStartsAt).toDateString() === today
+        && ['solicitada', 'confirmada', 'en_ejecucion'].includes(
+          opById.get(o.operationId)?.status ?? ''))
+    : [];
+  const newEventRequests = todayEventOrders.filter((o) => {
+    const op = opById.get(o.operationId);
     return op?.status === 'solicitada' && !op.acknowledgedAt;
   }).length;
   const days = Array.from({ length: 7 }, (_, i) => {
@@ -115,6 +154,57 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
                 <button type="button" className="primary"
                   onClick={() => ctx.onNavigate?.('agenda')}>
                   Ver agenda de hoy
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {lodgingOn && (
+        <div className="card" aria-label="Alojamiento de hoy">
+          <h3><Icon name="alojamiento" size={18} /> Alojamiento hoy</h3>
+          {todayReservations.length === 0 ? (
+            <p className="muted small">
+              Sin llegadas ni hospedados hoy.
+            </p>
+          ) : (
+            <>
+              <p>
+                {arrivalsToday} llegada(s) hoy · {hostedNow} hospedado(s)
+                {newReservationRequests > 0
+                  ? ` · ${newReservationRequests} reservación(es) nueva(s) por aceptar`
+                  : ''}.
+              </p>
+              {ctx.onNavigate && (
+                <button type="button" className="primary"
+                  onClick={() => ctx.onNavigate?.('alojamiento')}>
+                  Ver alojamiento
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {eventsOn && (
+        <div className="card" aria-label="Eventos de hoy">
+          <h3><Icon name="eventos" size={18} /> Eventos hoy</h3>
+          {todayEventSessions.length === 0 ? (
+            <p className="muted small">Sin sesiones hoy.</p>
+          ) : (
+            <>
+              <p>
+                {todayEventSessions.length} sesión(es) hoy ·{' '}
+                {todayEventOrders.length} compra(s) de boletos
+                {newEventRequests > 0
+                  ? ` · ${newEventRequests} nueva(s) por aceptar` : ''}.
+                La próxima: {new Date(todayEventSessions[0].startsAt)
+                  .toLocaleTimeString('es-MX', {
+                    hour: 'numeric', minute: '2-digit' })}.
+              </p>
+              {ctx.onNavigate && (
+                <button type="button" className="primary"
+                  onClick={() => ctx.onNavigate?.('eventos')}>
+                  Ver eventos y acceso
                 </button>
               )}
             </>

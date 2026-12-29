@@ -140,3 +140,8 @@ export function saveDemoFavorites(favorites: DemoFavorite[]): void {
 /** Citas propias enviadas con sesión (Bloque E, migración 019). */
 export { listMyAppointments, type MyAppointment }
   from '../../infrastructure/marketplace';
+/** Reservaciones/boletos propios con sesión (Bloque F, migración 020). */
+export {
+  listMyEventOrders, listMyLodgingReservations,
+  type MyEventOrder, type MyLodgingReservation,
+} from '../../infrastructure/marketplace';

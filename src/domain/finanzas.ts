@@ -164,11 +164,14 @@ export function profitabilityReport(
 
   const posSalesList: Sale[] = db.sales.filter((s) =>
     s.tenantId === tenantId && inPeriod(dateOf(s.createdAt), from, to));
-  // Pedidos finalizados + citas finalizadas (Bloque E: ingreso por
-  // servicios; su línea no tiene costo de producto y queda «sin costo
-  // registrado», nunca inventado).
+  // Pedidos, citas (E), reservaciones y boletos (F) finalizados cuentan
+  // como ingreso; sus líneas sin producto quedan «sin costo registrado»,
+  // nunca con costo inventado. Los anticipos/cobros parciales ya entran
+  // por payments completados de operaciones no canceladas.
   const ordersList: Operation[] = db.operations.filter((o) =>
-    o.tenantId === tenantId && (o.type === 'pedido' || o.type === 'cita')
+    o.tenantId === tenantId
+    && (o.type === 'pedido' || o.type === 'cita'
+      || o.type === 'reservacion' || o.type === 'boleto')
     && inPeriod(dateOf(o.createdAt), from, to));
   const posOk = posSalesList.filter((s) => s.status === 'confirmada');
   const ordersOk = ordersList.filter((o) => o.status === 'finalizada');

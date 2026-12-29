@@ -408,7 +408,10 @@ export default function PanelApp({
             }}
             onOpenOrders={(operationId, kind) => {
               setDemoFocusOperationId(operationId);
-              goTab(kind === 'cita' ? 'agenda' : 'gastronomia');
+              goTab(kind === 'cita' ? 'agenda'
+                : kind === 'reservacion' ? 'alojamiento'
+                : kind === 'boleto' ? 'eventos'
+                : 'gastronomia');
             }}
           />
         </div>

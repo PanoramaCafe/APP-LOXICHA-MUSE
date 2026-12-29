@@ -217,3 +217,15 @@ día/semana con cobro conectado a caja, alarma reutilizada e
 historial administrativo por cliente. Sin expediente clínico, sin
 pago en línea y sin recordatorios automáticos. Detalle:
 `docs/AGENDA_CITAS.md`.
+
+## Bloque F — Alojamiento y eventos (29-dic-2026, local sin aplicar)
+
+Unidades con tarifa/capacidad/cantidad y reglas con anticipo y
+saldo, reservación pública con disponibilidad real y
+anti-sobreventa transaccional, calendario/ocupación, bloqueos,
+check-in/out y cobro en caja; eventos con sesiones, cupo por tipo,
+código de acceso por boleto validado sin duplicar, taquilla y
+reversa de caja al cancelar. Plantillas $0/no disponibles y
+checklist, cancelación del cliente según regla documentada, sin
+pago en línea ni tarjeta. Migración 020 sin aplicar ni republicar.
+Detalle: `docs/ALOJAMIENTO_EVENTOS.md`.

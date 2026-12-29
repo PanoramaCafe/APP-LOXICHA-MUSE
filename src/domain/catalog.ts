@@ -16,12 +16,13 @@ export const MODULES: ModuleDef[] = [
   { key: 'personal', name: 'Personal y permisos', description: 'Membresías, perfiles y permisos', sector: 'nucleo' },
   { key: 'gastronomia', name: 'Gastronomía', description: 'Menú, pedidos, comandas/cocina y mesas', sector: 'gastronomia' },
   { key: 'agenda', name: 'Agenda y citas', description: 'Servicios, profesionales, horarios y citas (salud y belleza solo administrativo)', sector: 'servicios' },
-  { key: 'alojamiento', name: 'Alojamiento', description: 'Habitaciones y reservaciones (siguiente etapa)', sector: 'alojamiento' },
+  { key: 'alojamiento', name: 'Alojamiento', description: 'Habitaciones, cabañas, tarifas, reservaciones y ocupación', sector: 'alojamiento' },
+  { key: 'eventos', name: 'Eventos y entretenimiento', description: 'Eventos, sesiones, boletos, cupo y control de acceso', sector: 'entretenimiento' },
 ];
 
 export const PLANS: Plan[] = [
   { id: 'basico', name: 'Básico', priceMonthly: 149, includedModules: ['dashboard', 'productos', 'ventas', 'clientes', 'caja', 'compras', 'gastos'], limits: '1 sucursal · 3 usuarios · 200 productos' },
-  { id: 'negocio', name: 'Negocio', priceMonthly: 349, includedModules: ['dashboard', 'productos', 'inventario', 'ventas', 'clientes', 'proveedores', 'compras', 'gastos', 'caja', 'reportes', 'personal', 'gastronomia', 'agenda'], limits: '3 sucursales · 15 usuarios · productos ilimitados' },
+  { id: 'negocio', name: 'Negocio', priceMonthly: 349, includedModules: ['dashboard', 'productos', 'inventario', 'ventas', 'clientes', 'proveedores', 'compras', 'gastos', 'caja', 'reportes', 'personal', 'gastronomia', 'agenda', 'alojamiento', 'eventos'], limits: '3 sucursales · 15 usuarios · productos ilimitados' },
   { id: 'pro', name: 'Pro', priceMonthly: 699, includedModules: MODULES.map((m) => m.key), limits: 'Sucursales y usuarios según contrato' },
 ];
 // Precios de referencia para diseño del catálogo; NO son cobros reales ni oferta comercial vigente.

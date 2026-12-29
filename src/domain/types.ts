@@ -226,9 +226,9 @@ export interface RecurringExpense {
   paymentMethod: ExpensePaymentMethod; dayOfMonth: number;
   notes: string; active: boolean;
 }
-export type OperationType = 'pedido' | 'reservacion' | 'cita' | 'compra';
+export type OperationType = 'pedido' | 'reservacion' | 'cita' | 'compra' | 'boleto';
 export type OperationStatus = 'solicitada' | 'confirmada' | 'en_ejecucion' | 'lista' | 'finalizada' | 'rechazada' | 'cancelada' | 'vencida' | 'no_asistio';
-export type PaymentStatus = 'pendiente' | 'pagada' | 'reembolsada';
+export type PaymentStatus = 'pendiente' | 'parcial' | 'pagada' | 'reembolsada';
 export interface Operation {
   id: ID; tenantId: ID; branchId: ID; type: OperationType; channel: string; // mesa | para_llevar | mostrador | domicilio...
   tableLabel: string; customerName: string; items: SaleItem[]; total: number;
@@ -349,6 +349,78 @@ export interface Appointment {
   createdAt: string;
 }
 
+
+/** Unidad de alojamiento (Bloque F): habitación/cabaña; `quantity` = cuántas
+ * idénticas hay. Disponible exige tarifa > 0 (plantilla $0 nunca se publica). */
+export interface LodgingUnit {
+  id: ID; tenantId: ID; branchId: ID; name: string; description: string;
+  capacityGuests: number; nightlyRate: number; quantity: number;
+  available: boolean; active: boolean; sortOrder: number; imageUrl?: string;
+}
+/** Reglas de alojamiento del negocio (una por tienda). Anticipo solo
+ * administrativo (sin pasarela): porcentaje o monto, saldo visible. */
+export interface LodgingSettings {
+  tenantId: ID; acceptsOnline: boolean;
+  checkinTime: string; checkoutTime: string;
+  minNights: number; maxNights: number;
+  minNoticeDays: number; horizonDays: number; cancelNoticeHours: number;
+  depositType: 'ninguno' | 'porcentaje' | 'monto'; depositValue: number;
+}
+/** Bloqueo/mantenimiento de una unidad: fechas inclusivas, `quantity`
+ * unidades idénticas bloqueadas. Cuenta contra la disponibilidad. */
+export interface LodgingBlock {
+  id: ID; tenantId: ID; unitId: ID;
+  startsOn: string; endsOn: string; quantity: number; reason: string;
+}
+/** Reservación (Bloque F): detalle de una operación tipo 'reservacion'.
+ * Fechas AAAA-MM-DD, salida exclusiva: noches = salida − entrada. */
+export interface LodgingReservation {
+  id: ID; tenantId: ID; branchId: ID; operationId: ID;
+  unitId?: ID; unitName: string;
+  checkIn: string; checkOut: string; nights: number; guests: number;
+  nightlyRate: number; depositDue: number;
+  customerNote: string; privateNote: string;
+  channel: 'alojamiento_en_linea' | 'alojamiento_manual';
+  createdAt: string;
+}
+/** Evento (Bloque F): sesiones con capacidad y tipos de boleto. */
+export interface EventItem {
+  id: ID; tenantId: ID; branchId: ID; name: string; description: string;
+  venue: string; available: boolean; active: boolean; sortOrder: number;
+  imageUrl?: string;
+}
+export interface EventSession {
+  id: ID; tenantId: ID; eventId: ID;
+  startsAt: string; endsAt: string; capacityTotal: number;
+  available: boolean; active: boolean;
+}
+/** Tipo de boleto del evento; `quotaPerSession` = cupo por sesión. */
+export interface EventTicketType {
+  id: ID; tenantId: ID; eventId: ID; name: string; price: number;
+  quotaPerSession: number; available: boolean; active: boolean;
+  sortOrder: number;
+}
+export interface EventSettings {
+  tenantId: ID; acceptsOnline: boolean;
+  minNoticeHours: number; horizonDays: number; cancelNoticeHours: number;
+}
+/** Compra de boletos: detalle de una operación tipo 'boleto'. */
+export interface EventOrder {
+  id: ID; tenantId: ID; branchId: ID; operationId: ID;
+  eventId?: ID; sessionId?: ID;
+  eventName: string; venue: string;
+  sessionStartsAt: string; sessionEndsAt: string;
+  customerNote: string; privateNote: string;
+  channel: 'eventos_en_linea' | 'eventos_manual';
+  createdAt: string;
+}
+/** Boleto individual con código de acceso propio; entrada sin duplicar. */
+export interface EventTicket {
+  id: ID; tenantId: ID; orderId: ID; operationId: ID;
+  ticketTypeId?: ID; typeName: string; price: number;
+  accessCode: string; enteredAt?: string;
+}
+
 export interface Plan { id: ID; name: string; priceMonthly: number; includedModules: string[]; limits: string }
 export interface ModuleDef { key: string; name: string; description: string; sector: string }
 // Estados separados: disponible (catálogo) / incluido (plan) / contratado / activado. El permiso del usuario es otra capa.
@@ -381,6 +453,17 @@ export interface DB {
   professionalBlocks?: ProfessionalBlock[];
   agendaSettings?: AgendaSettings[];
   appointments?: Appointment[];
+  /** Bloque F. Opcionales en datos demo anteriores: se normalizan. */
+  lodgingUnits?: LodgingUnit[];
+  lodgingSettings?: LodgingSettings[];
+  lodgingBlocks?: LodgingBlock[];
+  lodgingReservations?: LodgingReservation[];
+  eventItems?: EventItem[];
+  eventSessions?: EventSession[];
+  eventTicketTypes?: EventTicketType[];
+  eventSettings?: EventSettings[];
+  eventOrders?: EventOrder[];
+  eventTickets?: EventTicket[];
 }
 
 export const uid = (): ID =>

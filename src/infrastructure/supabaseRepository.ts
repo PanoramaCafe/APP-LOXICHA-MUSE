@@ -31,6 +31,13 @@ export const MODULE_TABLE_MAP: Record<string, string[]> = {
     'store_invitations', 'user_profiles'],
   configuracion: ['stores', 'branches', 'store_modules', 'store_integrations'],
   planes: ['plans', 'plan_modules', 'store_subscriptions', 'store_modules'],
+  agenda: ['appointment_services', 'appointment_professionals',
+    'appointment_schedules', 'appointment_blocks', 'agenda_settings',
+    'appointments'],
+  alojamiento: ['lodging_units', 'lodging_settings', 'lodging_blocks',
+    'lodging_reservations'],
+  eventos: ['events', 'event_sessions', 'event_ticket_types',
+    'event_settings', 'event_orders', 'event_tickets'],
   auditoria: ['audit_log'],
 };
 
@@ -589,7 +596,7 @@ export async function listPanelOperations(
     (async (): Promise<OperationRow[]> => unwrap(
       await client().from('operations').select('*')
         .eq('store_id', storeId)
-        .in('operation_type', ['pedido', 'cita'])
+        .in('operation_type', ['pedido', 'cita', 'reservacion', 'boleto'])
         .in('status', ['solicitada', 'confirmada', 'en_ejecucion', 'lista'])
         .order('created_at', { ascending: true })
         .limit(200)))(),
@@ -902,7 +909,8 @@ export async function listUnacknowledgedOrders(
 ): Promise<OperationRow[]> {
   return unwrap(await client().from('operations').select('*')
     .eq('store_id', storeId)
-    .in('channel', ['marketplace', 'agenda_en_linea'])
+    .in('channel', ['marketplace', 'agenda_en_linea',
+      'alojamiento_en_linea', 'eventos_en_linea'])
     .eq('status', 'solicitada')
     .is('acknowledged_at', null)
     .order('created_at', { ascending: true })
@@ -1051,6 +1059,19 @@ export interface StorePanelData {
   agendaSettings?: AgendaSettingsRow | null;
   appointments?: AppointmentRow[];
   agendaAvailable?: boolean;
+  /** Bloque F (migración 020). Sin aplicarla,
+   * alojamientoEventosAvailable=false: los paneles avisan en español. */
+  lodgingUnits?: LodgingUnitRow[];
+  lodgingSettings?: LodgingSettingsRow | null;
+  lodgingBlocks?: LodgingBlockRow[];
+  lodgingReservations?: LodgingReservationRow[];
+  eventItems?: EventRow[];
+  eventSessions?: EventSessionRow[];
+  eventTicketTypes?: EventTicketTypeRow[];
+  eventSettings?: EventSettingsRow | null;
+  eventOrders?: EventOrderRow[];
+  eventTickets?: EventTicketRow[];
+  alojamientoEventosAvailable?: boolean;
 }
 
 /** Invitaciones de la tienda (RLS: solo staff.write). Sin token: solo hash en BD. */
@@ -1193,6 +1214,37 @@ export const supabasePanelRepository: SupabasePanelRepository = {
     } catch {
       agendaAvailable = false;
     }
+    // Bloque F opcional: sin la migración 020, Alojamiento/Eventos avisan
+    // en español y el resto del panel sigue funcionando; nunca demo.
+    let lodgingUnits: LodgingUnitRow[] = [];
+    let lodgingSettings: LodgingSettingsRow | null = null;
+    let lodgingBlocks: LodgingBlockRow[] = [];
+    let lodgingReservations: LodgingReservationRow[] = [];
+    let eventItems: EventRow[] = [];
+    let eventSessions: EventSessionRow[] = [];
+    let eventTicketTypes: EventTicketTypeRow[] = [];
+    let eventSettings: EventSettingsRow | null = null;
+    let eventOrders: EventOrderRow[] = [];
+    let eventTickets: EventTicketRow[] = [];
+    let alojamientoEventosAvailable = true;
+    try {
+      [lodgingUnits, lodgingBlocks, lodgingReservations, eventItems,
+        eventSessions, eventTicketTypes, eventOrders, eventTickets] =
+        await Promise.all([
+          listLodgingUnits(storeId),
+          listLodgingBlocks(storeId),
+          listLodgingReservations(storeId),
+          listEvents(storeId),
+          listEventSessions(storeId),
+          listEventTicketTypes(storeId),
+          listEventOrders(storeId),
+          listEventTickets(storeId),
+        ]);
+      lodgingSettings = await getLodgingSettings(storeId);
+      eventSettings = await getEventSettings(storeId);
+    } catch {
+      alojamientoEventosAvailable = false;
+    }
     return { store, branches, categories, products, inventory, customers,
       suppliers, operations, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
@@ -1207,7 +1259,10 @@ export const supabasePanelRepository: SupabasePanelRepository = {
       gastronomiaAvanzadaAvailable,
       appointmentServices, professionals, professionalServices,
       professionalSchedules, professionalBlocks, agendaSettings,
-      appointments, agendaAvailable };
+      appointments, agendaAvailable,
+      lodgingUnits, lodgingSettings, lodgingBlocks, lodgingReservations,
+      eventItems, eventSessions, eventTicketTypes, eventSettings,
+      eventOrders, eventTickets, alojamientoEventosAvailable };
   },
 };
 
@@ -1696,5 +1751,429 @@ export async function updateAppointmentPrivateNote(input: {
   return agendaRpc('update_appointment_private_note', {
     p_appointment_id: input.appointmentId,
     p_private_note: input.privateNote,
+  });
+}
+
+// Bloque F: alojamiento y eventos (migración 020) ----------------------------
+// Configuración, reservaciones y boletos se escriben SOLO por RPC validadas
+// (RLS de lectura con lodging.read/events.read; sin escritura directa).
+// Sin la 020, error claro en español y no se finge guardar nada.
+export const ALOJAMIENTO_EVENTOS_MISSING_MESSAGE =
+  'Alojamiento y eventos aún no están activados en el servidor (falta '
+  + 'aplicar la migración 020). No se guardó nada.';
+
+function bookingRpcError(error: { message: string }): Error {
+  if (/does not exist|schema cache|could not find/i.test(error.message)) {
+    return new Error(ALOJAMIENTO_EVENTOS_MISSING_MESSAGE);
+  }
+  return new Error(friendlySupabaseError(error.message));
+}
+
+async function bookingRpc<T>(
+  name: string, args: Record<string, unknown>,
+): Promise<T> {
+  const result = await client().rpc(name, args);
+  if (result.error) throw bookingRpcError(result.error);
+  return result.data as T;
+}
+
+export interface LodgingUnitRow {
+  id: string; store_id: string; branch_id: string; name: string;
+  description: string; capacity_guests: number; nightly_rate: number;
+  quantity: number; image_ref: string | null; is_available: boolean;
+  is_active: boolean; sort_order: number;
+  created_at: string; updated_at: string;
+}
+export interface LodgingSettingsRow {
+  store_id: string; accepts_online: boolean;
+  checkin_time: string; checkout_time: string;
+  min_nights: number; max_nights: number; min_notice_days: number;
+  horizon_days: number; cancel_notice_hours: number;
+  deposit_type: 'ninguno' | 'porcentaje' | 'monto';
+  deposit_value: number; updated_at: string;
+}
+export interface LodgingBlockRow {
+  id: string; store_id: string; unit_id: string;
+  starts_on: string; ends_on: string; quantity: number; reason: string;
+}
+export interface LodgingReservationRow {
+  id: string; store_id: string; branch_id: string; operation_id: string;
+  unit_id: string | null; unit_name: string;
+  check_in: string; check_out: string; nights: number; guests: number;
+  nightly_rate: number; deposit_due: number;
+  customer_note: string; private_note: string;
+  channel: 'alojamiento_en_linea' | 'alojamiento_manual';
+  created_at: string; updated_at: string;
+}
+export interface EventRow {
+  id: string; store_id: string; branch_id: string; name: string;
+  description: string; venue: string; image_ref: string | null;
+  is_available: boolean; is_active: boolean; sort_order: number;
+  created_at: string; updated_at: string;
+}
+export interface EventSessionRow {
+  id: string; store_id: string; event_id: string;
+  starts_at: string; ends_at: string; capacity_total: number;
+  is_available: boolean; is_active: boolean;
+}
+export interface EventTicketTypeRow {
+  id: string; store_id: string; event_id: string; name: string;
+  price: number; quota_per_session: number; is_available: boolean;
+  is_active: boolean; sort_order: number;
+}
+export interface EventSettingsRow {
+  store_id: string; accepts_online: boolean;
+  min_notice_hours: number; horizon_days: number;
+  cancel_notice_hours: number; updated_at: string;
+}
+export interface EventOrderRow {
+  id: string; store_id: string; branch_id: string; operation_id: string;
+  event_id: string | null; session_id: string | null;
+  event_name: string; venue: string;
+  session_starts_at: string; session_ends_at: string;
+  customer_note: string; private_note: string;
+  channel: 'eventos_en_linea' | 'eventos_manual';
+  created_at: string; updated_at: string;
+}
+export interface EventTicketRow {
+  id: string; store_id: string; order_id: string; operation_id: string;
+  ticket_type_id: string | null; type_name: string; price: number;
+  access_code: string; entered_at: string | null;
+  entered_by: string | null; created_at: string;
+}
+
+export async function listLodgingUnits(
+  storeId: string,
+): Promise<LodgingUnitRow[]> {
+  return unwrap(await client().from('lodging_units').select('*')
+    .eq('store_id', storeId).order('sort_order').order('name').limit(500));
+}
+export async function getLodgingSettings(
+  storeId: string,
+): Promise<LodgingSettingsRow | null> {
+  const rows = unwrap(await client().from('lodging_settings').select('*')
+    .eq('store_id', storeId).limit(1));
+  return rows[0] ?? null;
+}
+export async function listLodgingBlocks(
+  storeId: string,
+): Promise<LodgingBlockRow[]> {
+  return unwrap(await client().from('lodging_blocks').select('*')
+    .eq('store_id', storeId).order('starts_on').limit(2000));
+}
+export async function listLodgingReservations(
+  storeId: string,
+): Promise<LodgingReservationRow[]> {
+  return unwrap(await client().from('lodging_reservations').select('*')
+    .eq('store_id', storeId).order('check_in', { ascending: false })
+    .limit(1000));
+}
+export async function listEvents(storeId: string): Promise<EventRow[]> {
+  return unwrap(await client().from('events').select('*')
+    .eq('store_id', storeId).order('sort_order').order('name').limit(500));
+}
+export async function listEventSessions(
+  storeId: string,
+): Promise<EventSessionRow[]> {
+  return unwrap(await client().from('event_sessions').select('*')
+    .eq('store_id', storeId).order('starts_at').limit(2000));
+}
+export async function listEventTicketTypes(
+  storeId: string,
+): Promise<EventTicketTypeRow[]> {
+  return unwrap(await client().from('event_ticket_types').select('*')
+    .eq('store_id', storeId).order('sort_order').order('name')
+    .limit(2000));
+}
+export async function getEventSettings(
+  storeId: string,
+): Promise<EventSettingsRow | null> {
+  const rows = unwrap(await client().from('event_settings').select('*')
+    .eq('store_id', storeId).limit(1));
+  return rows[0] ?? null;
+}
+export async function listEventOrders(
+  storeId: string,
+): Promise<EventOrderRow[]> {
+  return unwrap(await client().from('event_orders').select('*')
+    .eq('store_id', storeId)
+    .order('session_starts_at', { ascending: false }).limit(1000));
+}
+export async function listEventTickets(
+  storeId: string,
+): Promise<EventTicketRow[]> {
+  return unwrap(await client().from('event_tickets').select('*')
+    .eq('store_id', storeId).order('created_at').limit(5000));
+}
+
+export async function saveLodgingUnit(input: {
+  storeId: string; branchId: string; unitId?: string | null;
+  name: string; description?: string; capacityGuests: number;
+  nightlyRate: number; quantity: number; imageRef?: string | null;
+  available: boolean; active?: boolean; sortOrder?: number;
+}): Promise<{ unit_id: string; name: string; is_available: boolean }> {
+  return bookingRpc('save_lodging_unit', {
+    p_store_id: input.storeId,
+    p_branch_id: input.branchId,
+    p_unit_id: input.unitId ?? null,
+    p_name: input.name,
+    p_description: input.description ?? '',
+    p_capacity_guests: input.capacityGuests,
+    p_nightly_rate: input.nightlyRate,
+    p_quantity: input.quantity,
+    p_image_ref: input.imageRef ?? null,
+    p_is_available: input.available,
+    p_is_active: input.active ?? true,
+    p_sort_order: input.sortOrder ?? 99,
+  });
+}
+
+export async function saveLodgingSettings(input: {
+  storeId: string; acceptsOnline: boolean;
+  checkinTime: string; checkoutTime: string;
+  minNights: number; maxNights: number; minNoticeDays: number;
+  horizonDays: number; cancelNoticeHours: number;
+  depositType: 'ninguno' | 'porcentaje' | 'monto'; depositValue: number;
+}): Promise<LodgingSettingsRow> {
+  return bookingRpc('save_lodging_settings', {
+    p_store_id: input.storeId,
+    p_accepts_online: input.acceptsOnline,
+    p_checkin_time: input.checkinTime,
+    p_checkout_time: input.checkoutTime,
+    p_min_nights: input.minNights,
+    p_max_nights: input.maxNights,
+    p_min_notice_days: input.minNoticeDays,
+    p_horizon_days: input.horizonDays,
+    p_cancel_notice_hours: input.cancelNoticeHours,
+    p_deposit_type: input.depositType,
+    p_deposit_value: input.depositValue,
+  });
+}
+
+export async function saveLodgingBlock(input: {
+  storeId: string; unitId: string; blockId?: string | null;
+  startsOn: string; endsOn: string; quantity: number; reason?: string;
+}): Promise<{ block_id: string }> {
+  return bookingRpc('save_lodging_block', {
+    p_store_id: input.storeId,
+    p_unit_id: input.unitId,
+    p_block_id: input.blockId ?? null,
+    p_starts_on: input.startsOn,
+    p_ends_on: input.endsOn,
+    p_quantity: input.quantity,
+    p_reason: input.reason ?? '',
+  });
+}
+
+export async function deleteLodgingBlock(input: {
+  storeId: string; blockId: string;
+}): Promise<{ block_id: string; deleted: boolean }> {
+  return bookingRpc('delete_lodging_block', {
+    p_store_id: input.storeId, p_block_id: input.blockId,
+  });
+}
+
+/** Plantilla de arranque: unidades $0/no disponibles (nada como real). */
+export async function applyLodgingTemplate(input: {
+  storeId: string; branchId: string; templateId: string;
+}): Promise<{ template: string; units_created: number;
+  units: { id: string; name: string }[] }> {
+  return bookingRpc('apply_lodging_template', {
+    p_store_id: input.storeId, p_branch_id: input.branchId,
+    p_template_id: input.templateId,
+  });
+}
+
+export interface ManualLodgingResult {
+  reservation_id: string; operation_id: string; folio: string;
+  tracking_code: string; status: string; unit_name: string;
+  check_in: string; check_out: string; nights: number; guests: number;
+  total: number; deposit_due: number; balance_due: number;
+  idempotent_replay: boolean;
+}
+/** Reservación manual (teléfono/presencial): nace aceptada. */
+export async function createManualLodgingReservation(input: {
+  storeId: string; branchId: string; unitId: string;
+  checkIn: string; checkOut: string; guests: number;
+  customerName: string; customerPhone: string;
+  paymentMethod: string; note?: string; idempotencyKey: string;
+}): Promise<ManualLodgingResult> {
+  return bookingRpc('create_manual_lodging_reservation', {
+    p_store_id: input.storeId,
+    p_branch_id: input.branchId,
+    p_unit_id: input.unitId,
+    p_check_in: input.checkIn,
+    p_check_out: input.checkOut,
+    p_guests: input.guests,
+    p_customer_name: input.customerName,
+    p_customer_phone: input.customerPhone,
+    p_payment_method: input.paymentMethod,
+    p_note: input.note ?? '',
+    p_idempotency_key: input.idempotencyKey,
+  });
+}
+
+export async function updateLodgingPrivateNote(input: {
+  reservationId: string; privateNote: string;
+}): Promise<{ reservation_id: string; saved: boolean }> {
+  return bookingRpc('update_lodging_private_note', {
+    p_reservation_id: input.reservationId,
+    p_private_note: input.privateNote,
+  });
+}
+
+export async function saveEvent(input: {
+  storeId: string; branchId: string; eventId?: string | null;
+  name: string; description?: string; venue?: string;
+  imageRef?: string | null; available: boolean; active?: boolean;
+  sortOrder?: number;
+}): Promise<{ event_id: string; name: string; is_available: boolean }> {
+  return bookingRpc('save_event', {
+    p_store_id: input.storeId,
+    p_branch_id: input.branchId,
+    p_event_id: input.eventId ?? null,
+    p_name: input.name,
+    p_description: input.description ?? '',
+    p_venue: input.venue ?? '',
+    p_image_ref: input.imageRef ?? null,
+    p_is_available: input.available,
+    p_is_active: input.active ?? true,
+    p_sort_order: input.sortOrder ?? 99,
+  });
+}
+
+export async function saveEventSession(input: {
+  storeId: string; eventId: string; sessionId?: string | null;
+  startsAt: string; endsAt: string; capacityTotal: number;
+  available: boolean; active?: boolean;
+}): Promise<{ session_id: string; starts_at: string }> {
+  return bookingRpc('save_event_session', {
+    p_store_id: input.storeId,
+    p_event_id: input.eventId,
+    p_session_id: input.sessionId ?? null,
+    p_starts_at: input.startsAt,
+    p_ends_at: input.endsAt,
+    p_capacity_total: input.capacityTotal,
+    p_is_available: input.available,
+    p_is_active: input.active ?? true,
+  });
+}
+
+export async function saveEventTicketType(input: {
+  storeId: string; eventId: string; ticketTypeId?: string | null;
+  name: string; price: number; quotaPerSession: number;
+  available: boolean; active?: boolean; sortOrder?: number;
+}): Promise<{ ticket_type_id: string; name: string;
+  is_available: boolean }> {
+  return bookingRpc('save_event_ticket_type', {
+    p_store_id: input.storeId,
+    p_event_id: input.eventId,
+    p_ticket_type_id: input.ticketTypeId ?? null,
+    p_name: input.name,
+    p_price: input.price,
+    p_quota_per_session: input.quotaPerSession,
+    p_is_available: input.available,
+    p_is_active: input.active ?? true,
+    p_sort_order: input.sortOrder ?? 99,
+  });
+}
+
+export async function saveEventSettings(input: {
+  storeId: string; acceptsOnline: boolean;
+  minNoticeHours: number; horizonDays: number; cancelNoticeHours: number;
+}): Promise<EventSettingsRow> {
+  return bookingRpc('save_event_settings', {
+    p_store_id: input.storeId,
+    p_accepts_online: input.acceptsOnline,
+    p_min_notice_hours: input.minNoticeHours,
+    p_horizon_days: input.horizonDays,
+    p_cancel_notice_hours: input.cancelNoticeHours,
+  });
+}
+
+/** Plantilla de arranque: evento/boletos $0/no disponibles, sin sesión. */
+export async function applyEventTemplate(input: {
+  storeId: string; branchId: string; templateId: string;
+}): Promise<{ template: string; event_id: string; created: number }> {
+  return bookingRpc('apply_event_template', {
+    p_store_id: input.storeId, p_branch_id: input.branchId,
+    p_template_id: input.templateId,
+  });
+}
+
+export interface ManualEventOrderResult {
+  order_id: string; operation_id: string; folio: string;
+  tracking_code: string; status: string; event_name: string;
+  session_starts_at: string; total: number; balance_due: number;
+  tickets: { ticket_id: string; type_name: string; price: number;
+    access_code: string; entered_at: string | null }[];
+  idempotent_replay: boolean;
+}
+/** Venta manual en taquilla: nace aceptada, valida cupo igual. */
+export async function createManualEventOrder(input: {
+  storeId: string; branchId: string; sessionId: string;
+  selections: { ticket_type_id: string; quantity: number }[];
+  customerName: string; customerPhone: string;
+  paymentMethod: string; note?: string; idempotencyKey: string;
+}): Promise<ManualEventOrderResult> {
+  return bookingRpc('create_manual_event_order', {
+    p_store_id: input.storeId,
+    p_branch_id: input.branchId,
+    p_session_id: input.sessionId,
+    p_selections: input.selections,
+    p_customer_name: input.customerName,
+    p_customer_phone: input.customerPhone,
+    p_payment_method: input.paymentMethod,
+    p_note: input.note ?? '',
+    p_idempotency_key: input.idempotencyKey,
+  });
+}
+
+export async function updateEventPrivateNote(input: {
+  orderId: string; privateNote: string;
+}): Promise<{ order_id: string; saved: boolean }> {
+  return bookingRpc('update_event_private_note', {
+    p_order_id: input.orderId,
+    p_private_note: input.privateNote,
+  });
+}
+
+export interface ValidateEventAccessResult {
+  order_id: string; operation_id: string; folio: string;
+  event_name: string; customer_name: string;
+  entered_count: number; already_entered_count: number;
+  already_entered: boolean; total_tickets: number; status: string;
+}
+/** Validar acceso por código/folio: entrada una sola vez, sin duplicar. */
+export async function validateEventAccess(input: {
+  storeId: string; code: string;
+}): Promise<ValidateEventAccessResult> {
+  return bookingRpc('validate_event_access', {
+    p_store_id: input.storeId, p_code: input.code,
+  });
+}
+
+export interface PartialPaymentResult {
+  operation_id: string; folio: string; payment_id: string;
+  payment_status: string; total: number; amount: number;
+  paid: number; balance_due: number; method: string; kind: string;
+  cash_movement: boolean; idempotent_replay: boolean;
+}
+/**
+ * Anticipo/cobro/saldo administrativo (sin pasarela): efectivo exige caja
+ * abierta y genera movimiento; idempotente por clave de envío.
+ */
+export async function registerPartialPayment(input: {
+  operationId: string;
+  method: 'efectivo' | 'tarjeta' | 'transferencia' | 'otro';
+  amount: number; idempotencyKey: string;
+  kind: 'anticipo' | 'cobro' | 'saldo';
+}): Promise<PartialPaymentResult> {
+  return bookingRpc('register_operation_partial_payment', {
+    p_operation_id: input.operationId,
+    p_method: input.method,
+    p_amount: input.amount,
+    p_idempotency_key: input.idempotencyKey,
+    p_kind: input.kind,
   });
 }

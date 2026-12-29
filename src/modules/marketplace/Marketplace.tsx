@@ -8,7 +8,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
-  activePromotions, canBookAppointments, canRequestFromStore, cartConflict,
+  activePromotions, canBookAppointments, canBuyTickets,
+  canRequestFromStore, canReserveLodging, cartConflict,
   cartCount, cartGroupQuantity, cartGroupTotal, cartLineDetails,
   cartLineKey, cartQuantityOf, cartTotal,
   customerStatusLabel, updateCartLineChoices,
@@ -30,7 +31,12 @@ import { OrderStatusCard, OrderTracking } from './OrderTracking';
 import {
   AppointmentBooking, AppointmentTracking,
 } from './AppointmentBooking';
+import { LodgingBooking, LodgingTracking } from './LodgingBooking';
+import { EventBooking, EventTracking } from './EventBooking';
 import { isAgendaSector } from '../../domain/agenda';
+import {
+  isEventSector, isLodgingSector,
+} from '../../domain/alojamientoEventos';
 import { telLink, whatsappLink } from '../../domain/orderFlow';
 import { Icon } from '../../shared/icons';
 import { useSession } from '../../shared/auth';
@@ -110,6 +116,16 @@ export function StoreCard({ store, favorites, onNeedsLogin }: {
           {canBookAppointments(store) && (
             <span className="market-requests-badge">
               Agendar cita en línea
+            </span>
+          )}
+          {canReserveLodging(store) && (
+            <span className="market-requests-badge">
+              Reservar en línea
+            </span>
+          )}
+          {canBuyTickets(store) && (
+            <span className="market-requests-badge">
+              Comprar boletos en línea
             </span>
           )}
           {store.isOpen && store.acceptsPublicRequests && (
@@ -841,7 +857,20 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
     ?? { available: false, services: [], professionals: [] };
   const bookable = canBookAppointments(store);
   const agendaSector = isAgendaSector(store.sector);
-  const showCatalog = !agendaSector || catalog.products.length > 0;
+  // Bloque F: giro de alojamiento/eventos = «Reservar»/«Comprar
+  // boletos» en vez de carrito; otro giro con el módulo conserva su
+  // catálogo/carrito y suma la sección nueva.
+  const lodging = catalog.lodging ?? { available: false, units: [] };
+  const marketEvents = catalog.events ?? {
+    available: false, events: [], sessions: [], ticketTypes: [],
+    sessionTickets: [],
+  };
+  const reservable = canReserveLodging(store);
+  const ticketable = canBuyTickets(store);
+  const lodgingSector = isLodgingSector(store.sector);
+  const eventSector = isEventSector(store.sector);
+  const bookingSector = agendaSector || lodgingSector || eventSector;
+  const showCatalog = !bookingSector || catalog.products.length > 0;
   const paymentMethod: PublicPaymentMethod = selectedMethod
     && store.paymentMethods.includes(selectedMethod)
     ? selectedMethod
@@ -1093,7 +1122,10 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         {demo && <span className="market-demo-badge">Demostración · tienda de ejemplo</span>}
       </header>
 
-      {!canOrder && showCatalog && !(agendaSector && bookable) && (
+      {!canOrder && showCatalog
+        && !(agendaSector && bookable)
+        && !(lodgingSector && reservable)
+        && !(eventSector && ticketable) && (
         <p className="market-closed-note" role="note">
           {!store.isOpen
             ? 'La tienda está cerrada en este momento: puedes ver su catálogo y precios, pero los pedidos se envían cuando abra.'
@@ -1105,6 +1137,42 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         <AppointmentBooking
           store={store} agenda={agenda} demo={demo}
           initialName={customerName} initialPhone={customerPhone} />
+      )}
+      {reservable && (
+        <section className="market-checkout" id="reservar"
+          aria-label="Reservar alojamiento">
+          <h2 className="market-section-title">Reservar</h2>
+          <LodgingBooking store={store} lodging={lodging} demo={demo} />
+        </section>
+      )}
+      {lodgingSector && !reservable && (
+        <section className="market-checkout" id="reservar"
+          aria-label="Reservar alojamiento">
+          <h2 className="market-section-title">Reservar</h2>
+          <p className="market-closed-note" role="note">
+            {!lodging.available
+              ? 'Las reservaciones en línea aún no están activadas en el servidor (falta aplicar la migración 020). Contacta directamente al negocio para reservar; no se muestra disponibilidad inventada.'
+              : 'Este negocio aún no acepta reservaciones en línea. Contáctalo directamente para reservar.'}
+          </p>
+        </section>
+      )}
+      {ticketable && (
+        <section className="market-checkout" id="boletos"
+          aria-label="Comprar boletos">
+          <h2 className="market-section-title">Comprar boletos</h2>
+          <EventBooking store={store} events={marketEvents} demo={demo} />
+        </section>
+      )}
+      {eventSector && !ticketable && (
+        <section className="market-checkout" id="boletos"
+          aria-label="Comprar boletos">
+          <h2 className="market-section-title">Comprar boletos</h2>
+          <p className="market-closed-note" role="note">
+            {!marketEvents.available
+              ? 'La venta de boletos en línea aún no está activada en el servidor (falta aplicar la migración 020). Contacta directamente al negocio; no se muestra cupo inventado.'
+              : 'Este negocio aún no vende boletos en línea. Contáctalo directamente para comprar.'}
+          </p>
+        </section>
       )}
       {agendaSector && !bookable && (
         <section className="market-checkout" id="agendar"
@@ -1795,6 +1863,30 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
             cancelarlo mientras esté en «Orden recibida».
           </p>
           <OrderTracking demo={demo} />
+        </section>
+      )}
+      {(reservable || lodgingSector) && (
+        <section className="market-tracking"
+          aria-label="Seguimiento de reservación">
+          <h2 className="market-section-title">¿Ya reservaste?</h2>
+          <p>
+            Sigue tu reservación con tu código de seguimiento. Puedes
+            cancelarla mientras esté solicitada; ya aceptada, con la
+            anticipación que fijó el negocio y si no hay cobro.
+          </p>
+          <LodgingTracking demo={demo} />
+        </section>
+      )}
+      {(ticketable || eventSector) && (
+        <section className="market-tracking"
+          aria-label="Seguimiento de boletos">
+          <h2 className="market-section-title">¿Ya compraste boletos?</h2>
+          <p>
+            Ve tus códigos de acceso con tu código de seguimiento.
+            Puedes cancelar mientras esté solicitada; ya aceptada, con
+            la anticipación que fijó el negocio y si no hay cobro.
+          </p>
+          <EventTracking demo={demo} />
         </section>
       )}
       {(bookable || agendaSector) && (

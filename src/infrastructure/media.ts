@@ -16,9 +16,10 @@ import { supabase } from '../lib/supabase';
 export const MEDIA_BUCKET = 'store-media';
 export type MediaKind =
   'productos' | 'categorias' | 'portada' | 'logo' | 'comprobantes'
-  | 'servicios';
+  | 'servicios' | 'alojamiento' | 'eventos';
 export const MEDIA_KINDS: MediaKind[] = [
   'productos', 'categorias', 'portada', 'logo', 'comprobantes', 'servicios',
+  'alojamiento', 'eventos',
 ];
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // antes de comprimir
@@ -87,6 +88,8 @@ const MAX_SIDE: Record<MediaKind, number> = {
   productos: 1000, categorias: 600, portada: 1400, logo: 600,
   comprobantes: 1400,
   servicios: 1000,
+  alojamiento: 1200,
+  eventos: 1200,
 };
 
 /**

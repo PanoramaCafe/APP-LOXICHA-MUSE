@@ -36,7 +36,9 @@ export function iconForSector(sector: string | null | undefined): string {
   if (text.includes('restaurante') || text.includes('comida')) return 'gastronomia';
   if (text.includes('papeleria')) return 'productos';
   if (text.includes('abarrotes') || text.includes('tienda')) return 'inventario';
-  if (text.includes('hotel') || text.includes('cabana')) return 'ubicacion';
+  if (text.includes('hotel') || text.includes('cabana')
+      || text.includes('alojamiento')) return 'alojamiento';
+  if (text.includes('entretenimiento') || text.includes('evento')) return 'eventos';
   if (text.includes('salon') || text.includes('barberia')) return 'personal';
   if (text.includes('consultorio') || text.includes('salud')) return 'ok';
   return 'productos';

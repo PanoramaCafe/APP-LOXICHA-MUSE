@@ -267,3 +267,23 @@ en servidor y guardan snapshot en `operation_items.extras`. Detalle en
   en el registro central con módulo `agenda` y permiso `agenda.ver`,
   no primario en barra inferior. `marketplace/AppointmentBooking.tsx`
   es el flujo público «Agendar cita»; la home de comida no cambia.
+
+## Bloque F — Alojamiento y eventos (29-dic-2026)
+
+- `src/domain/alojamientoEventos.ts`: lógica pura de fechas/noches,
+  totales, anticipo/saldo, disponibilidad, cupo, validaciones,
+  etiquetas, cancelación, plantillas y checklists.
+- Reservación (`reservacion`) y compra de boletos (`boleto`) enlazan
+  1 a 1 con el motor transversal de operaciones (folio, seguimiento,
+  pago parcial/caja, historial, alarma, clientes) sin duplicar
+  cobros; excluidos de Pedidos/cocina/agenda.
+- `src/modules/alojamiento/` y `src/modules/eventos/` (paneles) y
+  `src/modules/booking/` (UI/CSS compartidos) registrados en el
+  registro central con módulos `alojamiento`/`eventos` y permisos
+  `alojamiento.ver`/`eventos.ver`, no primarios en barra inferior.
+  `marketplace/LodgingBooking.tsx` y `marketplace/EventBooking.tsx`
+  son los flujos públicos «Reservar»/«Comprar boletos»; la home de
+  comida no cambia y un negocio de otro giro suma la sección.
+- Migración 020: tablas con FK compuestas, RLS deny-by-default, RPC
+  atómicas anti-sobreventa y vistas públicas curadas. Sin migración,
+  el panel avisa en español y no sustituye datos por demo.

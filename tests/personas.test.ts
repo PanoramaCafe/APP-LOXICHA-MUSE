@@ -148,8 +148,8 @@ describe('registro central de módulos del panel', () => {
     }
   });
 
-  it('conserva las 17 pestañas (13 + compras/gastos + mesas + agenda) y los 4 módulos principales', () => {
-    expect(PANEL_MODULES).toHaveLength(17);
+  it('conserva las 19 pestañas (17 + alojamiento/eventos Bloque F) y los 4 módulos principales', () => {
+    expect(PANEL_MODULES).toHaveLength(19);
     expect(PANEL_MODULES.filter((m) => m.primary).map((m) => m.id))
       .toEqual(['dashboard', 'ventas', 'gastronomia', 'caja']);
     expect(panelModuleById('personal')?.permission).toBe('personal.ver');

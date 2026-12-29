@@ -921,3 +921,19 @@ paso del coordinador:
 5. Después, el siguiente bloque prioritario que autorice Jordy.
 
 Detalle: `docs/AGENDA_CITAS.md`.
+
+## Bloque F construido en local (29-dic-2026) — pendiente coordinador
+
+1. Revisar el Bloque F (alojamiento y eventos) y la migración
+   `20261229002000_alojamiento_eventos.sql`.
+2. Aplicar la migración 020 al proyecto real (no se aplicó en esta
+   sesión; tampoco hubo push ni republicación).
+3. Verificar en real con cuentas: configurar cabaña/evento desde
+   plantilla $0, reservar/comprar en línea sin traslape ni
+   sobreventa, aceptar, anticipo/saldo con caja, check-in/out,
+   validar acceso sin duplicar, cancelar según regla y que Panorama
+   Café (comida) sigue intacto.
+4. Republicar y entregar el enlace directo.
+5. Después, el siguiente bloque prioritario que autorice Jordy.
+
+Detalle: `docs/ALOJAMIENTO_EVENTOS.md`.

@@ -13,14 +13,14 @@ describe('aislamiento multi-tenant', () => {
   it('staff solo accede a su tenant; leer otro tenant lanza', () => {
     const db = seedDB();
     const staff = db.users.find((u) => u.id === 'u-staff')!;
-    expect(accessibleTenants(db, staff).map((t) => t.id).sort()).toEqual([T1, 'tenant-barberia-demo'].sort());
+    expect(accessibleTenants(db, staff).map((t) => t.id).sort()).toEqual([T1, 'tenant-barberia-demo', 'tenant-cabanas-eventos-demo'].sort());
     expect(scoped(db, staff, T1, db.products).every((p) => p.tenantId === T1)).toBe(true);
     expect(() => scoped(db, staff, T2, db.products)).toThrow(/Acceso denegado/);
   });
-  it('owner con tres membresías (incluye barbería demo) puede cambiar de establecimiento', () => {
+  it('owner con cuatro membresías (barbería y cabañas demo) puede cambiar de establecimiento', () => {
     const db = seedDB();
     const owner = db.users.find((u) => u.id === 'u-owner')!;
-    expect(accessibleTenants(db, owner).map((t) => t.id).sort()).toEqual([T1, T2, 'tenant-barberia-demo'].sort());
+    expect(accessibleTenants(db, owner).map((t) => t.id).sort()).toEqual([T1, T2, 'tenant-barberia-demo', 'tenant-cabanas-eventos-demo'].sort());
   });
   it('una venta no puede usar productos de otro tenant', () => {
     const db = seedDB();

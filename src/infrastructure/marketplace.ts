@@ -66,12 +66,40 @@ export interface MarketStore {
   agendaMinNoticeMinutes?: number;
   agendaHorizonDays?: number;
   agendaCancelNoticeMinutes?: number;
+  /** Alojamiento y eventos (migración 020); ausente/false = sin venta
+   * en línea de reservaciones/boletos. */
+  lodgingEnabled?: boolean;
+  acceptsOnlineLodging?: boolean;
+  lodgingCheckinTime?: string;
+  lodgingCheckoutTime?: string;
+  lodgingMinNights?: number;
+  lodgingMaxNights?: number;
+  lodgingMinNoticeDays?: number;
+  lodgingHorizonDays?: number;
+  lodgingCancelNoticeHours?: number;
+  lodgingDepositType?: 'ninguno' | 'porcentaje' | 'monto';
+  lodgingDepositValue?: number;
+  eventsEnabled?: boolean;
+  acceptsOnlineEvents?: boolean;
+  eventMinNoticeHours?: number;
+  eventHorizonDays?: number;
+  eventCancelNoticeHours?: number;
 }
 
 /** ¿Esta tienda pública recibe citas en línea? (Bloque E) */
 export const canBookAppointments = (store: MarketStore): boolean =>
   store.agendaEnabled === true
   && store.acceptsOnlineAppointments === true;
+
+/** ¿Esta tienda pública recibe reservaciones en línea? (Bloque F) */
+export const canReserveLodging = (store: MarketStore): boolean =>
+  store.lodgingEnabled === true
+  && store.acceptsOnlineLodging === true;
+
+/** ¿Esta tienda pública vende boletos en línea? (Bloque F) */
+export const canBuyTickets = (store: MarketStore): boolean =>
+  store.eventsEnabled === true
+  && store.acceptsOnlineEvents === true;
 
 /** Formas de entrega que esta tienda ofrece, en orden de presentación. */
 export function offeredFulfillments(store: MarketStore): FulfillmentType[] {
@@ -248,6 +276,43 @@ export interface MarketAgenda {
   professionals: MarketProfessional[];
 }
 
+export interface MarketLodgingUnit {
+  id: string; storeId: string; branchId: string; name: string;
+  description: string; capacityGuests: number; nightlyRate: number;
+  imageUrl: string | null; sortOrder: number;
+}
+export interface MarketLodging {
+  /** false = falta la migración 020 (se avisa, no se finge). */
+  available: boolean;
+  units: MarketLodgingUnit[];
+}
+export interface MarketEvent {
+  id: string; storeId: string; branchId: string; name: string;
+  description: string; venue: string; imageUrl: string | null;
+  sortOrder: number;
+}
+export interface MarketEventSession {
+  id: string; storeId: string; eventId: string;
+  startsAt: string; endsAt: string; capacityTotal: number;
+  remaining: number;
+}
+export interface MarketEventTicketType {
+  id: string; storeId: string; eventId: string; name: string;
+  price: number; quotaPerSession: number; sortOrder: number;
+}
+export interface MarketEventSessionTicket {
+  sessionId: string; storeId: string; eventId: string;
+  ticketTypeId: string; remaining: number;
+}
+export interface MarketEvents {
+  /** false = falta la migración 020 (se avisa, no se finge). */
+  available: boolean;
+  events: MarketEvent[];
+  sessions: MarketEventSession[];
+  ticketTypes: MarketEventTicketType[];
+  sessionTickets: MarketEventSessionTicket[];
+}
+
 export interface MarketCatalog {
   store: MarketStore;
   branches: MarketBranch[];
@@ -255,6 +320,8 @@ export interface MarketCatalog {
   products: MarketProduct[];
   promotions: MarketPromotion[];
   agenda?: MarketAgenda;
+  lodging?: MarketLodging;
+  events?: MarketEvents;
 }
 
 export const SECTOR_LABELS: Record<string, string> = {
@@ -1255,6 +1322,25 @@ export function mapMarketStore(row: Row): MarketStore {
     agendaMinNoticeMinutes: num(row.agenda_min_notice_minutes),
     agendaHorizonDays: num(row.agenda_horizon_days),
     agendaCancelNoticeMinutes: num(row.agenda_cancel_notice_minutes),
+    // Sin la migración 020 no vienen: sin reservar/boletos, sin fingir.
+    lodgingEnabled: row.lodging_enabled === true,
+    acceptsOnlineLodging: row.accepts_online_lodging === true,
+    lodgingCheckinTime: str(row.lodging_checkin_time) || '15:00',
+    lodgingCheckoutTime: str(row.lodging_checkout_time) || '12:00',
+    lodgingMinNights: num(row.lodging_min_nights) || 1,
+    lodgingMaxNights: num(row.lodging_max_nights) || 30,
+    lodgingMinNoticeDays: num(row.lodging_min_notice_days),
+    lodgingHorizonDays: num(row.lodging_horizon_days) || 180,
+    lodgingCancelNoticeHours: num(row.lodging_cancel_notice_hours),
+    lodgingDepositType: row.lodging_deposit_type === 'porcentaje'
+      || row.lodging_deposit_type === 'monto'
+      ? row.lodging_deposit_type : 'ninguno',
+    lodgingDepositValue: num(row.lodging_deposit_value),
+    eventsEnabled: row.events_enabled === true,
+    acceptsOnlineEvents: row.accepts_online_events === true,
+    eventMinNoticeHours: num(row.event_min_notice_hours),
+    eventHorizonDays: num(row.event_horizon_days) || 180,
+    eventCancelNoticeHours: num(row.event_cancel_notice_hours),
   };
 }
 
@@ -1573,7 +1659,9 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
 
   const [branches, categories, products, promotions, variants, extras,
     choiceGroups, choiceOptions, choiceLimits,
-    agendaServices, agendaProfessionals] = await Promise.all([
+    agendaServices, agendaProfessionals,
+    lodgingUnits, marketEvents, eventSessions, eventTicketTypes,
+    eventSessionTickets] = await Promise.all([
     client.from('marketplace_branches').select('*').eq('store_id', store.id).order('name'),
     client.from('marketplace_categories').select('*').eq('store_id', store.id)
       .order('sort_order').order('name'),
@@ -1594,6 +1682,17 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
       .eq('store_id', store.id).order('sort_order').order('name'),
     client.from('marketplace_appointment_professionals').select('*')
       .eq('store_id', store.id).order('sort_order').order('name'),
+    // Alojamiento/eventos (020): si falta, available=false y se avisa.
+    client.from('marketplace_lodging_units').select('*')
+      .eq('store_id', store.id).order('sort_order').order('name'),
+    client.from('marketplace_events').select('*')
+      .eq('store_id', store.id).order('sort_order').order('name'),
+    client.from('marketplace_event_sessions').select('*')
+      .eq('store_id', store.id).order('starts_at'),
+    client.from('marketplace_event_ticket_types').select('*')
+      .eq('store_id', store.id).order('sort_order').order('name'),
+    client.from('marketplace_event_session_tickets').select('*')
+      .eq('store_id', store.id),
   ]);
   for (const result of [branches, categories, products, promotions]) {
     if (result.error) throw result.error;
@@ -1639,6 +1738,20 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
           : {
             services: (agendaServices.data ?? []) as Row[],
             professionals: (agendaProfessionals.data ?? []) as Row[],
+          })),
+    lodging: await resolveLodgingImages(
+      mapMarketLodging(lodgingUnits.error
+        ? null : (lodgingUnits.data ?? []) as Row[])),
+    events: await resolveEventImages(
+      mapMarketEvents(
+        marketEvents.error || eventSessions.error
+          || eventTicketTypes.error || eventSessionTickets.error
+          ? null
+          : {
+            events: (marketEvents.data ?? []) as Row[],
+            sessions: (eventSessions.data ?? []) as Row[],
+            ticketTypes: (eventTicketTypes.data ?? []) as Row[],
+            sessionTickets: (eventSessionTickets.data ?? []) as Row[],
           })),
   };
 }
@@ -1760,16 +1873,29 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     agendaCancelNoticeMinutes: 120,
   },
   {
-    id: 'demo-hotel', slug: 'hotel-ejemplo', name: 'Hotel del Centro (ejemplo)',
-    accentColor: null, sector: 'hotel', municipality: 'San Agustín Loxicha',
-    locality: null, state: 'Oaxaca',
-    description: 'Hospedaje de ejemplo para probar la búsqueda de hotel.',
-    schedule: 'Recepción todos los días', isOpen: true,
-    acceptsPublicRequests: false, paymentMethods: ['efectivo'],
+    // Bloque F: cabañas y eventos de DEMOSTRACIÓN («Reservar» y
+    // «Comprar boletos» de ejemplo; nada es real ni se guarda).
+    id: 'demo-hotel', slug: 'hotel-ejemplo',
+    name: 'Cabañas y Eventos Ejemplo (ejemplo)',
+    accentColor: null, sector: 'cabanas',
+    municipality: 'San Agustín Loxicha', locality: null, state: 'Oaxaca',
+    description: 'Cabañas y evento de ejemplo para probar «Reservar» y «Comprar boletos». Nada es real.',
+    schedule: 'Recepción todos los días (ejemplo)', isOpen: true,
+    acceptsPublicRequests: false,
+    paymentMethods: ['efectivo', 'tarjeta', 'transferencia'],
     offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
-    deliveryZones: '', offersPickup: true, offersDineIn: false,
-    prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
+    deliveryZones: '', offersPickup: false, offersDineIn: false,
+    prepTimeMinutes: null,
+    contactPhone: '9510000000', contactWhatsapp: '9510000000',
     coverImageUrl: null, logoImageUrl: null,
+    lodgingEnabled: true, acceptsOnlineLodging: true,
+    lodgingCheckinTime: '15:00', lodgingCheckoutTime: '12:00',
+    lodgingMinNights: 1, lodgingMaxNights: 30, lodgingMinNoticeDays: 0,
+    lodgingHorizonDays: 180, lodgingCancelNoticeHours: 48,
+    lodgingDepositType: 'porcentaje', lodgingDepositValue: 30,
+    eventsEnabled: true, acceptsOnlineEvents: true,
+    eventMinNoticeHours: 0, eventHorizonDays: 180,
+    eventCancelNoticeHours: 24,
   },
 ];
 
@@ -1930,6 +2056,13 @@ export function demoMarketCatalog(slug: string): MarketCatalog | null {
     return {
       store, branches: [], categories: [], products: [], promotions: [],
       agenda: demoMarketAgenda(),
+    };
+  }
+  if (store.id === 'demo-hotel') {
+    return {
+      store, branches: [], categories: [], products: [], promotions: [],
+      lodging: demoMarketLodging(),
+      events: demoMarketEvents(),
     };
   }
   const categories: MarketCategory[] = [
@@ -2227,6 +2360,592 @@ export function demoMarketAgenda(): MarketAgenda {
         name: 'Profesional de ejemplo 2',
         serviceIds: ['demo-svc-corte', 'demo-svc-combo'],
         sortOrder: 1 },
+    ],
+  };
+}
+
+// Alojamiento y eventos públicos (Bloque F, migración 020) -------------------
+// Solo vistas/RPC públicas curadas: unidades/eventos publicados,
+// disponibilidad mínima sin datos de otros clientes, crear/consultar/
+// cancelar lo propio por código. Sin pago en línea ni datos de tarjeta:
+// el total y el anticipo los calcula el servidor.
+
+export function mapMarketLodging(rows: Row[] | null): MarketLodging {
+  if (!rows) return { available: false, units: [] };
+  return {
+    available: true,
+    units: rows.map((row) => ({
+      id: str(row.id), storeId: str(row.store_id),
+      branchId: str(row.branch_id), name: str(row.name),
+      description: str(row.description),
+      capacityGuests: num(row.capacity_guests),
+      nightlyRate: num(row.nightly_rate),
+      imageUrl: strOrNull(row.image_ref),
+      sortOrder: num(row.sort_order),
+    })),
+  };
+}
+
+export function mapMarketEvents(rows: {
+  events: Row[]; sessions: Row[]; ticketTypes: Row[];
+  sessionTickets: Row[];
+} | null): MarketEvents {
+  if (!rows) {
+    return {
+      available: false, events: [], sessions: [], ticketTypes: [],
+      sessionTickets: [],
+    };
+  }
+  return {
+    available: true,
+    events: rows.events.map((row) => ({
+      id: str(row.id), storeId: str(row.store_id),
+      branchId: str(row.branch_id), name: str(row.name),
+      description: str(row.description), venue: str(row.venue),
+      imageUrl: strOrNull(row.image_ref),
+      sortOrder: num(row.sort_order),
+    })),
+    sessions: rows.sessions.map((row) => ({
+      id: str(row.id), storeId: str(row.store_id),
+      eventId: str(row.event_id),
+      startsAt: str(row.starts_at), endsAt: str(row.ends_at),
+      capacityTotal: num(row.capacity_total),
+      remaining: num(row.remaining),
+    })),
+    ticketTypes: rows.ticketTypes.map((row) => ({
+      id: str(row.id), storeId: str(row.store_id),
+      eventId: str(row.event_id), name: str(row.name),
+      price: num(row.price),
+      quotaPerSession: num(row.quota_per_session),
+      sortOrder: num(row.sort_order),
+    })),
+    sessionTickets: rows.sessionTickets.map((row) => ({
+      sessionId: str(row.session_id), storeId: str(row.store_id),
+      eventId: str(row.event_id),
+      ticketTypeId: str(row.ticket_type_id),
+      remaining: num(row.remaining),
+    })),
+  };
+}
+
+async function resolveLodgingImages(
+  lodging: MarketLodging,
+): Promise<MarketLodging> {
+  const resolved = await resolveImageValues(
+    lodging.units.map((u) => u.imageUrl));
+  return {
+    ...lodging,
+    units: lodging.units.map((unit) => ({
+      ...unit,
+      imageUrl: unit.imageUrl
+        ? resolved.get(unit.imageUrl) ?? null : null,
+    })),
+  };
+}
+
+async function resolveEventImages(
+  events: MarketEvents,
+): Promise<MarketEvents> {
+  const resolved = await resolveImageValues(
+    events.events.map((e) => e.imageUrl));
+  return {
+    ...events,
+    events: events.events.map((event) => ({
+      ...event,
+      imageUrl: event.imageUrl
+        ? resolved.get(event.imageUrl) ?? null : null,
+    })),
+  };
+}
+
+export interface LodgingAvailabilityOption {
+  unitId: string; unitName: string; description: string;
+  capacityGuests: number; nightlyRate: number; availableQuantity: number;
+  nights: number; total: number; depositDue: number; balanceDue: number;
+}
+
+/** Unidades libres reales en las fechas (RPC; total/anticipo del servidor). */
+export async function fetchLodgingAvailability(input: {
+  storeSlug: string; checkIn: string; checkOut: string; guests: number;
+}): Promise<LodgingAvailabilityOption[]> {
+  const { data, error } = await requireClient()
+    .rpc('get_public_lodging_availability', {
+      p_store_slug: input.storeSlug,
+      p_check_in: input.checkIn,
+      p_check_out: input.checkOut,
+      p_guests: input.guests,
+    });
+  if (error) throw error;
+  const rows = Array.isArray(data) ? data : [];
+  return rows.map((row) => {
+    const r = (row ?? {}) as Row;
+    return {
+      unitId: str(r.unit_id), unitName: str(r.unit_name),
+      description: str(r.description),
+      capacityGuests: num(r.capacity_guests),
+      nightlyRate: num(r.nightly_rate),
+      availableQuantity: num(r.available_quantity),
+      nights: num(r.nights), total: num(r.total),
+      depositDue: num(r.deposit_due),
+      balanceDue: num(r.balance_due ?? (num(r.total) - num(r.deposit_due))),
+    };
+  }).filter((option) => option.unitId);
+}
+
+export interface PublicLodgingResult {
+  folio: string; trackingCode: string; status: string;
+  paymentStatus: string; storeName: string; unitName: string;
+  checkIn: string; checkOut: string; nights: number; guests: number;
+  nightlyRate: number; total: number; depositDue: number;
+  balanceDue: number; paidAmount: number;
+  paymentMethod: PublicPaymentMethod | null;
+  createdAt: string; idempotentReplay: boolean;
+}
+
+export function mapPublicLodgingResult(row: Row): PublicLodgingResult {
+  return {
+    folio: str(row.folio),
+    trackingCode: str(row.tracking_code),
+    status: str(row.status) || 'solicitada',
+    paymentStatus: str(row.payment_status) || 'pendiente',
+    storeName: str(row.store_name),
+    unitName: str(row.unit_name),
+    checkIn: str(row.check_in),
+    checkOut: str(row.check_out),
+    nights: num(row.nights),
+    guests: num(row.guests),
+    nightlyRate: num(row.nightly_rate),
+    total: num(row.total),
+    depositDue: num(row.deposit_due),
+    balanceDue: num(row.balance_due),
+    paidAmount: num(row.paid_amount ?? row.paid),
+    paymentMethod: isPublicPaymentMethod(row.payment_method)
+      ? row.payment_method : null,
+    createdAt: str(row.created_at),
+    idempotentReplay: row.idempotent_replay === true,
+  };
+}
+
+/** Parámetros exactos de la RPC; nunca se manda tarifa ni total. */
+export function buildPublicLodgingPayload(input: {
+  storeSlug: string; unitId: string; checkIn: string; checkOut: string;
+  guests: number; customerName: string; customerPhone: string;
+  paymentMethod: PublicPaymentMethod; note?: string;
+  idempotencyKey: string;
+}): Record<string, unknown> {
+  return {
+    p_store_slug: input.storeSlug,
+    p_unit_id: input.unitId,
+    p_check_in: input.checkIn,
+    p_check_out: input.checkOut,
+    p_guests: input.guests,
+    p_customer_name: input.customerName.trim().replace(/\s+/g, ' '),
+    p_customer_phone: normalizePhone10(input.customerPhone),
+    p_payment_method: input.paymentMethod,
+    p_note: (input.note ?? '').trim().replace(/\s+/g, ' '),
+    p_idempotency_key: input.idempotencyKey,
+  };
+}
+
+export async function submitPublicLodgingReservation(input: {
+  storeSlug: string; unitId: string; checkIn: string; checkOut: string;
+  guests: number; customerName: string; customerPhone: string;
+  paymentMethod: PublicPaymentMethod; note?: string;
+  idempotencyKey: string;
+}): Promise<PublicLodgingResult> {
+  const { data, error } = await requireClient()
+    .rpc('create_public_lodging_reservation',
+      buildPublicLodgingPayload(input));
+  if (error) throw error;
+  return mapPublicLodgingResult((data ?? {}) as Row);
+}
+
+export interface PublicLodgingStatus {
+  folio: string; status: string; statusReason: string;
+  paymentStatus: string; total: number; paidAmount: number;
+  depositDue: number; balanceDue: number;
+  storeName: string; storeSlug: string; unitName: string;
+  checkIn: string; checkOut: string; nights: number; guests: number;
+  nightlyRate: number; checkinTime: string; checkoutTime: string;
+  paymentMethod: PublicPaymentMethod | null; customerNote: string;
+  contactPhone: string | null; contactWhatsapp: string | null;
+  cancelNoticeHours: number; createdAt: string; updatedAt: string;
+}
+
+export function mapPublicLodgingStatus(row: Row): PublicLodgingStatus {
+  return {
+    folio: str(row.folio),
+    status: str(row.status),
+    statusReason: str(row.status_reason),
+    paymentStatus: str(row.payment_status),
+    total: num(row.total),
+    paidAmount: num(row.paid_amount ?? row.paid),
+    depositDue: num(row.deposit_due),
+    balanceDue: num(row.balance_due),
+    storeName: str(row.store_name),
+    storeSlug: str(row.store_slug),
+    unitName: str(row.unit_name),
+    checkIn: str(row.check_in),
+    checkOut: str(row.check_out),
+    nights: num(row.nights),
+    guests: num(row.guests),
+    nightlyRate: num(row.nightly_rate),
+    checkinTime: str(row.checkin_time).slice(0, 5) || '15:00',
+    checkoutTime: str(row.checkout_time).slice(0, 5) || '12:00',
+    paymentMethod: isPublicPaymentMethod(row.payment_method)
+      ? row.payment_method : null,
+    customerNote: str(row.customer_note),
+    contactPhone: strOrNull(row.contact_phone),
+    contactWhatsapp: strOrNull(row.contact_whatsapp),
+    cancelNoticeHours: num(row.cancel_notice_hours),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
+
+/** Seguimiento de la reservación por código; null si no existe. */
+export async function fetchPublicLodgingStatus(
+  trackingCode: string,
+): Promise<PublicLodgingStatus | null> {
+  const { data, error } = await requireClient()
+    .rpc('get_public_lodging_status', {
+      p_tracking_code: trackingCode.trim(),
+    });
+  if (error) throw error;
+  return data ? mapPublicLodgingStatus(data as Row) : null;
+}
+
+/**
+ * Cancelación del cliente por código (regla documentada): solicitada
+ * siempre; aceptada solo con la anticipación configurada y sin cobro.
+ */
+export async function cancelPublicLodgingReservation(
+  trackingCode: string, reason = '',
+): Promise<{ folio: string; status: string }> {
+  const { data, error } = await requireClient()
+    .rpc('cancel_public_lodging_reservation', {
+      p_tracking_code: trackingCode.trim(),
+      p_reason: reason.trim(),
+    });
+  if (error) throw error;
+  const row = (data ?? {}) as Row;
+  return { folio: str(row.folio), status: str(row.status) || 'cancelada' };
+}
+
+export interface MyLodgingReservation {
+  folio: string; trackingCode: string; status: string;
+  paymentStatus: string; total: number; paidAmount: number;
+  balanceDue: number; storeName: string; storeSlug: string;
+  unitName: string; checkIn: string; checkOut: string;
+  nights: number; guests: number; createdAt: string;
+}
+
+/** Reservaciones enviadas con sesión de cliente (historial propio). */
+export async function listMyLodgingReservations(
+): Promise<MyLodgingReservation[]> {
+  const { data, error } = await requireClient()
+    .rpc('list_my_lodging_reservations');
+  if (error) throw error;
+  const rows = Array.isArray(data) ? data : [];
+  return rows.map((row) => {
+    const r = (row ?? {}) as Row;
+    return {
+      folio: str(r.folio),
+      trackingCode: str(r.tracking_code),
+      status: str(r.status),
+      paymentStatus: str(r.payment_status),
+      total: num(r.total),
+      paidAmount: num(r.paid_amount ?? r.paid),
+      balanceDue: num(r.balance_due),
+      storeName: str(r.store_name),
+      storeSlug: str(r.store_slug),
+      unitName: str(r.unit_name),
+      checkIn: str(r.check_in),
+      checkOut: str(r.check_out),
+      nights: num(r.nights),
+      guests: num(r.guests),
+      createdAt: str(r.created_at),
+    };
+  });
+}
+
+export interface EventAvailabilityOption {
+  ticketTypeId: string; typeName: string; price: number;
+  quotaPerSession: number; remaining: number;
+  sessionRemaining: number; capacityTotal: number;
+}
+
+/** Cupo restante real por tipo en la sesión (RPC mínima). */
+export async function fetchEventAvailability(input: {
+  storeSlug: string; sessionId: string;
+}): Promise<EventAvailabilityOption[]> {
+  const { data, error } = await requireClient()
+    .rpc('get_public_event_availability', {
+      p_store_slug: input.storeSlug,
+      p_session_id: input.sessionId,
+    });
+  if (error) throw error;
+  const rows = Array.isArray(data) ? data : [];
+  return rows.map((row) => {
+    const r = (row ?? {}) as Row;
+    return {
+      ticketTypeId: str(r.ticket_type_id),
+      typeName: str(r.type_name),
+      price: num(r.price),
+      quotaPerSession: num(r.quota_per_session),
+      remaining: num(r.remaining),
+      sessionRemaining: num(r.session_remaining),
+      capacityTotal: num(r.capacity_total),
+    };
+  }).filter((option) => option.ticketTypeId);
+}
+
+export interface PublicEventTicket {
+  ticketId: string; typeName: string; price: number;
+  accessCode: string; enteredAt: string | null;
+}
+export interface PublicEventOrderResult {
+  folio: string; trackingCode: string; status: string;
+  paymentStatus: string; storeName: string; eventName: string;
+  venue: string; sessionStartsAt: string; sessionEndsAt: string;
+  total: number; paidAmount: number; balanceDue: number;
+  paymentMethod: PublicPaymentMethod | null;
+  tickets: PublicEventTicket[];
+  createdAt: string; idempotentReplay: boolean;
+}
+
+function mapPublicEventTickets(value: unknown): PublicEventTicket[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => {
+    const r = (item ?? {}) as Row;
+    return {
+      ticketId: str(r.ticket_id),
+      typeName: str(r.type_name),
+      price: num(r.price),
+      accessCode: str(r.access_code),
+      enteredAt: strOrNull(r.entered_at),
+    };
+  }).filter((ticket) => ticket.accessCode);
+}
+
+export function mapPublicEventOrderResult(
+  row: Row,
+): PublicEventOrderResult {
+  return {
+    folio: str(row.folio),
+    trackingCode: str(row.tracking_code),
+    status: str(row.status) || 'solicitada',
+    paymentStatus: str(row.payment_status) || 'pendiente',
+    storeName: str(row.store_name),
+    eventName: str(row.event_name),
+    venue: str(row.venue),
+    sessionStartsAt: str(row.session_starts_at),
+    sessionEndsAt: str(row.session_ends_at),
+    total: num(row.total),
+    paidAmount: num(row.paid_amount ?? row.paid),
+    balanceDue: num(row.balance_due),
+    paymentMethod: isPublicPaymentMethod(row.payment_method)
+      ? row.payment_method : null,
+    tickets: mapPublicEventTickets(row.tickets),
+    createdAt: str(row.created_at),
+    idempotentReplay: row.idempotent_replay === true,
+  };
+}
+
+/** Parámetros exactos de la RPC; nunca se manda precio ni total. */
+export function buildPublicEventOrderPayload(input: {
+  storeSlug: string; sessionId: string;
+  selections: { ticketTypeId: string; quantity: number }[];
+  customerName: string; customerPhone: string;
+  paymentMethod: PublicPaymentMethod; note?: string;
+  idempotencyKey: string;
+}): Record<string, unknown> {
+  return {
+    p_store_slug: input.storeSlug,
+    p_session_id: input.sessionId,
+    p_selections: input.selections
+      .filter((s) => s.quantity > 0)
+      .map((s) => ({
+        ticket_type_id: s.ticketTypeId, quantity: s.quantity,
+      })),
+    p_customer_name: input.customerName.trim().replace(/\s+/g, ' '),
+    p_customer_phone: normalizePhone10(input.customerPhone),
+    p_payment_method: input.paymentMethod,
+    p_note: (input.note ?? '').trim().replace(/\s+/g, ' '),
+    p_idempotency_key: input.idempotencyKey,
+  };
+}
+
+export async function submitPublicEventOrder(input: {
+  storeSlug: string; sessionId: string;
+  selections: { ticketTypeId: string; quantity: number }[];
+  customerName: string; customerPhone: string;
+  paymentMethod: PublicPaymentMethod; note?: string;
+  idempotencyKey: string;
+}): Promise<PublicEventOrderResult> {
+  const { data, error } = await requireClient()
+    .rpc('create_public_event_order',
+      buildPublicEventOrderPayload(input));
+  if (error) throw error;
+  return mapPublicEventOrderResult((data ?? {}) as Row);
+}
+
+export interface PublicEventOrderStatus {
+  folio: string; status: string; statusReason: string;
+  paymentStatus: string; total: number; paidAmount: number;
+  balanceDue: number; storeName: string; storeSlug: string;
+  eventName: string; venue: string;
+  sessionStartsAt: string; sessionEndsAt: string;
+  paymentMethod: PublicPaymentMethod | null; customerNote: string;
+  contactPhone: string | null; contactWhatsapp: string | null;
+  cancelNoticeHours: number; tickets: PublicEventTicket[];
+  createdAt: string; updatedAt: string;
+}
+
+export function mapPublicEventOrderStatus(
+  row: Row,
+): PublicEventOrderStatus {
+  return {
+    folio: str(row.folio),
+    status: str(row.status),
+    statusReason: str(row.status_reason),
+    paymentStatus: str(row.payment_status),
+    total: num(row.total),
+    paidAmount: num(row.paid_amount ?? row.paid),
+    balanceDue: num(row.balance_due),
+    storeName: str(row.store_name),
+    storeSlug: str(row.store_slug),
+    eventName: str(row.event_name),
+    venue: str(row.venue),
+    sessionStartsAt: str(row.session_starts_at),
+    sessionEndsAt: str(row.session_ends_at),
+    paymentMethod: isPublicPaymentMethod(row.payment_method)
+      ? row.payment_method : null,
+    customerNote: str(row.customer_note),
+    contactPhone: strOrNull(row.contact_phone),
+    contactWhatsapp: strOrNull(row.contact_whatsapp),
+    cancelNoticeHours: num(row.cancel_notice_hours),
+    tickets: mapPublicEventTickets(row.tickets),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
+
+/** Seguimiento de la compra por código; null si no existe. */
+export async function fetchPublicEventOrderStatus(
+  trackingCode: string,
+): Promise<PublicEventOrderStatus | null> {
+  const { data, error } = await requireClient()
+    .rpc('get_public_event_status', {
+      p_tracking_code: trackingCode.trim(),
+    });
+  if (error) throw error;
+  return data ? mapPublicEventOrderStatus(data as Row) : null;
+}
+
+/** Cancelación del cliente por código (misma regla documentada). */
+export async function cancelPublicEventOrder(
+  trackingCode: string, reason = '',
+): Promise<{ folio: string; status: string }> {
+  const { data, error } = await requireClient()
+    .rpc('cancel_public_event_order', {
+      p_tracking_code: trackingCode.trim(),
+      p_reason: reason.trim(),
+    });
+  if (error) throw error;
+  const row = (data ?? {}) as Row;
+  return { folio: str(row.folio), status: str(row.status) || 'cancelada' };
+}
+
+export interface MyEventOrder {
+  folio: string; trackingCode: string; status: string;
+  paymentStatus: string; total: number; paidAmount: number;
+  balanceDue: number; storeName: string; storeSlug: string;
+  eventName: string; venue: string; sessionStartsAt: string;
+  ticketCount: number; enteredCount: number; createdAt: string;
+}
+
+/** Compras de boletos con sesión de cliente (historial propio). */
+export async function listMyEventOrders(): Promise<MyEventOrder[]> {
+  const { data, error } = await requireClient()
+    .rpc('list_my_event_orders');
+  if (error) throw error;
+  const rows = Array.isArray(data) ? data : [];
+  return rows.map((row) => {
+    const r = (row ?? {}) as Row;
+    return {
+      folio: str(r.folio),
+      trackingCode: str(r.tracking_code),
+      status: str(r.status),
+      paymentStatus: str(r.payment_status),
+      total: num(r.total),
+      paidAmount: num(r.paid_amount ?? r.paid),
+      balanceDue: num(r.balance_due),
+      storeName: str(r.store_name),
+      storeSlug: str(r.store_slug),
+      eventName: str(r.event_name),
+      venue: str(r.venue),
+      sessionStartsAt: str(r.session_starts_at),
+      ticketCount: num(r.ticket_count ?? r.tickets),
+      enteredCount: num(r.entered_count ?? r.entered),
+      createdAt: str(r.created_at),
+    };
+  });
+}
+
+/** Cabañas DEMO (etiquetadas; no guardan nada real). */
+export function demoMarketLodging(): MarketLodging {
+  return {
+    available: true,
+    units: [
+      { id: 'demo-unit-1', storeId: 'demo-hotel', branchId: '',
+        name: 'Cabaña para 2 (ejemplo)',
+        description: 'Cabaña de ejemplo con vista al cerro.',
+        capacityGuests: 2, nightlyRate: 650, imageUrl: null,
+        sortOrder: 0 },
+      { id: 'demo-unit-2', storeId: 'demo-hotel', branchId: '',
+        name: 'Cabaña familiar (ejemplo)',
+        description: 'Cabaña de ejemplo para la familia.',
+        capacityGuests: 6, nightlyRate: 950, imageUrl: null,
+        sortOrder: 1 },
+    ],
+  };
+}
+
+/** Evento DEMO (etiquetado; sesión futura de ejemplo, no real). */
+export function demoMarketEvents(): MarketEvents {
+  const start = new Date();
+  start.setDate(start.getDate() + 5);
+  start.setHours(19, 0, 0, 0);
+  const end = new Date(start.getTime() + 3 * 60 * 60 * 1000);
+  return {
+    available: true,
+    events: [
+      { id: 'demo-event-1', storeId: 'demo-hotel', branchId: '',
+        name: 'Noche de música (ejemplo)',
+        description: 'Evento de ejemplo en el patio.',
+        venue: 'Patio de ejemplo', imageUrl: null, sortOrder: 0 },
+    ],
+    sessions: [
+      { id: 'demo-session-1', storeId: 'demo-hotel',
+        eventId: 'demo-event-1', startsAt: start.toISOString(),
+        endsAt: end.toISOString(), capacityTotal: 80, remaining: 77 },
+    ],
+    ticketTypes: [
+      { id: 'demo-ttype-1', storeId: 'demo-hotel',
+        eventId: 'demo-event-1', name: 'General (ejemplo)', price: 100,
+        quotaPerSession: 60, sortOrder: 0 },
+      { id: 'demo-ttype-2', storeId: 'demo-hotel',
+        eventId: 'demo-event-1', name: 'Niños (ejemplo)', price: 50,
+        quotaPerSession: 20, sortOrder: 1 },
+    ],
+    sessionTickets: [
+      { sessionId: 'demo-session-1', storeId: 'demo-hotel',
+        eventId: 'demo-event-1', ticketTypeId: 'demo-ttype-1',
+        remaining: 58 },
+      { sessionId: 'demo-session-1', storeId: 'demo-hotel',
+        eventId: 'demo-event-1', ticketTypeId: 'demo-ttype-2',
+        remaining: 19 },
     ],
   };
 }

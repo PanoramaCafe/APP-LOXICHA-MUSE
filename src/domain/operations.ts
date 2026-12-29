@@ -5,8 +5,9 @@ import { nowISO } from './types';
 
 export const TRANSITIONS: Record<OperationStatus, OperationStatus[]> = {
   solicitada: ['confirmada', 'rechazada', 'cancelada', 'vencida'],
-  // Citas (Bloque E): confirmada también puede cerrar como no_asistio.
-  confirmada: ['en_ejecucion', 'cancelada', 'vencida', 'no_asistio'],
+  // Citas (E) y reservaciones/boletos (F): confirmada también puede
+  // cerrar como no_asistio; boletos pueden finalizar sin «en_ejecucion».
+  confirmada: ['en_ejecucion', 'finalizada', 'cancelada', 'vencida', 'no_asistio'],
   // «lista» (migración 011): listo según entrega, antes de entregar.
   // Pedidos pasan por «lista»; citas terminan directo en finalizada.
   en_ejecucion: ['lista', 'finalizada', 'cancelada'],
@@ -23,13 +24,20 @@ export function canTransition(from: OperationStatus, to: OperationStatus): boole
 }
 
 /** Transición según tipo: pedidos pasan por «lista» y nunca no_asistio;
- * citas terminan directo desde en_ejecucion y sí pueden no_asistio. */
+ * citas y reservaciones terminan directo desde en_ejecucion (check-out)
+ * y sí pueden no_asistio; boletos además pueden finalizar desde
+ * confirmada (sesión terminada sin marcar entradas). */
 export function canTransitionFor(
   type: Operation['type'], from: OperationStatus, to: OperationStatus,
 ): boolean {
   if (!canTransition(from, to)) return false;
-  if (type === 'cita') return to !== 'lista';
+  if (type === 'cita' || type === 'reservacion') {
+    return to !== 'lista'
+      && !(from === 'confirmada' && to === 'finalizada');
+  }
+  if (type === 'boleto') return to !== 'lista';
   return to !== 'no_asistio'
+    && !(from === 'confirmada' && to === 'finalizada')
     && !(from === 'en_ejecucion' && to === 'finalizada');
 }
 
@@ -44,6 +52,7 @@ export function payOperation(op: Operation, userId: string): Operation {
   if (!['confirmada', 'en_ejecucion', 'lista', 'finalizada'].includes(op.status))
     throw new Error(`No se puede cobrar una operación en estado ${op.status}.`);
   if (op.paymentStatus === 'pagada') throw new Error('La operación ya está pagada.');
+  if (op.paymentStatus === 'reembolsada') throw new Error('La operación ya fue reembolsada.');
   return { ...op, paymentStatus: 'pagada', history: [...op.history, { status: 'pago', at: nowISO(), userId }] };
 }
 

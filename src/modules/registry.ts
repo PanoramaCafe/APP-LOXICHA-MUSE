@@ -18,6 +18,8 @@ import { InventarioPanel, ProductosPanel } from './productos';
 import { PosPanel } from './ventas';
 import { MesasView, PedidosPanel } from './pedidos';
 import { AgendaPanel } from './agenda';
+import { AlojamientoPanel } from './alojamiento';
+import { EventosPanel } from './eventos';
 import { ClientesPanel, LealtadPanel } from './clientes';
 import { ProveedoresPanel } from './proveedores';
 import { ComprasPanel } from './compras';
@@ -38,6 +40,10 @@ export const PANEL_MODULES: PanelModuleDef[] = [
   // Bloque E: agenda y citas (servicios, salud y belleza administrativo).
   // No es primaria en barra inferior: no desplaza Pedidos/Caja de comida.
   { id: 'agenda', label: 'Agenda y citas', shortLabel: 'Agenda', icon: 'agenda', moduleKey: 'agenda', permission: 'agenda.ver', component: AgendaPanel },
+  // Bloque F: alojamiento y eventos (reservaciones, boletos, acceso).
+  // No primarias en barra inferior: no desplazan Pedidos/Caja de comida.
+  { id: 'alojamiento', label: 'Alojamiento', shortLabel: 'Reservas', icon: 'alojamiento', moduleKey: 'alojamiento', permission: 'alojamiento.ver', component: AlojamientoPanel },
+  { id: 'eventos', label: 'Eventos', shortLabel: 'Eventos', icon: 'eventos', moduleKey: 'eventos', permission: 'eventos.ver', component: EventosPanel },
   { id: 'clientes', label: 'Clientes', shortLabel: 'Clientes', icon: 'clientes', moduleKey: 'clientes', permission: 'clientes.ver', component: ClientesPanel },
   { id: 'lealtad', label: 'Lealtad / Sellos', shortLabel: 'Sellos', icon: 'lealtad', moduleKey: 'clientes', permission: 'clientes.ver', component: LealtadPanel },
   { id: 'proveedores', label: 'Proveedores', shortLabel: 'Proveedores', icon: 'proveedores', moduleKey: 'proveedores', permission: 'proveedores.ver', ownerOnly: true, component: ProveedoresPanel },
