@@ -39,3 +39,9 @@
   margin: 6px 0;
   padding-left: 18px;
 }
+.cuenta-request-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--e3);
+}
+.cuenta-request-actions a, .cuenta-request-actions button {
+  min-height: var(--toque); display: inline-flex; align-items: center;
+}

@@ -14,7 +14,7 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
   const today = new Date().toDateString();
   const todaySales = sales.filter((s) => new Date(s.createdAt).toDateString() === today);
   const low = scoped(db, user, tenant.id, db.products).filter((p) => p.active && p.kind === 'producto' && p.stock <= p.minStock);
-  const pendingOps = scoped(db, user, tenant.id, db.operations).filter((o) => ['solicitada', 'confirmada', 'en_ejecucion'].includes(o.status));
+  const pendingOps = scoped(db, user, tenant.id, db.operations).filter((o) => ['solicitada', 'confirmada', 'en_ejecucion', 'lista'].includes(o.status));
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(); d.setDate(d.getDate() - (6 - i));
     const total = sales.filter((s) => new Date(s.createdAt).toDateString() === d.toDateString()).reduce((a, s) => a + s.total, 0);

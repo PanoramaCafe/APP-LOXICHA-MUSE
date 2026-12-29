@@ -23,8 +23,44 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           e.preventDefault(); const f = new FormData(e.currentTarget);
           const paymentMethods = (['efectivo', 'tarjeta', 'transferencia'] as const)
             .filter((m) => f.get(`pay_${m}`) === 'on');
+          const offersDelivery = f.get('offersDelivery') === 'on';
+          const offersPickup = f.get('offersPickup') === 'on';
+          const offersDineIn = f.get('offersDineIn') === 'on';
+          const normalizeContact = (value: string) => {
+            let digits = value.replace(/\D/g, '');
+            if (digits.length === 12 && digits.startsWith('52')) digits = digits.slice(2);
+            if (digits.length === 13 && digits.startsWith('521')) digits = digits.slice(3);
+            return digits;
+          };
+          const contactPhone = normalizeContact(String(f.get('contactPhone') ?? ''));
+          const contactWhatsapp = normalizeContact(String(f.get('contactWhatsapp') ?? ''));
+          const deliveryFee = Number(f.get('deliveryFee') || 0);
+          const deliveryMinimum = Number(f.get('deliveryMinimum') || 0);
+          const prepRaw = String(f.get('prepTimeMinutes') ?? '').trim();
+          const prepTimeMinutes = prepRaw === '' ? null : Number(prepRaw);
           if (f.get('acceptsPublicRequests') === 'on' && paymentMethods.length === 0) {
-            ctx.notify('Elige al menos un método de pago para aceptar solicitudes en línea.');
+            ctx.notify('Elige al menos un método de pago para aceptar pedidos en línea.');
+            return;
+          }
+          if (f.get('acceptsPublicRequests') === 'on'
+              && !offersDelivery && !offersPickup && !offersDineIn) {
+            ctx.notify('Activa al menos una forma de entrega: domicilio, pick up o comer dentro.');
+            return;
+          }
+          if ((contactPhone && !/^[0-9]{10}$/.test(contactPhone))
+              || (contactWhatsapp && !/^[0-9]{10}$/.test(contactWhatsapp))) {
+            ctx.notify('El teléfono y el WhatsApp de contacto deben tener 10 dígitos o quedar vacíos.');
+            return;
+          }
+          if (!Number.isFinite(deliveryFee) || deliveryFee < 0
+              || !Number.isFinite(deliveryMinimum) || deliveryMinimum < 0) {
+            ctx.notify('El costo de envío y el pedido mínimo no pueden ser negativos.');
+            return;
+          }
+          if (prepTimeMinutes !== null
+              && (!Number.isInteger(prepTimeMinutes)
+                || prepTimeMinutes < 1 || prepTimeMinutes > 480)) {
+            ctx.notify('El tiempo estimado debe ser de 1 a 480 minutos o quedar vacío.');
             return;
           }
           if (ctx.runRemote) {
@@ -44,6 +80,15 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
               accepts_public_requests: f.get('acceptsPublicRequests') === 'on',
               public_payment_methods: paymentMethods.length > 0
                 ? [...paymentMethods] : ['efectivo'],
+              offers_delivery: offersDelivery,
+              delivery_fee: deliveryFee,
+              delivery_minimum: deliveryMinimum,
+              delivery_zones: String(f.get('deliveryZones') ?? '').trim(),
+              offers_pickup: offersPickup,
+              offers_dine_in: offersDineIn,
+              prep_time_minutes: prepTimeMinutes,
+              contact_phone: contactPhone || null,
+              contact_whatsapp: contactWhatsapp || null,
             }), 'Configuración guardada en Supabase solo para este establecimiento.');
             return;
           }
@@ -57,6 +102,10 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
               acceptsPublicRequests: f.get('acceptsPublicRequests') === 'on',
               publicPaymentMethods: paymentMethods.length > 0
                 ? [...paymentMethods] : ['efectivo'],
+              offersDelivery, deliveryFee, deliveryMinimum,
+              deliveryZones: String(f.get('deliveryZones') ?? '').trim(),
+              offersPickup, offersDineIn, prepTimeMinutes,
+              contactPhone, contactWhatsapp,
             });
             audit(d, tenant.id, ctx.userId, 'configuracion.editar', tenant.name);
           })) ctx.notify('Configuración guardada solo para este establecimiento.');
@@ -77,11 +126,22 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           <label className="check"><input type="checkbox" name="isOpen" defaultChecked={!!tenant.isOpen} /> Mi tienda está abierta ahora</label>
           <label>Descripción pública<textarea name="publicDescription" maxLength={280} rows={2} defaultValue={tenant.publicDescription ?? ''} placeholder="Ej. Café de especialidad y antojitos en el centro." /></label>
           <label>Localidad<input name="locality" defaultValue={tenant.locality ?? ''} placeholder="Ej. Centro" /></label>
-          <h3>Solicitudes en línea (marketplace)</h3>
-          <p className="muted small">Si las aceptas, los clientes arman su carrito desde tu tienda pública y la solicitud llega a Pedidos para que la confirmes o rechaces. En la app no se cobra nada: el cliente paga en tu negocio y tú registras el pago al cobrar. Para recibir solicitudes tu tienda también debe estar visible y abierta.</p>
-          <label className="check"><input type="checkbox" name="acceptsPublicRequests" defaultChecked={!!tenant.acceptsPublicRequests} /> Aceptar solicitudes públicas desde el marketplace</label>
-          <p className="muted small">Métodos de pago que aceptas para estas solicitudes:</p>
-          <label className="check"><input type="checkbox" name="pay_efectivo" defaultChecked={(tenant.publicPaymentMethods ?? ['efectivo']).includes('efectivo')} /> Efectivo en el negocio</label>
+          <h3>Pedidos de clientes (marketplace)</h3>
+          <p className="muted small">Si los aceptas, los clientes arman su carrito desde tu tienda pública, eligen entrega y forma de pago, y el pedido llega a Pedidos como «Orden recibida» con alarma hasta atenderlo. En la app no se cobra nada ni hay pasarela: el cliente paga al recibir y tú registras el cobro. Para recibir pedidos tu tienda también debe estar visible y abierta.</p>
+          <label className="check"><input type="checkbox" name="acceptsPublicRequests" defaultChecked={!!tenant.acceptsPublicRequests} /> Aceptar pedidos en línea</label>
+          <p className="muted small">Formas de entrega que ofreces (el cliente solo ve las activadas):</p>
+          <label className="check"><input type="checkbox" name="offersDelivery" defaultChecked={!!tenant.offersDelivery} /> Envíos a domicilio: sí</label>
+          <label>Costo de envío a domicilio ($)<input name="deliveryFee" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={tenant.deliveryFee ?? 0} /></label>
+          <label>Pedido mínimo para envío ($ en productos, 0 = sin mínimo)<input name="deliveryMinimum" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={tenant.deliveryMinimum ?? 0} /></label>
+          <label>Zonas de reparto<input name="deliveryZones" maxLength={500} defaultValue={tenant.deliveryZones ?? ''} placeholder="Ej. San Agustín Loxicha centro y colonias cercanas" /></label>
+          <label className="check"><input type="checkbox" name="offersPickup" defaultChecked={tenant.offersPickup !== false} /> Pick up / pasar a recoger: sí</label>
+          <label className="check"><input type="checkbox" name="offersDineIn" defaultChecked={!!tenant.offersDineIn} /> Comer dentro del negocio: sí</label>
+          <label>Tiempo estimado de preparación (minutos, opcional)<input name="prepTimeMinutes" type="number" min="1" max="480" step="1" inputMode="numeric" defaultValue={tenant.prepTimeMinutes ?? ''} placeholder="Ej. 20" /></label>
+          <label>Teléfono de contacto para clientes (10 dígitos)<input name="contactPhone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={tenant.contactPhone ?? ''} placeholder="Ej. 951 123 4567" /></label>
+          <label>WhatsApp de contacto para clientes (10 dígitos)<input name="contactWhatsapp" type="tel" inputMode="tel" autoComplete="tel" defaultValue={tenant.contactWhatsapp ?? ''} placeholder="Ej. 951 123 4567" /></label>
+          <p className="muted small">El teléfono y WhatsApp de contacto se muestran públicamente en tu tienda para los botones de llamada/WhatsApp del cliente. Déjalos vacíos si no quieres mostrarlos.</p>
+          <p className="muted small">Métodos de pago que aceptas para estos pedidos:</p>
+          <label className="check"><input type="checkbox" name="pay_efectivo" defaultChecked={(tenant.publicPaymentMethods ?? ['efectivo']).includes('efectivo')} /> Efectivo al recibir el pedido</label>
           <label className="check"><input type="checkbox" name="pay_tarjeta" defaultChecked={(tenant.publicPaymentMethods ?? []).includes('tarjeta')} /> Tarjeta en la terminal de mi negocio</label>
           <label className="check"><input type="checkbox" name="pay_transferencia" defaultChecked={(tenant.publicPaymentMethods ?? []).includes('transferencia')} /> Transferencia directa a mi negocio (yo la verifico)</label>
           <button className="primary">Guardar</button>

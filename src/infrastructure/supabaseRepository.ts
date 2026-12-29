@@ -38,6 +38,12 @@ export interface StoreRow {
   public_description?: string; locality?: string | null;
   is_public?: boolean; is_open?: boolean;
   accepts_public_requests?: boolean; public_payment_methods?: string[];
+  /** Entrega de pedidos de clientes (migración 011). */
+  offers_delivery?: boolean; delivery_fee?: number;
+  delivery_minimum?: number; delivery_zones?: string;
+  offers_pickup?: boolean; offers_dine_in?: boolean;
+  prep_time_minutes?: number | null;
+  contact_phone?: string | null; contact_whatsapp?: string | null;
 }
 export interface BranchRow {
   id: string; store_id: string; name: string; address: string | null;
@@ -84,6 +90,12 @@ export interface OperationRow {
   operation_type: string; channel: string; customer_name?: string;
   customer_phone?: string | null; requested_payment_method?: string | null;
   public_tracking_code?: string | null;
+  /** Flujo del pedido del cliente (migración 011). */
+  fulfillment_type?: string | null;
+  delivery_address?: string | null; delivery_references?: string | null;
+  delivery_fee?: number; table_label?: string | null;
+  acknowledged_at?: string | null; acknowledged_by?: string | null;
+  status_reason?: string;
   status: string; payment_status: string; subtotal: number; discount: number;
   tax: number; total: number; folio: string | null; notes?: string;
   created_by?: string | null; created_at: string;
@@ -94,6 +106,8 @@ export interface OperationItemRow {
   unit_price: number; line_total: number;
   /** Migración 010: variante vendida (id + nombre snapshot). */
   variant_id?: string | null; variant_name?: string | null;
+  /** Nota del cliente por línea (migración 011). */
+  notes?: string;
 }
 export interface PaymentRow {
   id: string; store_id: string; operation_id: string; method: string;
@@ -187,6 +201,9 @@ export function friendlySupabaseError(message: string): string {
     return 'El registro está relacionado con datos de otro establecimiento o ya no existe. Recarga el panel e inténtalo de nuevo.';
   if (m.includes('failed to fetch') || m.includes('network'))
     return 'No se pudo conectar con Supabase. Revisa tu conexión e inténtalo de nuevo.';
+  if (m.includes('does not exist') || m.includes('schema cache')
+      || m.includes('could not find the function'))
+    return 'Esta función aún no está activada en el servidor (falta aplicar la migración correspondiente). No se guardó nada.';
   if (m.includes('jwt') || m.includes('session') || m.includes('not authenticated'))
     return 'Tu sesión expiró. Vuelve a iniciar sesión.';
   return message;
@@ -533,19 +550,52 @@ export async function createOperation(input: {
   return op;
 }
 
-/** Pago de una operación (no venta POS): pago append-only + eje de pago. */
+/**
+ * Cobro registrado de un pedido (RPC migración 011): payments append-only
+ * + eje de pago; efectivo exige caja abierta y genera movimiento de caja
+ * (consistente con confirm_sale del POS). El monto lo pone la base desde
+ * el total de la operación; amount/userId se conservan por compatibilidad.
+ */
 export async function payOperationRemote(input: {
   storeId: string; operationId: string; amount: number; userId: string;
   method?: 'efectivo' | 'tarjeta' | 'transferencia' | 'otro';
-}): Promise<void> {
-  unwrap(await client().from('payments').insert({
-    store_id: input.storeId, operation_id: input.operationId,
-    method: input.method ?? 'efectivo', amount: input.amount,
-    received_by: input.userId,
-  }).select('*').single());
-  unwrap(await client().from('operations')
-    .update({ payment_status: 'pagada' }).eq('id', input.operationId)
-    .select('*').single());
+}): Promise<{
+  operation_id: string; folio: string; payment_status: string;
+  total: number; cash_movement: boolean; idempotent_replay: boolean;
+}> {
+  return unwrap(await client().rpc('register_operation_payment', {
+    p_operation_id: input.operationId,
+    p_method: input.method ?? 'efectivo',
+  }));
+}
+
+/** «Ya lo estoy atendiendo»: registra quién/cuándo y detiene la alarma. */
+export async function acknowledgePublicRequest(
+  operationId: string,
+): Promise<{
+  operation_id: string; folio: string;
+  acknowledged_at: string; acknowledged_by: string;
+  idempotent_replay: boolean;
+}> {
+  return unwrap(await client().rpc('acknowledge_public_request', {
+    p_operation_id: operationId,
+  }));
+}
+
+/**
+ * Pedidos de clientes sin atender para la alarma del panel (consulta
+ * periódica; RLS operations.read limita a la tienda del usuario).
+ */
+export async function listUnacknowledgedOrders(
+  storeId: string,
+): Promise<OperationRow[]> {
+  return unwrap(await client().from('operations').select('*')
+    .eq('store_id', storeId)
+    .eq('channel', 'marketplace')
+    .eq('status', 'solicitada')
+    .is('acknowledged_at', null)
+    .order('created_at', { ascending: true })
+    .limit(50));
 }
 
 export async function refundOperationRemote(operationId: string): Promise<void> {

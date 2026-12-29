@@ -1,6 +1,6 @@
 // Ruta /cuenta — cuenta opcional de cliente de plataforma (Bloque B).
 // El marketplace funciona sin cuenta; con cuenta hay favoritos, historial
-// y seguimiento de las solicitudes enviadas con sesión. La lealtad de cada
+// y seguimiento de los pedidos enviados con sesión. La lealtad de cada
 // negocio NO se muestra aquí todavía: vincularla exige una verificación
 // aprobada (decisión pendiente), no se finge. En demo todo se etiqueta.
 import { useCallback, useEffect, useState } from 'react';
@@ -14,10 +14,14 @@ import {
   type CustomerProfile, type FavoriteStore, type MyRequest,
 } from './account';
 import {
-  ensureMyCustomerProfile, listMyFavoriteStores, listMyRequests,
-  loadDemoFavorites, saveDemoFavorites, setFavorite,
+  cancelMyRequest, ensureMyCustomerProfile, listMyFavoriteStores,
+  listMyRequests, loadDemoFavorites, saveDemoFavorites, setFavorite,
   upsertMyCustomerProfile, type DemoFavorite,
 } from './services';
+import {
+  customerCanCancel, customerWhatsAppMessage, FULFILLMENT_LABELS,
+  isFulfillmentType, telLink, whatsappLink,
+} from '../../domain/orderFlow';
 import '../../presentation/styles.css';
 import './cuenta.css';
 
@@ -56,7 +60,7 @@ function DemoAccount() {
           Este entorno no está conectado a Supabase, así que no hay cuentas
           reales aquí. Tus favoritos de ejemplo se guardan solo en este
           navegador; el historial y el seguimiento reales aparecen cuando la
-          app está conectada y envías solicitudes con tu sesión iniciada.
+          app está conectada y envías pedidos con tu sesión iniciada.
         </p>
         <h2>Mis favoritos (ejemplo)</h2>
         {favorites.length === 0 ? (
@@ -74,8 +78,8 @@ function DemoAccount() {
             }}>Quitar</button>
           </div>
         ))}
-        <h2>Mis solicitudes</h2>
-        <p className="muted">En la demostración no se guarda ninguna solicitud
+        <h2>Mis pedidos</h2>
+        <p className="muted">En la demostración no se guarda ningún pedido
           real, así que no hay historial que mostrar.</p>
       </section>
     </main>
@@ -122,8 +126,8 @@ function AccountAuth() {
         <h1>Mi cuenta</h1>
         <p className="muted">
           La cuenta es <strong>opcional</strong>: puedes ver tiendas y enviar
-          solicitudes sin cuenta. Con cuenta guardas tus tiendas favoritas y
-          ves el historial y seguimiento de las solicitudes que envíes con
+          pedidos sin cuenta. Con cuenta guardas tus tiendas favoritas y
+          ves el historial y seguimiento de los pedidos que envíes con
           sesión iniciada. Es una cuenta de cliente: no da acceso al panel de
           ningún negocio.
         </p>
@@ -175,6 +179,7 @@ function AccountHome({ userId, email, metadataName }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [cancellingFolio, setCancellingFolio] = useState<string | null>(null);
 
   const fetchAll = useCallback(() => Promise.all([
     ensureMyCustomerProfile(userId, metadataName),
@@ -199,6 +204,37 @@ function AccountHome({ userId, email, metadataName }: {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [fetchAll]);
+
+  // Historial vivo: consulta periódica silenciosa de estados (sin fingir
+  // push); si falla, se conserva lo último cargado.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      listMyRequests()
+        .then((loaded) => setRequests(loaded))
+        .catch(() => undefined);
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const cancelRequest = async (req: MyRequest) => {
+    if (!window.confirm(
+      `¿Cancelar tu pedido ${req.folio} de ${req.storeName}? Solo se puede porque el negocio aún no lo acepta.`)) {
+      return;
+    }
+    setCancellingFolio(req.folio);
+    setError('');
+    try {
+      await cancelMyRequest(req.trackingCode);
+      setRequests(await listMyRequests());
+      setNotice(`Pedido ${req.folio} cancelado.`);
+    } catch (err) {
+      setError(err instanceof Error
+        ? err.message : 'No se pudo cancelar el pedido.');
+      listMyRequests().then(setRequests).catch(() => undefined);
+    } finally {
+      setCancellingFolio(null);
+    }
+  };
 
   const load = () => {
     setLoading(true);
@@ -230,7 +266,7 @@ function AccountHome({ userId, email, metadataName }: {
     try {
       await upsertMyCustomerProfile(userId, next);
       setProfile(next);
-      setNotice('Perfil guardado. Tu nombre y teléfono se usan para llenar tus solicitudes más rápido.');
+      setNotice('Perfil guardado. Tu nombre y teléfono se usan para llenar tus pedidos más rápido.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar tu perfil.');
     }
@@ -265,7 +301,7 @@ function AccountHome({ userId, email, metadataName }: {
               <label>Teléfono (10 dígitos)
                 <input name="phone" type="tel" inputMode="tel" autoComplete="tel"
                   defaultValue={profile?.phone ?? ''} placeholder="Ej. 951 123 4567" />
-                <small>Solo lo verá el negocio cuando envíes una solicitud.</small>
+                <small>Solo lo verá el negocio cuando envíes un pedido.</small>
               </label>
               <button className="primary">Guardar perfil</button>
             </form>
@@ -296,38 +332,72 @@ function AccountHome({ userId, email, metadataName }: {
             ))}
 
             <div className="row spread">
-              <h2>Mis solicitudes</h2>
+              <h2>Mis pedidos</h2>
               <button type="button" onClick={load}>Actualizar</button>
             </div>
             {requests.length === 0 ? (
               <p className="muted">
-                Aún no hay solicitudes en tu cuenta. Las que envíes con sesión
-                iniciada aparecerán aquí con su seguimiento. Las enviadas sin
-                cuenta se consultan con su código de seguimiento en la tienda.
+                Aún no hay pedidos en tu cuenta. Los que envíes con sesión
+                iniciada aparecerán aquí con su seguimiento en vivo. Los
+                enviados sin cuenta se consultan con su código de
+                seguimiento en la tienda.
               </p>
             ) : requests.map((req) => (
               <article key={req.folio} className="cuenta-request">
                 <div className="row spread">
                   <strong>{req.storeName}</strong>
-                  <span className="badge">{requestStatusLabel(req.status)}</span>
+                  <span className="badge">
+                    {requestStatusLabel(req.status, req.fulfillmentType)}
+                  </span>
                 </div>
                 <p className="muted small">
-                  Folio {req.folio} · {fmtDate(req.createdAt)} · {money(req.total)}
+                  Folio {req.folio} · {fmtDate(req.createdAt)}
+                  {isFulfillmentType(req.fulfillmentType)
+                    ? ` · ${FULFILLMENT_LABELS[req.fulfillmentType]}` : ''}
+                  {' '}· Subtotal {money(req.subtotal)}
+                  {req.deliveryFee > 0
+                    ? ` · Envío ${money(req.deliveryFee)}` : ''}
+                  {' '}· Total {money(req.total)}
                   {' '}· {paymentStatusLabel(req.paymentStatus)}
                 </p>
+                {req.statusReason && (
+                  <p className="small">Motivo: <strong>{req.statusReason}</strong></p>
+                )}
                 {req.items.length > 0 && (
                   <ul className="cuenta-items">
                     {req.items.map((item, i) => (
                       <li key={`${item.name}-${i}`}>
-                        {item.quantity} × {item.name}{item.variantName ? ` · ${item.variantName}` : ''} — {money(item.quantity * item.unitPrice)}
+                        {item.quantity} × {item.name}{item.variantName ? ` · ${item.variantName}` : ''}{item.note ? ` (nota: ${item.note})` : ''} — {money(item.quantity * item.unitPrice)}
                       </li>
                     ))}
                   </ul>
                 )}
-                <p className="small">
-                  <Link to={`/marketplace/${req.storeSlug}`}>Ver tienda</Link>
+                <p className="small cuenta-request-actions">
+                  <Link to={`/marketplace/${req.storeSlug}`}>Ver tienda y seguimiento</Link>
+                  {telLink(req.contactPhone) && (
+                    <a href={telLink(req.contactPhone) ?? undefined}>
+                      Llamar al negocio
+                    </a>
+                  )}
+                  {whatsappLink(req.contactWhatsapp,
+                    customerWhatsAppMessage(req.storeName, req.folio)) && (
+                    <a target="_blank" rel="noreferrer"
+                      href={whatsappLink(req.contactWhatsapp,
+                        customerWhatsAppMessage(req.storeName, req.folio))
+                        ?? undefined}>
+                      WhatsApp al negocio
+                    </a>
+                  )}
+                  {customerCanCancel(req.status) && req.trackingCode && (
+                    <button type="button" className="danger"
+                      disabled={cancellingFolio === req.folio}
+                      onClick={() => void cancelRequest(req)}>
+                      {cancellingFolio === req.folio
+                        ? 'Cancelando…' : 'Cancelar pedido'}
+                    </button>
+                  )}
                   {req.trackingCode && (
-                    <span className="muted"> · Código de seguimiento: {req.trackingCode}</span>
+                    <span className="muted">Código: {req.trackingCode}</span>
                   )}
                 </p>
               </article>

@@ -4,6 +4,7 @@ import PanelApp, { type PanelTabKey } from "../../presentation/PanelApp";
 import { Icon } from "../../shared/icons";
 import { panelModuleById } from "../../modules/registry";
 import { moduleLabel, moduleShortLabel, type PanelModuleDef } from "../../shared/panel";
+import { PedidosAlarm } from "../../modules/pedidos";
 
 export type PanelTab = PanelTabKey;
 
@@ -54,6 +55,7 @@ export function DashboardLayout({
   const [activeTab, setActiveTab] = useState<PanelTab>("dashboard");
   const [signingOut, setSigningOut] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [panelReload, setPanelReload] = useState(0);
 
   const isOwnerOrAdmin = userRole === "owner" || userRole === "admin";
   const visibleItems = NAV_ITEMS.filter(
@@ -149,8 +151,16 @@ export function DashboardLayout({
         </header>
 
         <main className="dashboard-content">
+          <PedidosAlarm
+            mode="real"
+            storeId={storeId}
+            onOpenOrders={() => {
+              goTo("gastronomia");
+              setPanelReload((n) => n + 1);
+            }}
+          />
           <PanelApp
-            key={`${storeId}-${activeTab}`}
+            key={`${storeId}-${activeTab}-${panelReload}`}
             embedded
             hideNav
             storeId={storeId}

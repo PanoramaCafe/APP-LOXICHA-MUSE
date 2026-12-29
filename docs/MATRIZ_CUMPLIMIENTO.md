@@ -146,3 +146,17 @@ real MUSE APP.
   migración 010 y republicar; aún no cargado en producción.
 - Verificado en local: 76/76 pruebas unitarias, SQL embebido
   (menu_variants + Personas/A/RLS) e `install.sql` regenerado.
+
+## Actualización 2026-12-29 — Flujo del pedido del cliente
+
+- Construido en local: configuración de entrega, carrito/checkout,
+  bandeja con estado `lista`, seguimiento en vivo por código e historial,
+  alarma persistente con registro de atención, cobro conectado a caja y
+  cliente privado vinculado al aceptar. Migración 011 e `install.sql`
+  regenerado; **sin aplicar ni republicar** todavía.
+- Verificado en local: 91/91 pruebas unitarias, lint 0 errores, build con
+  base `/APP-LOXICHA-MUSE/`, SQL embebido (migraciones e `install.sql`)
+  con `order_flow_tests.sql`.
+- Límites honestos: sin pasarela, sin push con panel cerrado (alarma con
+  panel abierto y sonido activado por el usuario), zonas en texto sin
+  mapas/rutas/repartidores, modificadores cobrables en Bloque D.

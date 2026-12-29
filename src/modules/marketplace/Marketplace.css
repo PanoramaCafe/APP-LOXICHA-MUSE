@@ -374,3 +374,97 @@
 }
 .market-variant-row.unavailable { opacity: 0.6; }
 .market-variant-info small { color: var(--tinta-tenue); font-weight: 700; }
+
+/* Flujo del pedido del cliente: entrega, notas, resumen y seguimiento */
+.market-delivery-info { color: var(--tinta-suave); margin: var(--e2) 0 0; }
+.market-contact-actions {
+  display: flex; flex-wrap: wrap; gap: var(--e3); margin: var(--e3) 0 0;
+}
+.market-contact-actions .market-secondary-btn { text-decoration: none; }
+.market-cart-conflict {
+  background: var(--ambar-fondo); border: 1px solid var(--ambar);
+  border-radius: var(--radio-lg); padding: var(--e5); margin-top: var(--e6);
+}
+.market-cart-conflict p { margin: var(--e2) 0 0; }
+.market-primary-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: var(--toque); padding: 0 var(--e5);
+  border: none; border-radius: var(--radio-pill); cursor: pointer;
+  background: var(--cafe-800); color: #fff; font: inherit; font-weight: 800;
+  text-decoration: none;
+}
+.market-line-note { margin-top: var(--e2); }
+.market-line-note input {
+  width: 100%; min-height: var(--toque); padding: 0 var(--e3); font: inherit;
+  border: 1px solid var(--linea-suave); border-radius: var(--radio);
+  background: var(--papel); color: var(--tinta);
+}
+.market-payment-option:has(input:checked) {
+  border-color: var(--cafe-700); background: var(--cafe-100);
+}
+.market-order-summary { margin-top: var(--e5); }
+.market-summary-total { font-size: var(--texto-lg); }
+.market-order-status {
+  border: 1px solid var(--linea-suave); border-radius: var(--radio-lg);
+  padding: var(--e5); margin-top: var(--e4); background: var(--papel);
+}
+.market-order-status-head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: var(--e3); flex-wrap: wrap;
+}
+.market-order-status-head div { display: flex; flex-direction: column; }
+.market-order-status-head small { color: var(--tinta-suave); }
+.market-status-badge {
+  background: var(--cafe-100); color: var(--cafe-800); font-weight: 800;
+  border-radius: var(--radio-pill); padding: var(--e1) var(--e4);
+  min-height: var(--toque); display: inline-flex; align-items: center;
+}
+.market-timeline {
+  list-style: none; margin: var(--e5) 0; padding: 0;
+  display: grid; gap: var(--e3);
+}
+.market-timeline li {
+  display: flex; align-items: center; gap: var(--e3);
+  color: var(--tinta-suave); min-height: var(--toque);
+}
+.market-timeline-dot {
+  width: 18px; height: 18px; border-radius: 50%; flex: none;
+  border: 3px solid var(--linea); background: var(--papel);
+}
+.market-timeline li.done { color: var(--tinta); }
+.market-timeline li.done .market-timeline-dot {
+  border-color: var(--verde); background: var(--verde);
+}
+.market-timeline li.current { color: var(--cafe-800); font-weight: 800; }
+.market-timeline li.current .market-timeline-dot {
+  border-color: var(--cafe-800); background: var(--cafe-100);
+  box-shadow: 0 0 0 5px var(--cafe-100);
+}
+.market-order-items { list-style: none; margin: 0; padding: 0; }
+.market-order-items li {
+  display: flex; justify-content: space-between; gap: var(--e3);
+  padding: var(--e2) 0; border-bottom: 1px solid var(--linea-suave);
+}
+.market-order-items span { display: flex; flex-direction: column; }
+.market-order-items small { color: var(--tinta-suave); }
+.market-danger-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: var(--toque); padding: 0 var(--e5); margin-top: var(--e4);
+  border: 1px solid var(--rojo); border-radius: var(--radio-pill);
+  background: var(--papel); color: var(--rojo);
+  font: inherit; font-weight: 800; cursor: pointer;
+}
+.market-danger-btn:disabled { opacity: .6; cursor: wait; }
+.market-cancel-box {
+  border: 1px solid var(--rojo); border-radius: var(--radio);
+  padding: var(--e4); margin-top: var(--e4); display: grid; gap: var(--e3);
+}
+.market-cancel-box label {
+  display: flex; flex-direction: column; gap: var(--e1); font-weight: 600;
+}
+.market-cancel-box input {
+  min-height: 52px; padding: 0 var(--e4); font: inherit;
+  border: 1px solid var(--linea); border-radius: var(--radio);
+  background: var(--papel); color: var(--tinta);
+}
+.market-cancel-box .market-danger-btn { margin-top: 0; }

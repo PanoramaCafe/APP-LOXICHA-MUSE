@@ -791,3 +791,25 @@ La auditoría podrá considerarse cerrada cuando:
   líneas con variante de otra tienda; snapshot de nombre para historial.
 - Pendiente: aplicar 010 al proyecto real y verificar con cuentas
   owner/staff/cliente/anon contra PostgREST. Seguridad sigue sin certificar.
+
+## Actualización 2026-12-29 — Seguridad del flujo del pedido (migración 011, sin aplicar)
+
+- Precios, variantes, disponibilidad, forma de entrega, método de pago,
+  mínimo y costo de envío se validan/calculan en servidor desde BD; el
+  cliente nunca manda precios ni envío. Teléfono MX normalizado a 10
+  dígitos; dirección obligatoria solo a domicilio y no se guarda en otras
+  entregas; notas/referencias/mesa acotadas.
+- Vista pública solo suma datos que el cliente necesita (entregas, envío,
+  mínimo, zonas, tiempo, contacto público que el dueño configura con
+  aviso). Seguimiento por código no devuelve nombre ni teléfono del
+  cliente; código incorrecto devuelve nulo. Auditoría sin teléfono ni
+  dirección.
+- RPC del negocio solo para `authenticated` con permiso: atender alarma
+  (registro anti-falsificación: una vez, por `auth.uid()`, hora actual),
+  transiciones con motivo obligatorio al rechazar/cancelar pedidos de
+  clientes, cobro con `operations.write` + `sales.write` (efectivo exige
+  caja abierta; movimiento de caja consistente con POS) y reversión al
+  cancelar pagado. Anon sigue sin tablas base.
+- Pendiente: aplicar 011 al proyecto real y verificar con cuentas
+  owner/admin/staff/cliente/anon contra PostgREST. Sin pasarela y sin push
+  con panel cerrado, sin fingirlos.

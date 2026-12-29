@@ -9,7 +9,11 @@ const store = (patch: Partial<MarketStore>): MarketStore => ({
   id: patch.slug ?? 'x', slug: 'x', name: 'Tienda', accentColor: null,
   sector: 'cafeteria', municipality: 'San Agustín Loxicha', locality: null,
   state: 'Oaxaca', description: '', schedule: null, isOpen: true,
-  acceptsPublicRequests: true, paymentMethods: ['efectivo'], ...patch,
+  acceptsPublicRequests: true, paymentMethods: ['efectivo'],
+    offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
+    deliveryZones: '', offersPickup: true, offersDineIn: false,
+    prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
+  ...patch,
 });
 
 const STORES: MarketStore[] = [

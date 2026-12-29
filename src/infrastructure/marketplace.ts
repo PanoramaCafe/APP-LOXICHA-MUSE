@@ -7,6 +7,16 @@ import type { PublicPaymentMethod } from '../domain/types';
 import {
   FOOD_SECTORS, isFoodSector, normalizeSector,
 } from '../shared/catalogLabels';
+import {
+  FULFILLMENT_LABELS, FULFILLMENT_SHORT_LABELS, customerStatusLabel,
+  isFulfillmentType, readyLabel, type FulfillmentType,
+} from '../domain/orderFlow';
+
+export {
+  FULFILLMENT_LABELS, FULFILLMENT_SHORT_LABELS, customerStatusLabel,
+  isFulfillmentType, readyLabel,
+};
+export type { FulfillmentType };
 
 export { FOOD_SECTORS, isFoodSector };
 
@@ -27,7 +37,35 @@ export interface MarketStore {
   /** Opt-in del negocio para recibir solicitudes (migración 008). */
   acceptsPublicRequests: boolean;
   paymentMethods: PublicPaymentMethod[];
+  /** Entrega de pedidos (migración 011): solo se ofrece lo activado. */
+  offersDelivery: boolean;
+  deliveryFee: number;
+  deliveryMinimum: number;
+  deliveryZones: string;
+  offersPickup: boolean;
+  offersDineIn: boolean;
+  prepTimeMinutes: number | null;
+  contactPhone: string | null;
+  contactWhatsapp: string | null;
 }
+
+/** Formas de entrega que esta tienda ofrece, en orden de presentación. */
+export function offeredFulfillments(store: MarketStore): FulfillmentType[] {
+  const offered: FulfillmentType[] = [];
+  if (store.offersDelivery) offered.push('domicilio');
+  if (store.offersPickup) offered.push('recoger');
+  if (store.offersDineIn) offered.push('comer_dentro');
+  return offered;
+}
+
+export const storeOffersFulfillment = (
+  store: MarketStore, fulfillment: FulfillmentType,
+): boolean => offeredFulfillments(store).includes(fulfillment);
+
+/** Costo de envío que se muestra/cobra según la entrega elegida. */
+export const deliveryFeeFor = (
+  store: MarketStore, fulfillment: FulfillmentType | '',
+): number => (fulfillment === 'domicilio' ? store.deliveryFee : 0);
 
 export interface MarketCategory {
   id: string;
@@ -193,8 +231,8 @@ export const PAYMENT_METHOD_LABELS: Record<PublicPaymentMethod, string> = {
 
 /** Explicación honesta: en la app no se cobra nada. */
 export const PAYMENT_METHOD_DESCRIPTIONS: Record<PublicPaymentMethod, string> = {
-  efectivo: 'Pagas en efectivo al recoger tu pedido en el negocio.',
-  tarjeta: 'Pagas con tu tarjeta en la terminal física del negocio al recoger. Nunca te pediremos los datos de tu tarjeta en esta app.',
+  efectivo: 'Pagas en efectivo al recibir tu pedido (en tu domicilio, al recoger o en tu mesa).',
+  tarjeta: 'Pagas con tu tarjeta en la terminal física del negocio al recibir tu pedido. Nunca te pediremos los datos de tu tarjeta en esta app.',
   transferencia: 'Transfieres directamente al negocio y el negocio verifica el pago. La app no procesa la transferencia.',
 };
 
@@ -215,7 +253,8 @@ export function normalizePaymentMethods(value: unknown): PublicPaymentMethod[] {
 /** ¿Se puede enviar una solicitud a esta tienda ahora mismo? */
 export function canRequestFromStore(store: MarketStore): boolean {
   return store.isOpen && store.acceptsPublicRequests
-    && store.paymentMethods.length > 0;
+    && store.paymentMethods.length > 0
+    && offeredFulfillments(store).length > 0;
 }
 
 // Carrito y validación de la solicitud pública (lógica pura, probada) --------
@@ -225,6 +264,91 @@ export interface CartLine {
   /** Variante elegida; null/ausente solo en productos sin variantes. */
   variantId?: string | null;
   quantity: number;
+  /** Nota para el negocio («sin cebolla»), máximo 200 caracteres. */
+  note?: string;
+}
+
+export const MAX_NOTE_LENGTH = 200;
+
+/** Nota de una línea del carrito (recortada a lo que acepta la RPC). */
+export function setCartNote(
+  cart: CartLine[], productId: string, note: string,
+  variantId?: string | null,
+): CartLine[] {
+  const clean = note.slice(0, MAX_NOTE_LENGTH);
+  return cart.map((l) => (sameLine(l, productId, variantId)
+    ? { ...l, note: clean } : l));
+}
+
+/**
+ * Carrito de UNA sola tienda, persistido en el navegador: si la persona
+ * entra a otra tienda con productos de la anterior, la UI pide confirmar
+ * vaciarlo antes de agregar (nunca se mezclan tiendas en un pedido).
+ */
+export interface StoredCart {
+  storeSlug: string;
+  storeName: string;
+  lines: CartLine[];
+}
+
+export const CART_STORAGE_KEY = 'app-restaurante-carrito-v1';
+
+export function parseStoredCart(raw: string | null): StoredCart | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredCart>;
+    if (typeof parsed.storeSlug !== 'string' || !parsed.storeSlug
+        || !Array.isArray(parsed.lines)) return null;
+    const lines = parsed.lines
+      .filter((l): l is CartLine => Boolean(l)
+        && typeof l.productId === 'string'
+        && Number.isInteger(l.quantity) && l.quantity > 0)
+      .slice(0, MAX_CART_LINES)
+      .map((l) => ({
+        productId: l.productId,
+        variantId: typeof l.variantId === 'string' ? l.variantId : null,
+        quantity: Math.min(l.quantity, MAX_CART_QUANTITY),
+        note: typeof l.note === 'string'
+          ? l.note.slice(0, MAX_NOTE_LENGTH) : undefined,
+      }));
+    if (lines.length === 0) return null;
+    return {
+      storeSlug: parsed.storeSlug,
+      storeName: typeof parsed.storeName === 'string'
+        ? parsed.storeName : parsed.storeSlug,
+      lines,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function loadStoredCart(): StoredCart | null {
+  try {
+    return parseStoredCart(localStorage.getItem(CART_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredCart(cart: StoredCart | null): void {
+  try {
+    if (!cart || cart.lines.length === 0) {
+      localStorage.removeItem(CART_STORAGE_KEY);
+    } else {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    }
+  } catch {
+    // Sin almacenamiento el carrito sigue funcionando en memoria.
+  }
+}
+
+/** ¿Hay que confirmar vaciar el carrito de otra tienda antes de agregar? */
+export function cartConflict(
+  stored: StoredCart | null, storeSlug: string,
+): StoredCart | null {
+  return stored && stored.storeSlug !== storeSlug && stored.lines.length > 0
+    ? stored : null;
 }
 
 const sameLine = (l: CartLine, productId: string, variantId?: string | null) =>
@@ -295,6 +419,11 @@ export interface PublicRequestInput {
   cart: CartLine[];
   products: MarketProduct[];
   store: MarketStore;
+  /** Forma de entrega elegida; '' = aún no elige (checkout nuevo). */
+  fulfillmentType?: FulfillmentType | '';
+  deliveryAddress?: string;
+  deliveryReferences?: string;
+  tableLabel?: string;
 }
 
 /** Errores en español, en el mismo orden en que se muestran. [] = válido. */
@@ -303,13 +432,13 @@ export function validatePublicRequest(input: PublicRequestInput): string[] {
   if (!input.store.isOpen) {
     errors.push('La tienda está cerrada en este momento.');
   } else if (!input.store.acceptsPublicRequests) {
-    errors.push('Esta tienda aún no acepta solicitudes en línea.');
+    errors.push('Esta tienda aún no acepta pedidos en línea.');
   }
   if (input.cart.length === 0) {
-    errors.push('Agrega al menos un producto a tu solicitud.');
+    errors.push('Agrega al menos un producto a tu pedido.');
   }
   if (input.cart.length > MAX_CART_LINES) {
-    errors.push(`La solicitud puede incluir hasta ${MAX_CART_LINES} productos distintos.`);
+    errors.push(`El pedido puede incluir hasta ${MAX_CART_LINES} productos distintos.`);
   }
   if (input.cart.some((l) => !Number.isInteger(l.quantity)
       || l.quantity < 1 || l.quantity > MAX_CART_QUANTITY)) {
@@ -330,12 +459,38 @@ export function validatePublicRequest(input: PublicRequestInput): string[] {
   })) {
     errors.push('Un producto o variante ya no está disponible. Actualiza tu carrito.');
   }
-  const total = cartTotal(input.cart, input.products);
-  if (input.cart.length > 0 && total <= 0) {
-    errors.push('El total de la solicitud debe ser mayor que cero.');
+  if (input.cart.some((l) => (l.note ?? '').length > MAX_NOTE_LENGTH)) {
+    errors.push('La nota de cada producto puede tener hasta 200 caracteres.');
+  }
+  const subtotal = cartTotal(input.cart, input.products);
+  const fulfillment = input.fulfillmentType ?? '';
+  if (fulfillment !== '' && !storeOffersFulfillment(input.store, fulfillment)) {
+    errors.push('Esta tienda no ofrece esa forma de entrega. Elige otra de las opciones disponibles.');
+  }
+  if (fulfillment === 'domicilio') {
+    const address = (input.deliveryAddress ?? '').trim()
+      .replace(/\s+/g, ' ');
+    if (address.length < 8 || address.length > 300) {
+      errors.push('Escribe la dirección de entrega completa (calle, número y colonia).');
+    }
+    if ((input.deliveryReferences ?? '').length > 300) {
+      errors.push('Las referencias pueden tener hasta 300 caracteres.');
+    }
+    if (input.cart.length > 0 && subtotal < input.store.deliveryMinimum) {
+      errors.push(
+        `El pedido mínimo para envío a domicilio es de $${input.store.deliveryMinimum.toFixed(2)} en productos. Agrega más productos o elige otra forma de entrega.`);
+    }
+  }
+  if (fulfillment === 'comer_dentro'
+      && (input.tableLabel ?? '').length > 60) {
+    errors.push('La mesa indicada puede tener hasta 60 caracteres.');
+  }
+  const total = subtotal + deliveryFeeFor(input.store, fulfillment);
+  if (input.cart.length > 0 && subtotal <= 0) {
+    errors.push('El total del pedido debe ser mayor que cero.');
   }
   if (total > MAX_REQUEST_TOTAL) {
-    errors.push('La solicitud supera el máximo en línea de $50,000.00. Contacta directamente al negocio.');
+    errors.push('El pedido supera el máximo en línea de $50,000.00. Contacta directamente al negocio.');
   }
   const name = input.customerName.trim().replace(/\s+/g, ' ');
   if (name.length < 2 || name.length > 80) {
@@ -347,7 +502,7 @@ export function validatePublicRequest(input: PublicRequestInput): string[] {
   if (!isPublicPaymentMethod(input.paymentMethod)) {
     errors.push('Elige un método de pago.');
   } else if (!input.store.paymentMethods.includes(input.paymentMethod)) {
-    errors.push('La tienda no acepta ese método de pago para solicitudes en línea.');
+    errors.push('La tienda no acepta ese método de pago para pedidos en línea.');
   }
   return errors;
 }
@@ -355,7 +510,10 @@ export function validatePublicRequest(input: PublicRequestInput): string[] {
 export interface PublicRequestResult {
   folio: string;
   trackingCode: string;
+  subtotal: number;
+  deliveryFee: number;
   total: number;
+  fulfillmentType: FulfillmentType | null;
   status: string;
   paymentStatus: string;
   storeName: string;
@@ -363,18 +521,39 @@ export interface PublicRequestResult {
   idempotentReplay: boolean;
 }
 
+export interface PublicRequestStatusItem {
+  name: string;
+  variantName?: string;
+  note?: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
 export interface PublicRequestStatus {
   folio: string;
   status: string;
+  statusReason: string;
   paymentStatus: string;
+  subtotal: number;
+  deliveryFee: number;
   total: number;
   storeName: string;
   storeSlug: string;
   paymentMethod: PublicPaymentMethod | null;
+  fulfillmentType: FulfillmentType | null;
+  deliveryAddress: string | null;
+  deliveryReferences: string | null;
+  tableLabel: string | null;
+  prepTimeMinutes: number | null;
+  contactPhone: string | null;
+  contactWhatsapp: string | null;
   createdAt: string;
+  updatedAt: string;
+  items: PublicRequestStatusItem[];
 }
 
-/** Parámetros exactos de la RPC; nunca se manda ningún precio. */
+/** Parámetros exactos de la RPC; nunca se manda ningún precio ni envío. */
 export function buildPublicRequestPayload(input: {
   storeSlug: string;
   customerName: string;
@@ -382,7 +561,12 @@ export function buildPublicRequestPayload(input: {
   paymentMethod: PublicPaymentMethod;
   cart: CartLine[];
   idempotencyKey: string;
+  fulfillmentType?: FulfillmentType;
+  deliveryAddress?: string;
+  deliveryReferences?: string;
+  tableLabel?: string;
 }): Record<string, unknown> {
+  const fulfillment = input.fulfillmentType ?? 'recoger';
   return {
     p_store_slug: input.storeSlug,
     p_customer_name: input.customerName.trim().replace(/\s+/g, ' '),
@@ -392,16 +576,32 @@ export function buildPublicRequestPayload(input: {
       product_id: l.productId,
       ...(l.variantId ? { variant_id: l.variantId } : {}),
       quantity: l.quantity,
+      ...((l.note ?? '').trim()
+        ? { note: (l.note ?? '').trim().replace(/\s+/g, ' ') } : {}),
     })),
     p_idempotency_key: input.idempotencyKey,
+    p_fulfillment_type: fulfillment,
+    p_delivery_address: fulfillment === 'domicilio'
+      ? (input.deliveryAddress ?? '').trim().replace(/\s+/g, ' ') : '',
+    p_delivery_references: fulfillment === 'domicilio'
+      ? (input.deliveryReferences ?? '').trim().replace(/\s+/g, ' ') : '',
+    p_table_label: fulfillment === 'comer_dentro'
+      ? (input.tableLabel ?? '').trim().replace(/\s+/g, ' ') : '',
   };
 }
 
 export function mapPublicRequestResult(row: Row): PublicRequestResult {
+  const total = num(row.total);
+  const deliveryFee = num(row.delivery_fee);
   return {
     folio: str(row.folio),
     trackingCode: str(row.tracking_code),
-    total: num(row.total),
+    subtotal: row.subtotal === undefined
+      ? Math.round((total - deliveryFee) * 100) / 100 : num(row.subtotal),
+    deliveryFee,
+    total,
+    fulfillmentType: isFulfillmentType(row.fulfillment_type)
+      ? row.fulfillment_type : null,
     status: str(row.status) || 'solicitada',
     paymentStatus: str(row.payment_status) || 'pendiente',
     storeName: str(row.store_name),
@@ -411,16 +611,49 @@ export function mapPublicRequestResult(row: Row): PublicRequestResult {
 }
 
 export function mapPublicRequestStatus(row: Row): PublicRequestStatus {
+  const total = num(row.total);
+  const deliveryFee = num(row.delivery_fee);
+  const items = Array.isArray(row.items) ? row.items : [];
   return {
     folio: str(row.folio),
     status: str(row.status),
+    statusReason: str(row.status_reason),
     paymentStatus: str(row.payment_status),
-    total: num(row.total),
+    subtotal: row.subtotal === undefined
+      ? Math.round((total - deliveryFee) * 100) / 100 : num(row.subtotal),
+    deliveryFee,
+    total,
     storeName: str(row.store_name),
     storeSlug: str(row.store_slug),
     paymentMethod: isPublicPaymentMethod(row.payment_method)
       ? row.payment_method : null,
+    fulfillmentType: isFulfillmentType(row.fulfillment_type)
+      ? row.fulfillment_type : null,
+    deliveryAddress: strOrNull(row.delivery_address),
+    deliveryReferences: strOrNull(row.delivery_references),
+    tableLabel: strOrNull(row.table_label),
+    prepTimeMinutes: row.prep_time_minutes === null
+        || row.prep_time_minutes === undefined
+      ? null : num(row.prep_time_minutes),
+    contactPhone: strOrNull(row.contact_phone),
+    contactWhatsapp: strOrNull(row.contact_whatsapp),
     createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+    items: items.map((item) => {
+      const r = (item ?? {}) as Row;
+      const quantity = num(r.quantity);
+      const unitPrice = num(r.unit_price);
+      return {
+        name: str(r.name),
+        variantName: str(r.variant_name) || undefined,
+        note: str(r.note) || undefined,
+        quantity,
+        unitPrice,
+        lineTotal: r.line_total === undefined
+          ? Math.round(quantity * unitPrice * 100) / 100
+          : num(r.line_total),
+      };
+    }),
   };
 }
 
@@ -616,6 +849,19 @@ export function mapMarketStore(row: Row): MarketStore {
     // solicitudes hasta que el servidor las exponga (nada se finge).
     acceptsPublicRequests: row.accepts_public_requests === true,
     paymentMethods: normalizePaymentMethods(row.public_payment_methods),
+    // Sin la migración 011: solo recoger (comportamiento anterior), sin
+    // inventar envíos, costos ni contacto.
+    offersDelivery: row.offers_delivery === true,
+    deliveryFee: Math.max(0, num(row.delivery_fee)),
+    deliveryMinimum: Math.max(0, num(row.delivery_minimum)),
+    deliveryZones: str(row.delivery_zones),
+    offersPickup: row.offers_pickup !== false,
+    offersDineIn: row.offers_dine_in === true,
+    prepTimeMinutes: row.prep_time_minutes === null
+        || row.prep_time_minutes === undefined
+      ? null : num(row.prep_time_minutes),
+    contactPhone: strOrNull(row.contact_phone),
+    contactWhatsapp: strOrNull(row.contact_whatsapp),
   };
 }
 
@@ -791,6 +1037,10 @@ export async function submitPublicRequest(input: {
   paymentMethod: PublicPaymentMethod;
   cart: CartLine[];
   idempotencyKey: string;
+  fulfillmentType: FulfillmentType;
+  deliveryAddress?: string;
+  deliveryReferences?: string;
+  tableLabel?: string;
 }): Promise<PublicRequestResult> {
   const { data, error } = await requireClient()
     .rpc('create_public_request', buildPublicRequestPayload(input));
@@ -808,6 +1058,20 @@ export async function fetchPublicRequestStatus(
   return data ? mapPublicRequestStatus(data as Row) : null;
 }
 
+/** Cancelación del cliente por código; la RPC solo permite en solicitada. */
+export async function cancelPublicRequest(
+  trackingCode: string, reason = '',
+): Promise<{ folio: string; status: string }> {
+  const { data, error } = await requireClient()
+    .rpc('cancel_public_request', {
+      p_tracking_code: trackingCode.trim(),
+      p_reason: reason.trim(),
+    });
+  if (error) throw error;
+  const row = (data ?? {}) as Row;
+  return { folio: str(row.folio), status: str(row.status) || 'cancelada' };
+}
+
 // Datos de demostración (solo sin Supabase; siempre etiquetados) -------------
 
 export const DEMO_MARKET_STORES: MarketStore[] = [
@@ -819,6 +1083,10 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     schedule: 'Lun a sáb, 8:00 a 20:00', isOpen: true,
     acceptsPublicRequests: true,
     paymentMethods: ['efectivo', 'tarjeta', 'transferencia'],
+    offersDelivery: true, deliveryFee: 25, deliveryMinimum: 80,
+    deliveryZones: 'San Agustín Loxicha centro (ejemplo)', offersPickup: true,
+    offersDineIn: true, prepTimeMinutes: 20,
+    contactPhone: '9510000000', contactWhatsapp: '9510000000',
   },
   {
     id: 'demo-papeleria', slug: 'papeleria-ejemplo', name: 'Papelería La Esquina (ejemplo)',
@@ -827,6 +1095,9 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     description: 'Útiles escolares, copias e impresiones. Tienda de ejemplo.',
     schedule: 'Lun a vie, 9:00 a 18:00', isOpen: true,
     acceptsPublicRequests: true, paymentMethods: ['efectivo', 'transferencia'],
+    offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
+    deliveryZones: '', offersPickup: true, offersDineIn: false,
+    prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
   },
   {
     id: 'demo-abarrotes', slug: 'abarrotes-ejemplo', name: 'Abarrotes Doña Mary (ejemplo)',
@@ -835,6 +1106,9 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     description: 'Despensa y productos de la región. Tienda de ejemplo.',
     schedule: 'Todos los días, 7:00 a 21:00', isOpen: false,
     acceptsPublicRequests: true, paymentMethods: ['efectivo'],
+    offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
+    deliveryZones: '', offersPickup: true, offersDineIn: false,
+    prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
   },
   {
     id: 'demo-dental', slug: 'dental-ejemplo', name: 'Consultorio Dental (ejemplo)',
@@ -843,6 +1117,9 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     description: 'Consultorio de ejemplo para probar la búsqueda de dentista.',
     schedule: 'Lun a sáb, 9:00 a 18:00', isOpen: true,
     acceptsPublicRequests: false, paymentMethods: ['efectivo'],
+    offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
+    deliveryZones: '', offersPickup: true, offersDineIn: false,
+    prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
   },
   {
     id: 'demo-hotel', slug: 'hotel-ejemplo', name: 'Hotel del Centro (ejemplo)',
@@ -851,6 +1128,9 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     description: 'Hospedaje de ejemplo para probar la búsqueda de hotel.',
     schedule: 'Recepción todos los días', isOpen: true,
     acceptsPublicRequests: false, paymentMethods: ['efectivo'],
+    offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
+    deliveryZones: '', offersPickup: true, offersDineIn: false,
+    prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
   },
 ];
 

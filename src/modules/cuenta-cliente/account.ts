@@ -3,6 +3,10 @@
 // de las membresías de personal: tener cuenta de cliente no da acceso a
 // ningún panel ni a datos internos.
 
+import {
+  customerStatusLabel, isFulfillmentType,
+} from '../../domain/orderFlow';
+
 export interface CustomerProfile {
   displayName: string;
   phone: string;
@@ -23,6 +27,7 @@ export interface FavoriteStore {
 export interface MyRequestItem {
   name: string;
   variantName?: string;
+  note?: string;
   quantity: number;
   unitPrice: number;
 }
@@ -38,26 +43,37 @@ export interface MyRequest {
   trackingCode: string;
   createdAt: string;
   items: MyRequestItem[];
+  fulfillmentType: string | null;
+  subtotal: number;
+  deliveryFee: number;
+  statusReason: string;
+  contactPhone: string | null;
+  contactWhatsapp: string | null;
 }
 
 export const REQUEST_STATUS_LABELS: Record<string, string> = {
-  solicitada: 'En espera de confirmación del negocio',
-  confirmada: 'Confirmada por el negocio',
+  solicitada: 'Orden recibida',
+  confirmada: 'Orden aceptada',
   en_ejecucion: 'En preparación',
-  finalizada: 'Listo / entregado',
-  rechazada: 'Rechazada por el negocio',
-  cancelada: 'Cancelada',
-  vencida: 'Vencida',
+  lista: 'Listo para recoger',
+  finalizada: 'Entregado',
+  rechazada: 'No pudimos aceptar tu pedido',
+  cancelada: 'Pedido cancelado',
+  vencida: 'Pedido vencido',
 };
 
 export const PAYMENT_STATUS_LABELS: Record<string, string> = {
-  pendiente: 'Pago pendiente (se paga en el negocio)',
+  pendiente: 'Pago pendiente (se paga al recibir tu pedido)',
   pagada: 'Pagado',
   reembolsada: 'Reembolsado',
 };
 
-export const requestStatusLabel = (status: string): string =>
-  REQUEST_STATUS_LABELS[status] ?? status;
+export const requestStatusLabel = (
+  status: string, fulfillmentType?: string | null,
+): string => customerStatusLabel(
+  status,
+  isFulfillmentType(fulfillmentType) ? fulfillmentType : null,
+);
 
 export const paymentStatusLabel = (status: string): string =>
   PAYMENT_STATUS_LABELS[status] ?? status;
@@ -125,11 +141,19 @@ export function mapMyRequest(row: Row): MyRequest {
     paymentMethod: strOrNull(row.payment_method),
     trackingCode: str(row.tracking_code),
     createdAt: str(row.created_at),
+    fulfillmentType: strOrNull(row.fulfillment_type),
+    subtotal: row.subtotal === undefined
+      ? num(row.total) - num(row.delivery_fee) : num(row.subtotal),
+    deliveryFee: num(row.delivery_fee),
+    statusReason: str(row.status_reason),
+    contactPhone: strOrNull(row.contact_phone),
+    contactWhatsapp: strOrNull(row.contact_whatsapp),
     items: items.map((item) => {
       const r = (item ?? {}) as Row;
       return {
         name: str(r.name),
         variantName: str(r.variant_name) || undefined,
+        note: str(r.note) || undefined,
         quantity: num(r.quantity),
         unitPrice: num(r.unit_price),
       };

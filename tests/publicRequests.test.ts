@@ -13,6 +13,10 @@ const STORE: MarketStore = {
   locality: null, state: 'Oaxaca', description: '', schedule: null,
   isOpen: true, acceptsPublicRequests: true,
   paymentMethods: ['efectivo', 'transferencia'],
+  offersDelivery: true, deliveryFee: 25, deliveryMinimum: 80,
+  deliveryZones: 'Centro', offersPickup: true, offersDineIn: true,
+  prepTimeMinutes: 20, contactPhone: '9510000000',
+  contactWhatsapp: '9510000000',
 };
 
 const PRODUCTS: MarketProduct[] = [
@@ -78,13 +82,13 @@ describe('validación de la solicitud pública', () => {
     expect(normalizePhone10('123')).toBe('123');
   });
 
-  it('rechaza tienda cerrada o que no acepta solicitudes', () => {
+  it('rechaza tienda cerrada o que no acepta pedidos', () => {
     expect(validatePublicRequest(validInput({
       store: { ...STORE, isOpen: false },
     }))).toContain('La tienda está cerrada en este momento.');
     expect(validatePublicRequest(validInput({
       store: { ...STORE, acceptsPublicRequests: false },
-    }))).toContain('Esta tienda aún no acepta solicitudes en línea.');
+    }))).toContain('Esta tienda aún no acepta pedidos en línea.');
     expect(canRequestFromStore(STORE)).toBe(true);
     expect(canRequestFromStore({ ...STORE, isOpen: false })).toBe(false);
     expect(canRequestFromStore({ ...STORE, acceptsPublicRequests: false }))
@@ -93,7 +97,7 @@ describe('validación de la solicitud pública', () => {
 
   it('rechaza carrito vacío, producto desconocido, nombre y teléfono', () => {
     expect(validatePublicRequest(validInput({ cart: [] })))
-      .toContain('Agrega al menos un producto a tu solicitud.');
+      .toContain('Agrega al menos un producto a tu pedido.');
     expect(validatePublicRequest(validInput({
       cart: [{ productId: 'de-otra-tienda', quantity: 1 }],
     }))).toContain('Un producto ya no está en el catálogo. Actualiza tu carrito.');
@@ -106,7 +110,7 @@ describe('validación de la solicitud pública', () => {
   it('rechaza método no aceptado por la tienda', () => {
     expect(validatePublicRequest(validInput({ paymentMethod: 'tarjeta' })))
       .toContain(
-        'La tienda no acepta ese método de pago para solicitudes en línea.');
+        'La tienda no acepta ese método de pago para pedidos en línea.');
     expect(validatePublicRequest(validInput({ paymentMethod: '' })))
       .toContain('Elige un método de pago.');
   });
@@ -146,6 +150,10 @@ describe('mapeo y payload de solicitudes públicas', () => {
       p_payment_method: 'transferencia',
       p_items: [{ product_id: 'p-cafe', quantity: 2 }],
       p_idempotency_key: 'clave-12345678',
+      p_fulfillment_type: 'recoger',
+      p_delivery_address: '',
+      p_delivery_references: '',
+      p_table_label: '',
     });
     expect(JSON.stringify(payload)).not.toContain('price');
   });

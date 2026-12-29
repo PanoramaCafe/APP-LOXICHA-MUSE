@@ -1,8 +1,11 @@
 // Frontera de datos del módulo pedidos/cocina (operaciones del motor
-// transversal; incluye solicitudes públicas del marketplace ya creadas).
+// transversal; incluye pedidos de clientes del marketplace ya creados,
+// atención de la alarma y cobro registrado conectado a caja).
 export {
+  acknowledgePublicRequest as acknowledgeOrder,
   cancelOperation as cancelOperationRemote,
   createOperation,
+  listUnacknowledgedOrders,
   payOperationRemote,
   refundOperationRemote,
   transitionOperation as transitionOperationRemote,

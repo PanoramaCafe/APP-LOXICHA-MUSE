@@ -87,6 +87,26 @@ export async function listMyRequests(): Promise<MyRequest[]> {
   return (data ?? []).map((row: Record<string, unknown>) => mapMyRequest(row));
 }
 
+/**
+ * Cancela un pedido propio por su código; la RPC solo lo permite mientras
+ * está en «Orden recibida» (solicitada).
+ */
+export async function cancelMyRequest(
+  trackingCode: string, reason = '',
+): Promise<void> {
+  const { error } = await requireClient()
+    .rpc('cancel_public_request', {
+      p_tracking_code: trackingCode,
+      p_reason: reason.trim(),
+    });
+  if (error) {
+    const message = error.message;
+    throw new Error(/ya fue aceptado|No encontramos|motivo/i.test(message)
+      ? message
+      : friendlyAccountError(error));
+  }
+}
+
 // Favoritos de demostración (solo sin Supabase; etiquetados en la UI) ------
 const DEMO_FAVORITES_KEY = 'app-restaurante-demo-favoritos-v1';
 

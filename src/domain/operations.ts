@@ -6,7 +6,9 @@ import { nowISO } from './types';
 export const TRANSITIONS: Record<OperationStatus, OperationStatus[]> = {
   solicitada: ['confirmada', 'rechazada', 'cancelada', 'vencida'],
   confirmada: ['en_ejecucion', 'cancelada', 'vencida'],
-  en_ejecucion: ['finalizada', 'cancelada'],
+  // «lista» (migración 011): listo según entrega, antes de entregar.
+  en_ejecucion: ['lista', 'cancelada'],
+  lista: ['finalizada', 'cancelada'],
   finalizada: [],
   rechazada: [],
   cancelada: [],
@@ -25,7 +27,7 @@ export function transitionOperation(op: Operation, to: OperationStatus, userId: 
 
 /** Registrar pago: solo en operaciones vivas o finalizadas, nunca rechazadas/canceladas/vencidas. */
 export function payOperation(op: Operation, userId: string): Operation {
-  if (!['confirmada', 'en_ejecucion', 'finalizada'].includes(op.status))
+  if (!['confirmada', 'en_ejecucion', 'lista', 'finalizada'].includes(op.status))
     throw new Error(`No se puede cobrar una operación en estado ${op.status}.`);
   if (op.paymentStatus === 'pagada') throw new Error('La operación ya está pagada.');
   return { ...op, paymentStatus: 'pagada', history: [...op.history, { status: 'pago', at: nowISO(), userId }] };

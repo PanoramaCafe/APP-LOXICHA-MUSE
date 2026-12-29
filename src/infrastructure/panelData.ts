@@ -3,7 +3,8 @@
 // membresía de la tienda y fuera de /demo. En cualquier otro caso, adaptador
 // local etiquetado como demo. Nunca se mezclan ambas fuentes.
 import type {
-  CashMovement, DB, InventoryMovement, Operation, PublicPaymentMethod, Sale,
+  CashMovement, DB, FulfillmentType, InventoryMovement, Operation,
+  PublicPaymentMethod, Sale,
 } from '../domain/types';
 import type { StorePanelData } from './supabaseRepository';
 
@@ -107,6 +108,9 @@ export function mapStorePanelToDb(
       name: i.product_name,
       quantity: num(i.quantity),
       unitPrice: num(i.unit_price),
+      variantId: i.variant_id ?? undefined,
+      variantName: i.variant_name ?? undefined,
+      note: i.notes || undefined,
     }));
 
   const sales: Sale[] = data.operations
@@ -139,15 +143,26 @@ export function mapStorePanelToDb(
         ? op.operation_type
         : 'pedido') as Operation['type'],
       channel: op.channel,
-      tableLabel: (op.table_id && tableName.get(op.table_id))
-        ?? (op.channel === 'mesa' ? 'Mesa'
-          : op.channel === 'marketplace' ? 'Marketplace' : op.channel),
       customerName: op.customer_name ?? '',
       customerPhone: op.customer_phone ?? undefined,
       requestedPaymentMethod: (['efectivo', 'tarjeta', 'transferencia']
         .includes(op.requested_payment_method ?? '')
         ? op.requested_payment_method
         : undefined) as PublicPaymentMethod | undefined,
+      fulfillmentType: (['domicilio', 'recoger', 'comer_dentro']
+        .includes(op.fulfillment_type ?? '')
+        ? op.fulfillment_type : undefined) as FulfillmentType | undefined,
+      deliveryAddress: op.delivery_address ?? undefined,
+      deliveryReferences: op.delivery_references ?? undefined,
+      tableLabel: op.table_label ?? ((op.table_id && tableName.get(op.table_id))
+        ?? (op.channel === 'mesa' ? 'Mesa'
+          : op.channel === 'marketplace' ? 'Marketplace' : op.channel)),
+      subtotal: num(op.subtotal),
+      deliveryFee: num(op.delivery_fee),
+      acknowledgedAt: op.acknowledged_at ?? undefined,
+      acknowledgedBy: op.acknowledged_by ?? undefined,
+      statusReason: op.status_reason || undefined,
+      customerId: op.customer_id ?? undefined,
       items: toItems(op.id),
       total: num(op.total),
       status: op.status as Operation['status'],
@@ -188,6 +203,15 @@ export function mapStorePanelToDb(
       publicPaymentMethods: (['efectivo', 'tarjeta', 'transferencia']
         .filter((m) => (store.public_payment_methods ?? ['efectivo'])
           .includes(m)) as PublicPaymentMethod[]),
+      offersDelivery: store.offers_delivery ?? false,
+      deliveryFee: num(store.delivery_fee),
+      deliveryMinimum: num(store.delivery_minimum),
+      deliveryZones: store.delivery_zones ?? '',
+      offersPickup: store.offers_pickup ?? true,
+      offersDineIn: store.offers_dine_in ?? false,
+      prepTimeMinutes: store.prep_time_minutes ?? null,
+      contactPhone: store.contact_phone ?? '',
+      contactWhatsapp: store.contact_whatsapp ?? '',
     }],
     branches: data.branches.map((b) => ({
       id: b.id, tenantId: store.id, name: b.name,

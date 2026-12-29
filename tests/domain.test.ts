@@ -120,6 +120,9 @@ describe('motor de operaciones', () => {
     let op = db.operations[0]; // confirmada, pago pendiente
     expect(() => transitionOperation(op, 'finalizada', 'u-staff')).toThrow(/inválida/);
     op = transitionOperation(op, 'en_ejecucion', 'u-staff');
+    // Estado «lista» (migración 011): no se salta directo a entregado.
+    expect(() => transitionOperation(op, 'finalizada', 'u-staff')).toThrow(/inválida/);
+    op = transitionOperation(op, 'lista', 'u-staff');
     op = transitionOperation(op, 'finalizada', 'u-staff');
     expect(op.paymentStatus).toBe('pendiente');
     op = payOperation(op, 'u-staff');

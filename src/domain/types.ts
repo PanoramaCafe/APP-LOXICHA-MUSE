@@ -3,6 +3,8 @@ export type Role = 'owner' | 'admin' | 'staff';
 /** Métodos que el cliente puede elegir en el marketplace. Sin cobro en la app:
  * efectivo en el negocio, tarjeta en su terminal, transferencia directa. */
 export type PublicPaymentMethod = 'efectivo' | 'tarjeta' | 'transferencia';
+export type { FulfillmentType } from './orderFlow';
+import type { FulfillmentType } from './orderFlow';
 export type ID = string;
 
 export interface Tenant {
@@ -11,6 +13,11 @@ export interface Tenant {
   schedule: string; phone: string;
   publicDescription?: string; locality?: string; isPublic?: boolean; isOpen?: boolean;
   acceptsPublicRequests?: boolean; publicPaymentMethods?: PublicPaymentMethod[];
+  /** Entrega de pedidos de clientes (migración 011, docs/FLUJO_PEDIDO_CLIENTE.md). */
+  offersDelivery?: boolean; deliveryFee?: number; deliveryMinimum?: number;
+  deliveryZones?: string; offersPickup?: boolean; offersDineIn?: boolean;
+  prepTimeMinutes?: number | null;
+  contactPhone?: string; contactWhatsapp?: string;
 }
 export interface Branch { id: ID; tenantId: ID; name: string; address: string; active: boolean }
 export interface User { id: ID; name: string; email: string; isSuperAdmin: boolean; active: boolean }
@@ -49,6 +56,8 @@ export interface SaleItem {
   productId: ID; name: string; quantity: number; unitPrice: number;
   /** Variante elegida (snapshot del nombre para historial/cocina). */
   variantId?: ID; variantName?: string;
+  /** Nota del cliente para esta línea («sin cebolla»). */
+  note?: string;
 }
 export interface Sale {
   id: ID; tenantId: ID; branchId: ID; customerId?: ID; items: SaleItem[];
@@ -64,15 +73,26 @@ export interface CashSession {
 export interface CashMovement {
   id: ID; tenantId: ID; sessionId: ID; type: 'entrada' | 'salida' | 'retiro' | 'venta_efectivo';
   amount: number; reason: string; userId: ID; createdAt: string;
+  operationId?: ID;
 }
 export type OperationType = 'pedido' | 'reservacion' | 'cita' | 'compra';
-export type OperationStatus = 'solicitada' | 'confirmada' | 'en_ejecucion' | 'finalizada' | 'rechazada' | 'cancelada' | 'vencida';
+export type OperationStatus = 'solicitada' | 'confirmada' | 'en_ejecucion' | 'lista' | 'finalizada' | 'rechazada' | 'cancelada' | 'vencida';
 export type PaymentStatus = 'pendiente' | 'pagada' | 'reembolsada';
 export interface Operation {
   id: ID; tenantId: ID; branchId: ID; type: OperationType; channel: string; // mesa | para_llevar | mostrador | domicilio...
   tableLabel: string; customerName: string; items: SaleItem[]; total: number;
   /** Solo solicitudes marketplace: contacto y método elegido por el cliente. */
   customerPhone?: string; requestedPaymentMethod?: PublicPaymentMethod;
+  /** Entrega elegida por el cliente y datos de domicilio (migración 011). */
+  fulfillmentType?: FulfillmentType;
+  deliveryAddress?: string; deliveryReferences?: string;
+  /** Subtotal de productos y costo de envío cobrado (desde la base). */
+  subtotal?: number; deliveryFee?: number;
+  /** Alarma atendida: quién y cuándo (acknowledged_at/by). */
+  acknowledgedAt?: string; acknowledgedBy?: ID;
+  /** Motivo de rechazo/cancelación visible para el cliente. */
+  statusReason?: string;
+  customerId?: ID;
   status: OperationStatus; paymentStatus: PaymentStatus; notes: string;
   history: { status: string; at: string; userId: ID }[]; createdAt: string; folio: string;
 }

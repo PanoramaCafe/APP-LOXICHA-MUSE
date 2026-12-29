@@ -489,3 +489,24 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   10 variantes) con dudas documentadas; sin cargar a Supabase real.
 - Modificadores/extras quedan para el Bloque D (anotados en
   descripciones, sin cobro fingido). 76/76 pruebas unitarias.
+
+## [2026-12-29] — Flujo completo del pedido del cliente (local, sin aplicar)
+
+- Migración `20261229001100_order_flow.sql`: entrega/contacto en `stores`
+  (defaults seguros: solo pick up, sin envío ni contacto; no toca
+  `is_open`), forma de entrega/dirección/referencias/mesa/envío/motivo y
+  `acknowledged_at/by` en `operations`, notas en `operation_items`, estado
+  `lista` con transiciones validadas, vista pública curada con datos de
+  entrega/contacto, RPC de pedido con entrega validada en servidor
+  (compatibilidad con la firma anterior de 6 argumentos como pick up),
+  seguimiento ampliado, cancelación del cliente solo en Orden recibida,
+  atención de alarma, cobro conectado a caja y cliente privado vinculado
+  por teléfono al aceptar. Rechazo/cancelación del negocio con motivo
+  visible al cliente; cancelación pagada revierte pago/caja.
+- Frontend: dominio `orderFlow` (etiquetas/timeline/contacto), carrito de
+  una tienda persistido con notas, checkout completo, seguimiento en vivo
+  por código e historial, bandeja con estados/cobro/contacto, alarma
+  persistente en el panel y demo etiquetada en todo lo nuevo.
+- Pruebas: `tests/orderFlow.test.ts` (15 nuevas; total 91/91) y
+  `supabase/tests/order_flow_tests.sql`; `install.sql` regenerado (001–011).
+  Sin push, sin aplicar a Supabase real, sin datos reales.

@@ -28,6 +28,8 @@ export interface PanelContext {
   raw: StorePanelData | null;
   /** Cambia de módulo (accesos rápidos del resumen); opcional. */
   onNavigate?: (tab: PanelTabKey) => void;
+  /** Recarga silenciosa de datos reales (bandeja de pedidos); null en demo. */
+  refreshRemote?: (() => Promise<void>) | null;
 }
 
 /**

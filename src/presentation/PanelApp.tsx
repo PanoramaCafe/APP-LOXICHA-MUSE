@@ -18,6 +18,8 @@ import {
 } from '../infrastructure/supabaseRepository';
 import { PANEL_MODULES, panelModuleById } from '../modules/registry';
 import { ConfiguracionPanel } from '../modules/configuracion';
+import { PedidosAlarm } from '../modules/pedidos';
+import { nowISO, uid } from '../domain/types';
 import { moduleLabel, moduleShortLabel, type PanelContext, type PanelModuleDef, type PanelTabKey } from '../shared/panel';
 import { Icon } from '../shared/icons';
 import './styles.css';
@@ -197,6 +199,7 @@ export default function PanelApp({
         <ConfiguracionPanel ctx={{
           db, userId: user.id, tenant, branchId: '', mutate, notify, canDo,
           source, runRemote: isRemote ? runRemote : null, raw,
+          refreshRemote: isRemote ? reload : null,
         }} resetDemo={() => undefined} />
       </section></main>
   );
@@ -204,6 +207,7 @@ export default function PanelApp({
   const ctx: PanelContext = {
     db, userId: user.id, tenant, branchId: branch.id, mutate, notify, canDo,
     source, runRemote: isRemote ? runRemote : null, raw,
+    refreshRemote: isRemote ? reload : null,
     onNavigate: hideNav ? undefined : (key) => { setTab(key); setMoreOpen(false); window.scrollTo({ top: 0 }); },
   };
 
@@ -329,6 +333,66 @@ export default function PanelApp({
           <Icon name="ok" size={20} />
           <span>{toast}</span>
           <button type="button" onClick={() => setToast('')} aria-label="Cerrar aviso">Cerrar</button>
+        </div>
+      )}
+      {!isRemote && (
+        <div className="wrap" style={{ paddingBottom: 0 }}>
+          <PedidosAlarm
+            mode="demo"
+            demoOrders={db.operations
+              .filter((o) => o.tenantId === tenant.id)
+              .map((o) => ({
+                id: o.id, folio: o.folio, customerName: o.customerName,
+                total: o.total, fulfillmentType: o.fulfillmentType ?? null,
+                channel: o.channel, status: o.status,
+                acknowledgedAt: o.acknowledgedAt ?? null,
+                createdAt: o.createdAt,
+              }))}
+            onAcknowledgeDemo={(operationId) => {
+              if (mutate((d) => {
+                const op = d.operations.find((o) => o.id === operationId);
+                if (op && !op.acknowledgedAt) {
+                  op.acknowledgedAt = nowISO();
+                  op.acknowledgedBy = user.id;
+                }
+              })) notify('Pedido demo atendido (demostración): quedó registrado quién y cuándo.');
+            }}
+            onSimulateDemo={() => {
+              const product = db.products.find(
+                (x) => x.tenantId === tenant.id && x.active && x.available);
+              if (!product) {
+                notify('Demostración: no hay productos demo para simular un pedido.');
+                return;
+              }
+              const fee = tenant.offersDelivery ? (tenant.deliveryFee ?? 0) : 0;
+              if (mutate((d) => {
+                d.operations.unshift({
+                  id: uid(), tenantId: tenant.id, branchId: branch.id,
+                  type: 'pedido', channel: 'marketplace',
+                  tableLabel: 'Marketplace',
+                  customerName: 'Cliente simulado (demo)',
+                  customerPhone: '9510000000',
+                  requestedPaymentMethod: 'efectivo',
+                  fulfillmentType: tenant.offersDelivery
+                    ? 'domicilio' : 'recoger',
+                  deliveryAddress: tenant.offersDelivery
+                    ? 'Calle de ejemplo 123, Centro (demo)' : undefined,
+                  subtotal: product.price, deliveryFee: fee,
+                  items: [{
+                    productId: product.id, name: product.name,
+                    quantity: 1, unitPrice: product.price,
+                    note: 'Nota de demostración',
+                  }],
+                  total: product.price + fee, status: 'solicitada',
+                  paymentStatus: 'pendiente', notes: '',
+                  history: [{ status: 'solicitada', at: nowISO(), userId: '' }],
+                  createdAt: nowISO(),
+                  folio: `DEMO-${Math.floor(1000 + Math.random() * 9000)}`,
+                });
+              })) notify('Pedido nuevo simulado (demostración): la alarma debe sonar si activaste el sonido.');
+            }}
+            onOpenOrders={() => goTab('gastronomia')}
+          />
         </div>
       )}
       <main className="wrap">

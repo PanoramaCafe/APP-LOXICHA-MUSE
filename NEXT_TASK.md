@@ -838,3 +838,20 @@ en comanda, recetas/ingredientes/costeo, mesas visuales y disponibilidad
 por horario. Hoy todo eso vive como texto en descripciones. El siguiente
 bloque de desarrollo sigue siendo C (compras/gastos/rentabilidad) salvo
 que Jordy priorice D.
+
+## Siguiente paso inmediato (2026-12-29) — Activar el flujo del pedido
+
+El flujo completo del pedido del cliente quedó construido y probado en
+local (migración 011, 91/91 unitarias, SQL embebido e `install.sql`).
+Antes de seguir con Bloque C/D:
+
+1. Coordinador verifica; agente principal aplica la migración 011 a
+   MUSE APP (no aplicar sobre el proyecto anterior) y republica la app.
+2. Verificar RLS/RPC/vistas con cuentas reales owner/admin/staff/cliente/
+   anon, incluida la alarma y el cobro con caja.
+3. Jordy configura Panorama Café en el panel: abrir solo cuando quiera
+   recibir pedidos, entregas ofrecidas, costo/mínimo/zonas, tiempo
+   estimado, contacto y métodos de pago.
+4. Probar el recorrido completo real: pedido a domicilio y pick up,
+   alarma, aceptar/preparar/listo/entregado, cobro, seguimiento,
+   rechazo/cancelaciones con motivo.

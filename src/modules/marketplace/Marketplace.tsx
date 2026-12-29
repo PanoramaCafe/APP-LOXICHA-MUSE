@@ -1,23 +1,28 @@
-// Módulo marketplace (público, sin login): descubrimiento de tiendas abiertas sin login y
-// solicitudes públicas (Bloque A). Estilo app de delivery, mobile-first.
-// La solicitud NO cobra nada en la app: el negocio debe confirmarla y el
-// pago se hace en el negocio (efectivo, su terminal o transferencia
-// directa verificada por el negocio). En demo el envío es simulado y se
-// etiqueta como demostración que no guarda nada real.
+// Módulo marketplace (público, sin login): descubrimiento, carrito de una
+// sola tienda, checkout con forma de entrega y seguimiento del pedido
+// (docs/FLUJO_PEDIDO_CLIENTE.md). Estilo app de delivery, mobile-first.
+// En la app NO se cobra nada: el negocio acepta el pedido y el pago se hace
+// al recibirlo (efectivo, terminal del negocio o transferencia directa
+// verificada por el negocio). En demo el envío es simulado y etiquetado.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
-  activePromotions, addToCart, canRequestFromStore, cartCount, cartTotal,
+  activePromotions, addToCart, canRequestFromStore, cartConflict,
+  cartCount, cartTotal, customerStatusLabel, deliveryFeeFor,
   demoMarketCatalog, DEMO_MARKET_STORES, fetchMarketCatalog,
-  fetchMarketStores, fetchPublicRequestStatus, filterMarketStores,
-  initialCartForProduct, marketMunicipalities, marketSectors,
-  marketFromPrice, PAYMENT_METHOD_DESCRIPTIONS, sectorGroup,
-  PAYMENT_METHOD_LABELS, sectorLabel, setCartQuantity, submitPublicRequest,
-  validatePublicRequest, type CartLine, type MarketCatalog,
+  fetchMarketStores, filterMarketStores, FULFILLMENT_LABELS,
+  FULFILLMENT_SHORT_LABELS, initialCartForProduct, loadStoredCart,
+  marketMunicipalities, marketSectors, marketFromPrice,
+  offeredFulfillments, PAYMENT_METHOD_DESCRIPTIONS, saveStoredCart,
+  sectorGroup, PAYMENT_METHOD_LABELS, sectorLabel, setCartNote,
+  setCartQuantity, submitPublicRequest, validatePublicRequest,
+  type CartLine, type FulfillmentType, type MarketCatalog,
   type MarketProduct, type MarketStore, type PublicPaymentMethod,
-  type PublicRequestResult, type PublicRequestStatus,
+  type PublicRequestResult, type PublicRequestStatus, type StoredCart,
 } from './services';
+import { OrderStatusCard, OrderTracking } from './OrderTracking';
+import { telLink, whatsappLink } from '../../domain/orderFlow';
 import { Icon } from '../../shared/icons';
 import { useSession } from '../../shared/auth';
 import {
@@ -32,26 +37,17 @@ import './Marketplace.css';
 function friendlyRequestError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   if (/create_public_request|get_public_request_status|does not exist|schema cache/i.test(message)) {
-    return 'Las solicitudes en línea aún no están activadas en el servidor. Inténtalo más tarde o visita el negocio.';
+    return 'Los pedidos en línea aún no están activados en el servidor. Inténtalo más tarde o visita el negocio.';
   }
   if (/fetch|network|failed/i.test(message)) {
-    return 'No se pudo conectar. Revisa tu conexión y vuelve a intentarlo: si la solicitud sí llegó, el reintento no la duplica.';
+    return 'No se pudo conectar. Revisa tu conexión y vuelve a intentarlo: si el pedido sí llegó, el reintento no lo duplica.';
   }
-  if (/cerrada|no acepta|ya no está disponible|teléfono|nombre|método|cantidad|máximo|varias solicitudes|muchas solicitudes|variantes|Agrega|total de la solicitud|clave de envío|no está disponible|sucursal/i.test(message)) {
+  if (/cerrada|no acepta|ya no está disponible|teléfono|nombre|método|cantidad|máximo|varios pedidos|muchos pedidos|variante|Agrega|total del pedido|clave de envío|no está disponible|sucursal|entrega|dirección|mínimo|nota|mesa|referencias/i.test(message)) {
     return message;
   }
-  return 'No se pudo enviar la solicitud. Inténtalo de nuevo.';
+  return 'No se pudo enviar el pedido. Inténtalo de nuevo; tu carrito se conservó.';
 }
 
-const REQUEST_STATUS_LABELS: Record<string, string> = {
-  solicitada: 'En espera de confirmación del negocio',
-  confirmada: 'Confirmada por el negocio',
-  en_ejecucion: 'En preparación',
-  finalizada: 'Listo / entregado',
-  rechazada: 'Rechazada por el negocio',
-  cancelada: 'Cancelada',
-  vencida: 'Vencida',
-};
 function newIdempotencyKey(): string {
   return globalThis.crypto?.randomUUID
     ? globalThis.crypto.randomUUID()
@@ -59,12 +55,6 @@ function newIdempotencyKey(): string {
 }
 const demoFolio = (): string =>
   `DEMO-${Math.floor(1000 + Math.random() * 9000)}`;
-
-const PAYMENT_STATUS_LABELS: Record<string, string> = {
-  pendiente: 'Pago pendiente (se paga en el negocio)',
-  pagada: 'Pagado',
-  reembolsada: 'Reembolsado',
-};
 
 export function StoreBadge({ store }: { store: MarketStore }) {
   return (
@@ -102,7 +92,15 @@ export function StoreCard({ store, favorites, onNeedsLogin }: {
           {store.description && <span className="market-store-desc">{store.description}</span>}
           {store.schedule && <span className="market-store-schedule">{store.schedule}</span>}
           {store.isOpen && store.acceptsPublicRequests && (
-            <span className="market-requests-badge">Acepta solicitudes en línea</span>
+            <span className="market-requests-badge">
+              Acepta pedidos en línea
+              {offeredFulfillments(store).length > 0
+                ? ` · ${offeredFulfillments(store)
+                  .map((f) => FULFILLMENT_SHORT_LABELS[f]).join(' · ')}`
+                : ''}
+              {store.offersDelivery
+                ? ` · Envío ${money(store.deliveryFee)}` : ''}
+            </span>
           )}
         </span>
       </Link>
@@ -320,7 +318,7 @@ function QuantityStepper({
       <button
         type="button" className="market-add-btn"
         onClick={() => onChange(1)}
-        aria-label={`Agregar ${label} a la solicitud`}
+        aria-label={`Agregar ${label} al pedido`}
       >
         Agregar
       </button>
@@ -363,29 +361,44 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   const error = demo || result.key !== key ? null : result.error;
   const [category, setCategory] = useState<string | null>(null);
 
-  const [cartState, setCartState] = useState<CartLine[] | null>(null);
+  // Carrito de UNA sola tienda, persistido: si hay productos de otra
+  // tienda, agregar aquí pide confirmar vaciar ese carrito (nunca mezcla).
+  const [initialStoredCart] = useState<StoredCart | null>(
+    () => loadStoredCart());
+  const [otherCart, setOtherCart] = useState<StoredCart | null>(
+    () => cartConflict(initialStoredCart, slug));
+  const [cartState, setCartState] = useState<CartLine[] | null>(
+    () => (initialStoredCart?.storeSlug === slug
+      ? initialStoredCart.lines : null));
+  const [pendingAdd, setPendingAdd] = useState<{
+    productId: string; variantId?: string | null; quantity: number;
+    label: string;
+  } | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [selectedMethod, setSelectedMethod] = useState<PublicPaymentMethod | ''>('');
+  const [selectedFulfillment, setSelectedFulfillment] =
+    useState<FulfillmentType | ''>('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryReferences, setDeliveryReferences] = useState('');
+  const [tableLabel, setTableLabel] = useState('');
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmation, setConfirmation] = useState<
-    (PublicRequestResult & { demoSimulated: boolean }) | null
+    (PublicRequestResult & {
+      demoSimulated: boolean;
+      demoStatus?: PublicRequestStatus;
+    }) | null
   >(null);
-  const [trackingInput, setTrackingInput] = useState('');
-  const [tracking, setTracking] = useState<PublicRequestStatus | null>(null);
-  const [trackingError, setTrackingError] = useState<string | null>(null);
-  const [trackingBusy, setTrackingBusy] = useState(false);
   // Clave de idempotencia ligada al contenido: reintentar lo mismo no
   // duplica; cambiar el carrito/datos genera una clave nueva.
   const idempotencyRef = useRef<{ key: string; fingerprint: string } | null>(null);
 
   // Llegada desde la primera pantalla (?producto=): el producto queda
-  // agregado si la tienda acepta solicitudes; si no, solo se ve el
-  // catálogo (nada se finge). Es el valor inicial derivado del carrito:
-  // en cuanto la persona lo toca, manda su carrito (cartState).
-  const seededCart = catalog
+  // agregado si la tienda acepta pedidos y no hay carrito de otra tienda;
+  // si lo hay, se pide confirmación antes de vaciarlo (ver pendingAdd).
+  const seededCart = catalog && !otherCart
     ? initialCartForProduct(catalog, requestedProductId)
     : [];
   const cart = cartState ?? seededCart;
@@ -396,6 +409,17 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
       ? next(current ?? seededCart)
       : next));
   };
+
+  // Persistencia del carrito de esta tienda (sin pisar el de otra).
+  const cartStoreName = catalog?.store.name ?? slug;
+  useEffect(() => {
+    if (cart.length > 0) {
+      saveStoredCart({ storeSlug: slug, storeName: cartStoreName, lines: cart });
+    } else if (!otherCart) {
+      saveStoredCart(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart, slug, cartStoreName]);
 
   const sessionUserId = session?.user.id ?? null;
   useEffect(() => {
@@ -482,41 +506,46 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
       line: CartLine; product: MarketProduct;
       variant: MarketProduct['variants'][number] | undefined;
     } => !!x.product);
-  const total = cartTotal(cart, catalog.products);
+  const offered = offeredFulfillments(store);
+  const fulfillment: FulfillmentType = selectedFulfillment
+    && offered.includes(selectedFulfillment)
+    ? selectedFulfillment
+    : (offered.includes('recoger') ? 'recoger' : (offered[0] ?? 'recoger'));
+  const subtotal = cartTotal(cart, catalog.products);
+  const fee = deliveryFeeFor(store, fulfillment);
+  const total = Math.round((subtotal + fee) * 100) / 100;
+  const requestedProduct = requestedProductId
+    ? catalog.products.find((p) => p.id === requestedProductId) : undefined;
 
-  const checkTracking = async (code: string) => {
-    const trimmed = code.trim();
-    if (!trimmed) {
-      setTrackingError('Escribe tu código de seguimiento.');
+  const changeQuantity = (
+    productId: string, variantId: string | null | undefined,
+    quantity: number, label: string,
+  ) => {
+    if (otherCart && cart.length === 0 && quantity > 0) {
+      setPendingAdd({ productId, variantId, quantity, label });
       return;
     }
-    if (demo) {
-      setTracking(null);
-      setTrackingError('Demostración: el seguimiento real funciona cuando la tienda está conectada; aquí no se guardó ninguna solicitud.');
-      return;
-    }
-    setTrackingBusy(true);
-    setTrackingError(null);
-    try {
-      const found = await fetchPublicRequestStatus(trimmed);
-      if (!found) {
-        setTracking(null);
-        setTrackingError('No encontramos una solicitud con ese código. Revisa que esté completo.');
-      } else {
-        setTracking(found);
-      }
-    } catch (err) {
-      setTracking(null);
-      setTrackingError(friendlyRequestError(err));
-    } finally {
-      setTrackingBusy(false);
-    }
+    setCart((current) => (quantity === 1
+      && !current.some((l) => l.productId === productId
+        && (l.variantId ?? null) === (variantId ?? null))
+      ? addToCart(current, productId, variantId)
+      : setCartQuantity(current, productId, quantity, variantId)));
+  };
+
+  const confirmReplaceCart = () => {
+    if (!pendingAdd) return;
+    setOtherCart(null);
+    setCartState(setCartQuantity(
+      [], pendingAdd.productId, pendingAdd.quantity, pendingAdd.variantId));
+    setPendingAdd(null);
   };
 
   const submit = async () => {
     const errors = validatePublicRequest({
       customerName, customerPhone, paymentMethod, cart,
       products: catalog.products, store,
+      fulfillmentType: fulfillment, deliveryAddress,
+      deliveryReferences, tableLabel,
     });
     setFormErrors(errors);
     setSubmitError(null);
@@ -524,16 +553,45 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
 
     if (demo) {
       // Envío simulado y etiquetado: no se guarda nada real en ningún lado.
+      const folio = demoFolio();
+      const demoStatus: PublicRequestStatus = {
+        folio, status: 'solicitada', statusReason: '',
+        paymentStatus: 'pendiente', subtotal, deliveryFee: fee, total,
+        storeName: store.name, storeSlug: store.slug,
+        paymentMethod, fulfillmentType: fulfillment,
+        deliveryAddress: fulfillment === 'domicilio' ? deliveryAddress : null,
+        deliveryReferences: fulfillment === 'domicilio'
+          ? (deliveryReferences || null) : null,
+        tableLabel: fulfillment === 'comer_dentro'
+          ? (tableLabel || null) : null,
+        prepTimeMinutes: store.prepTimeMinutes,
+        contactPhone: store.contactPhone,
+        contactWhatsapp: store.contactWhatsapp,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        items: cartLines.map(({ line, product, variant }) => ({
+          name: product.name,
+          variantName: variant?.name,
+          note: line.note || undefined,
+          quantity: line.quantity,
+          unitPrice: variant ? variant.price : product.price,
+          lineTotal: Math.round(
+            line.quantity * (variant ? variant.price : product.price) * 100,
+          ) / 100,
+        })),
+      };
       setConfirmation({
-        folio: demoFolio(),
+        folio,
         trackingCode: 'codigo-de-demostracion',
-        total,
+        subtotal, deliveryFee: fee, total,
+        fulfillmentType: fulfillment,
         status: 'solicitada',
         paymentStatus: 'pendiente',
         storeName: store.name,
-        createdAt: '',
+        createdAt: demoStatus.createdAt,
         idempotentReplay: false,
         demoSimulated: true,
+        demoStatus,
       });
       setCart([]);
       idempotencyRef.current = null;
@@ -542,7 +600,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
 
     const fingerprint = JSON.stringify({
       slug, cart, customerName: customerName.trim(),
-      customerPhone, paymentMethod,
+      customerPhone, paymentMethod, fulfillment,
+      deliveryAddress, deliveryReferences, tableLabel,
     });
     if (!idempotencyRef.current
         || idempotencyRef.current.fingerprint !== fingerprint) {
@@ -560,13 +619,16 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         paymentMethod,
         cart,
         idempotencyKey: idempotencyRef.current.key,
+        fulfillmentType: fulfillment,
+        deliveryAddress,
+        deliveryReferences,
+        tableLabel,
       });
       setConfirmation({ ...sent, demoSimulated: false });
-      setTrackingInput(sent.trackingCode);
       setCart([]);
       idempotencyRef.current = null;
     } catch (err) {
-      // Se conserva la clave: reintentar el mismo envío no duplica.
+      // Se conserva carrito y clave: reintentar el mismo envío no duplica.
       setSubmitError(friendlyRequestError(err));
     } finally {
       setSubmitting(false);
@@ -599,7 +661,43 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
           {store.description && <p>{store.description}</p>}
           {store.schedule && <p className="market-store-schedule">Horario: {store.schedule}</p>}
           {canOrder && (
-            <span className="market-requests-badge">Acepta solicitudes en línea</span>
+            <span className="market-requests-badge">Acepta pedidos en línea</span>
+          )}
+          {offered.length > 0 && (
+            <p className="market-delivery-info">
+              {offered.map((f) => FULFILLMENT_SHORT_LABELS[f]).join(' · ')}
+              {store.offersDelivery && (
+                <> · Envío {money(store.deliveryFee)}
+                  {store.deliveryMinimum > 0
+                    ? ` · Mínimo ${money(store.deliveryMinimum)}` : ''}
+                  {store.deliveryZones
+                    ? ` · Zonas: ${store.deliveryZones}` : ''}</>
+              )}
+              {store.prepTimeMinutes !== null
+                ? ` · Preparación aprox. ${store.prepTimeMinutes} min` : ''}
+            </p>
+          )}
+          {(telLink(store.contactPhone)
+            || whatsappLink(store.contactWhatsapp, '')) && (
+            <p className="market-contact-actions">
+              {telLink(store.contactPhone) && (
+                <a className="market-secondary-btn"
+                  href={telLink(store.contactPhone) ?? undefined}>
+                  Llamar al negocio
+                </a>
+              )}
+              {whatsappLink(
+                store.contactWhatsapp,
+                `Hola ${store.name}, tengo una duda.`) && (
+                <a className="market-secondary-btn" target="_blank"
+                  rel="noreferrer"
+                  href={whatsappLink(
+                    store.contactWhatsapp,
+                    `Hola ${store.name}, tengo una duda.`) ?? undefined}>
+                  WhatsApp
+                </a>
+              )}
+            </p>
           )}
           {demo && <span className="market-demo-badge">Demostración · tienda de ejemplo</span>}
         </div>
@@ -641,9 +739,58 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
       {!canOrder && (
         <p className="market-note" role="note">
           {!store.isOpen
-            ? 'La tienda está cerrada en este momento: puedes ver su catálogo y precios, pero las solicitudes se envían cuando abra.'
-            : 'Esta tienda aún no acepta solicitudes en línea: puedes ver su catálogo y precios, y tu compra se hace directamente en el negocio.'}
+            ? 'La tienda está cerrada en este momento: puedes ver su catálogo y precios, pero los pedidos se envían cuando abra.'
+            : 'Esta tienda aún no acepta pedidos en línea: puedes ver su catálogo y precios, y tu compra se hace directamente en el negocio.'}
         </p>
+      )}
+
+      {otherCart && (
+        <section className="market-cart-conflict" role="alertdialog"
+          aria-label="Carrito de otra tienda">
+          <strong>Tu carrito es de {otherCart.storeName}</strong>
+          <p>
+            Tienes {cartCount(otherCart.lines)}{' '}
+            {cartCount(otherCart.lines) === 1 ? 'producto' : 'productos'} de
+            esa tienda. Un pedido es de una sola tienda: para pedir aquí
+            hay que vaciar ese carrito primero.
+            {pendingAdd
+              ? ` ¿Vaciarlo y agregar ${pendingAdd.label} de ${store.name}?`
+              : requestedProduct && canOrder
+                && requestedProduct.available
+                && requestedProduct.variants.length === 0
+                ? ` ¿Vaciarlo y agregar ${requestedProduct.name} de ${store.name}?`
+                : ''}
+          </p>
+          <div className="market-contact-actions">
+            {(pendingAdd || (requestedProduct && canOrder
+              && requestedProduct.available
+              && requestedProduct.variants.length === 0)) && (
+              <button type="button" className="market-primary-btn"
+                onClick={() => {
+                  if (pendingAdd) { confirmReplaceCart(); return; }
+                  if (requestedProduct) {
+                    setOtherCart(null);
+                    setCartState([{
+                      productId: requestedProduct.id,
+                      variantId: null, quantity: 1,
+                    }]);
+                  }
+                }}>
+                Vaciar ese carrito y agregar aquí
+              </button>
+            )}
+            <Link className="market-secondary-btn"
+              to={`/marketplace/${otherCart.storeSlug}`}>
+              Conservar mi carrito de {otherCart.storeName}
+            </Link>
+            {pendingAdd && (
+              <button type="button" className="market-secondary-btn"
+                onClick={() => setPendingAdd(null)}>
+                Cancelar
+              </button>
+            )}
+          </div>
+        </section>
       )}
 
       <h2 className="market-section-title">{catalogLabel(store.sector)}</h2>
@@ -707,10 +854,9 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                           <QuantityStepper
                             label={`${product.name}, ${variant.name}`}
                             quantity={quantityOf(product.id, variant.id)}
-                            onChange={(qty) => setCart((current) => (qty === 1
-                              && quantityOf(product.id, variant.id) === 0
-                              ? addToCart(current, product.id, variant.id)
-                              : setCartQuantity(current, product.id, qty, variant.id)))}
+                            onChange={(qty) => changeQuantity(
+                            product.id, variant.id, qty,
+                            `${product.name} · ${variant.name}`)}
                           />
                         )}
                       </span>
@@ -721,10 +867,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                   <QuantityStepper
                     label={product.name}
                     quantity={quantityOf(product.id)}
-                    onChange={(qty) => setCart((current) => (qty === 1
-                      && quantityOf(product.id) === 0
-                      ? addToCart(current, product.id)
-                      : setCartQuantity(current, product.id, qty)))}
+                    onChange={(qty) => changeQuantity(
+                      product.id, null, qty, product.name)}
                   />
                 )}
               </span>
@@ -734,8 +878,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
       )}
 
       {canOrder && !confirmation && (
-        <section className="market-checkout" id="solicitud" aria-label="Tu solicitud">
-          <h2 className="market-section-title">Tu solicitud</h2>
+        <section className="market-checkout" id="pedido" aria-label="Tu pedido">
+          <h2 className="market-section-title">Tu pedido</h2>
           {demo && (
             <p className="market-note">
               Demostración: puedes armar el carrito de ejemplo, pero el envío
@@ -745,7 +889,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
           {cartLines.length === 0 ? (
             <p className="market-checkout-empty">
               Tu carrito está vacío. Agrega productos del catálogo para
-              enviar tu solicitud al negocio.
+              enviar tu pedido al negocio.
             </p>
           ) : (
             <>
@@ -759,6 +903,19 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                       <span className="market-cart-line-body">
                         <strong>{lineLabel}</strong>
                         <small>{money(unitPrice)} c/u</small>
+                        <label className="market-line-note">
+                          <span className="sr-only">
+                            Nota para {lineLabel}
+                          </span>
+                          <input
+                            type="text" value={line.note ?? ''}
+                            maxLength={200}
+                            placeholder="Nota: sin cebolla, término medio…"
+                            onChange={(e) => setCart((current) =>
+                              setCartNote(current, product.id,
+                                e.target.value, line.variantId))}
+                          />
+                        </label>
                       </span>
                       <QuantityStepper
                         label={lineLabel}
@@ -771,10 +928,74 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                   );
                 })}
               </ul>
-              <p className="market-cart-total">
-                <span>Total a pagar en el negocio</span>
-                <strong>{money(total)}</strong>
-              </p>
+
+              <fieldset className="market-payment-methods">
+                <legend>¿Cómo quieres recibir tu pedido?</legend>
+                {offered.map((option) => (
+                  <label key={option} className="market-payment-option">
+                    <input
+                      type="radio" name="fulfillment" value={option}
+                      checked={fulfillment === option}
+                      onChange={() => setSelectedFulfillment(option)}
+                    />
+                    <span>
+                      <strong>{FULFILLMENT_LABELS[option]}</strong>
+                      <small>
+                        {option === 'domicilio' && (
+                          <>Envío {money(store.deliveryFee)}
+                            {store.deliveryMinimum > 0
+                              ? ` · pedido mínimo ${money(store.deliveryMinimum)} en productos`
+                              : ''}
+                            {store.deliveryZones
+                              ? ` · Zonas: ${store.deliveryZones}` : ''}</>
+                        )}
+                        {option === 'recoger' && (
+                          store.prepTimeMinutes !== null
+                            ? `Listo aprox. en ${store.prepTimeMinutes} min; el negocio confirma al aceptar.`
+                            : 'El negocio te avisa cuando esté listo para recoger.'
+                        )}
+                        {option === 'comer_dentro' && (
+                          'Pides desde tu mesa o al llegar; el negocio asigna mesa al aceptar.'
+                        )}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+                {fulfillment === 'domicilio' && (
+                  <div className="market-form">
+                    <label>
+                      Dirección de entrega
+                      <input
+                        type="text" value={deliveryAddress} maxLength={300}
+                        autoComplete="street-address"
+                        placeholder="Calle, número y colonia"
+                        onChange={(e) => setDeliveryAddress(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Referencias (opcional)
+                      <input
+                        type="text" value={deliveryReferences} maxLength={300}
+                        placeholder="Ej. Casa azul frente a la cancha"
+                        onChange={(e) => setDeliveryReferences(e.target.value)}
+                      />
+                      <small>Solo el negocio verá tu dirección y referencias.</small>
+                    </label>
+                  </div>
+                )}
+                {fulfillment === 'comer_dentro' && (
+                  <div className="market-form">
+                    <label>
+                      Mesa (si ya estás en el negocio, opcional)
+                      <input
+                        type="text" value={tableLabel} maxLength={60}
+                        placeholder="Ej. Mesa 4"
+                        onChange={(e) => setTableLabel(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                )}
+              </fieldset>
 
               <div className="market-form">
                 <label>
@@ -792,15 +1013,19 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                     autoComplete="tel" placeholder="Ej. 951 123 4567"
                     onChange={(e) => setCustomerPhone(e.target.value)}
                   />
-                  <small>Solo lo verá el negocio para confirmar tu solicitud.</small>
+                  <small>
+                    Obligatorio: el negocio te confirma por llamada o WhatsApp.
+                    Solo lo verá el negocio.
+                  </small>
                 </label>
               </div>
 
               <fieldset className="market-payment-methods">
                 <legend>¿Cómo vas a pagar?</legend>
                 <p className="market-payment-note">
-                  En esta app no se cobra nada: eliges cómo pagarás
-                  directamente en el negocio.
+                  En esta app no se cobra nada y no hay pasarela de pago:
+                  eliges cómo pagarás al recibir tu pedido y el pago queda
+                  pendiente hasta que el negocio lo registre como cobrado.
                 </p>
                 {store.paymentMethods.map((method) => (
                   <label key={method} className="market-payment-option">
@@ -816,6 +1041,17 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                   </label>
                 ))}
               </fieldset>
+
+              <dl className="market-confirmation-data market-order-summary">
+                <div><dt>Subtotal</dt><dd>{money(subtotal)}</dd></div>
+                <div>
+                  <dt>Envío a domicilio</dt>
+                  <dd>{fulfillment === 'domicilio' ? money(fee) : 'Sin costo'}</dd>
+                </div>
+                <div className="market-summary-total">
+                  <dt>Total a pagar al recibir</dt><dd>{money(total)}</dd>
+                </div>
+              </dl>
 
               {formErrors.length > 0 && (
                 <div className="market-form-errors" role="alert">
@@ -834,17 +1070,17 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                 onClick={() => void submit()}
               >
                 {submitting
-                  ? 'Enviando solicitud…'
+                  ? 'Enviando pedido…'
                   : demo
-                    ? `Enviar solicitud de demostración · ${money(total)}`
-                    : `Enviar solicitud al negocio · ${money(total)}`}
+                    ? `Enviar pedido de demostración · ${money(total)}`
+                    : `Enviar pedido al negocio · ${money(total)}`}
               </button>
               <p className="market-checkout-hint">
-                Al enviar, el negocio recibe tu solicitud y debe confirmarla.
-                El pago se hace en el negocio, no en esta app.
+                Al enviar, el negocio recibe tu pedido como «Orden recibida»
+                y debe aceptarlo. El pago se hace al recibirlo, no en esta app.
                 {!demo && (session
-                  ? ' Como tienes sesión iniciada, esta solicitud quedará en el historial de Mi cuenta.'
-                  : ' Sin cuenta también puedes enviarla; guarda tu código de seguimiento. Con cuenta queda en tu historial.')}
+                  ? ' Como tienes sesión iniciada, este pedido quedará en el historial de Mi cuenta.'
+                  : ' Sin cuenta también puedes enviarlo; guarda tu código de seguimiento. Con cuenta queda en tu historial.')}
               </p>
             </>
           )}
@@ -852,33 +1088,43 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
       )}
 
       {confirmation && (
-        <section className="market-confirmation" role="status" aria-label="Solicitud enviada">
+        <section className="market-confirmation" role="status" aria-label="Pedido enviado">
           <h2>
             {confirmation.demoSimulated
-              ? 'Solicitud de demostración (simulada)'
-              : '¡Solicitud enviada!'}
+              ? 'Pedido de demostración (simulado)'
+              : '¡Pedido enviado!'}
           </h2>
           {confirmation.demoSimulated ? (
             <p>
               Esto fue una demostración: no se envió ni se guardó nada real,
-              y ningún negocio recibió tu solicitud.
+              y ningún negocio recibió tu pedido.
             </p>
           ) : (
             <p>
-              {confirmation.storeName} recibió tu solicitud y debe
-              confirmarla. Te pueden contactar al teléfono que dejaste.
+              {confirmation.storeName} recibió tu pedido (
+              {customerStatusLabel(
+                confirmation.status, confirmation.fulfillmentType)})
+              y debe aceptarlo. Te pueden contactar al teléfono que dejaste.
             </p>
           )}
           <dl className="market-confirmation-data">
             <div><dt>Folio</dt><dd>{confirmation.folio}</dd></div>
-            <div><dt>Total a pagar en el negocio</dt><dd>{money(confirmation.total)}</dd></div>
+            {confirmation.fulfillmentType && (
+              <div>
+                <dt>Entrega</dt>
+                <dd>{FULFILLMENT_LABELS[confirmation.fulfillmentType]}</dd>
+              </div>
+            )}
+            <div><dt>Subtotal</dt><dd>{money(confirmation.subtotal)}</dd></div>
+            {confirmation.deliveryFee > 0 && (
+              <div>
+                <dt>Envío a domicilio</dt>
+                <dd>{money(confirmation.deliveryFee)}</dd>
+              </div>
+            )}
             <div>
-              <dt>Estado</dt>
-              <dd>{REQUEST_STATUS_LABELS[confirmation.status] ?? confirmation.status}</dd>
-            </div>
-            <div>
-              <dt>Pago</dt>
-              <dd>{PAYMENT_STATUS_LABELS[confirmation.paymentStatus] ?? confirmation.paymentStatus}</dd>
+              <dt>Total a pagar al recibir</dt>
+              <dd>{money(confirmation.total)}</dd>
             </div>
             {!confirmation.demoSimulated && (
               <div>
@@ -887,82 +1133,58 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
               </div>
             )}
           </dl>
+          {confirmation.demoSimulated && confirmation.demoStatus && (
+            <OrderStatusCard
+              tracking={confirmation.demoStatus}
+              demo
+              onCancel={() => setConfirmation((current) => (current
+                && current.demoStatus ? {
+                  ...current,
+                  status: 'cancelada',
+                  demoStatus: {
+                    ...current.demoStatus,
+                    status: 'cancelada',
+                    statusReason: 'Cancelado por el cliente (demostración).',
+                  },
+                } : current))}
+            />
+          )}
           {!confirmation.demoSimulated && (
-            <p className="market-checkout-hint">
-              Guarda tu código de seguimiento: con él puedes consultar el
-              estado de tu solicitud aquí abajo.
-            </p>
+            <>
+              <p className="market-checkout-hint">
+                Guarda tu código de seguimiento: con él sigues tu pedido sin
+                cuenta. Esta vista se actualiza sola.
+              </p>
+              <OrderTracking
+                key={confirmation.trackingCode}
+                initialCode={confirmation.trackingCode}
+              />
+            </>
           )}
           <div className="market-confirmation-actions">
-            {!confirmation.demoSimulated && (
-              <button
-                type="button" className="market-primary-btn"
-                disabled={trackingBusy}
-                onClick={() => void checkTracking(confirmation.trackingCode)}
-              >
-                {trackingBusy ? 'Consultando…' : 'Consultar estado'}
-              </button>
-            )}
             <button
               type="button" className="market-secondary-btn"
-              onClick={() => { setConfirmation(null); setTracking(null); }}
+              onClick={() => setConfirmation(null)}
             >
-              Hacer otra solicitud
+              Hacer otro pedido
             </button>
           </div>
         </section>
       )}
 
-      <section className="market-tracking" aria-label="Seguimiento de solicitud">
-        <h2 className="market-section-title">¿Ya enviaste una solicitud?</h2>
-        <p>Consulta su estado con tu código de seguimiento.</p>
-        <div className="market-tracking-form">
-          <label className="sr-only" htmlFor="tracking-code">
-            Código de seguimiento
-          </label>
-          <input
-            id="tracking-code" type="text" value={trackingInput}
-            placeholder="Pega tu código de seguimiento"
-            onChange={(e) => setTrackingInput(e.target.value)}
-          />
-          <button
-            type="button" className="market-secondary-btn"
-            disabled={trackingBusy}
-            onClick={() => void checkTracking(trackingInput)}
-          >
-            {trackingBusy ? 'Consultando…' : 'Consultar'}
-          </button>
-        </div>
-        {trackingError && (
-          <p className="market-form-errors" role="alert">{trackingError}</p>
-        )}
-        {tracking && (
-          <dl className="market-confirmation-data" role="status">
-            <div><dt>Tienda</dt><dd>{tracking.storeName}</dd></div>
-            <div><dt>Folio</dt><dd>{tracking.folio}</dd></div>
-            <div>
-              <dt>Estado</dt>
-              <dd>{REQUEST_STATUS_LABELS[tracking.status] ?? tracking.status}</dd>
-            </div>
-            <div>
-              <dt>Pago</dt>
-              <dd>{PAYMENT_STATUS_LABELS[tracking.paymentStatus] ?? tracking.paymentStatus}</dd>
-            </div>
-            <div><dt>Total</dt><dd>{money(tracking.total)}</dd></div>
-            {tracking.paymentMethod && (
-              <div>
-                <dt>Método elegido</dt>
-                <dd>{PAYMENT_METHOD_LABELS[tracking.paymentMethod]}</dd>
-              </div>
-            )}
-          </dl>
-        )}
+      <section className="market-tracking" aria-label="Seguimiento de pedido">
+        <h2 className="market-section-title">¿Ya enviaste un pedido?</h2>
+        <p>
+          Sigue su estado en vivo con tu código de seguimiento. Puedes
+          cancelarlo mientras esté en «Orden recibida».
+        </p>
+        <OrderTracking demo={demo} />
       </section>
 
       {canOrder && !confirmation && cartCount(cart) > 0 && (
-        <a className="market-cart-bar" href="#solicitud">
+        <a className="market-cart-bar" href="#pedido">
           <span>{cartCount(cart)} {cartCount(cart) === 1 ? 'producto' : 'productos'}</span>
-          <strong>Ver solicitud · {money(total)}</strong>
+          <strong>Ver pedido · {money(total)}</strong>
         </a>
       )}
     </main>

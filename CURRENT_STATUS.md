@@ -1181,3 +1181,42 @@ rápida del cliente.
   `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` (ver reporte de la sesión), SQL en
   Postgres embebido con `supabase/tests/menu_variants_tests.sql` en verde
   junto a Personas/A/RLS, también `--install-sql`.
+
+## Actualización 2026-12-29 — Flujo completo del pedido del cliente
+
+Construido en local según `docs/FLUJO_PEDIDO_CLIENTE.md` (aprobado por
+Jordy). **Migración 011 sin aplicar a Supabase real y sin republicar**: el
+coordinador verifica y el agente principal aplica/republica. Panorama Café
+no se tocó (si está cerrada, sigue cerrada; sin datos reales cargados).
+
+- Configuración de entrega por negocio: domicilio/pick up/comer dentro,
+  costo y mínimo de envío, zonas en texto, tiempo estimado y
+  teléfono/WhatsApp públicos de contacto.
+- Carrito de una sola tienda persistido con confirmación al mezclar, notas
+  por producto, checkout con entrega solo entre las ofrecidas, pago solo
+  habilitado sin pasarela, teléfono MX de 10 dígitos, resumen
+  subtotal/envío/total y envío idempotente validado en servidor (precios,
+  variantes, disponibilidad, entrega, pago y envío desde BD).
+- Bandeja del negocio: entrantes destacados, aceptar/rechazar con motivo,
+  preparación, listo con etiqueta según entrega (estado interno `lista`),
+  entregado, cancelación con motivo, llamada/WhatsApp al cliente,
+  dirección/mesa, cobro conectado a caja (efectivo exige caja abierta y
+  genera movimiento `venta_efectivo`; tarjeta/transferencia no mueven caja).
+  Al aceptar se vincula/crea el cliente privado por teléfono.
+- Seguimiento del cliente por código sin cuenta y en historial con cuenta:
+  línea de estados según entrega, actualización periódica (10 s código,
+  15 s historial; sin fingir push), contacto del negocio y cancelación
+  solo en «Orden recibida».
+- Alarma persistente en el panel (Web Audio, sin archivos): suena y muestra
+  tarjeta urgente hasta atender (aceptar/rechazar o «Ya lo estoy
+  atendiendo», registrado quién/cuándo vía RPC), pausa de 5 min que reanuda,
+  botón «Activar sonido de pedidos», detección cada 15 s. Con el panel
+  cerrado no suena: no hay push.
+- Verificaciones locales: 91/91 pruebas unitarias (8 archivos), lint
+  0 errores (1 warning preexistente en `useAuthStore`), build
+  `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` en verde, SQL embebido con
+  migraciones 001–011 + pruebas (incl. `order_flow_tests.sql`) y también
+  `--install-sql` con `install.sql` regenerado. Smoke de rutas locales 200.
+- Siguiente paso: aplicar 011 a MUSE APP, verificar RLS/RPC con cuentas
+  reales, republicar, configurar la entrega de Panorama Café y probar el
+  recorrido completo real.
