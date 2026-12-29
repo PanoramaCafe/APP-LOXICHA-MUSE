@@ -78,8 +78,10 @@ function StorePanelPage({
       storeId={membership.store_id}
       storeName={membership.store.name}
       accentColor={membership.store.accent_color}
+      userId={auth.session?.user.id ?? ""}
       userEmail={auth.session?.user.email ?? ""}
       userRole={membership.role}
+      isPlatformAdmin={auth.isPlatformAdmin}
       onSignOut={auth.signOut}
     />
   );
@@ -106,7 +108,7 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<HomePage />} />
 
-      <Route path="/demo" element={<PanelApp />} />
+      <Route path="/demo" element={<PanelApp forceDemo />} />
 
       <Route
         path="/panel/:slug"

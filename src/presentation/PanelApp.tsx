@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { DB, OperationStatus, Product, Sale, Tenant } from '../domain/types';
 import { nowISO, uid } from '../domain/types';
 import { MODULES, PLANS, moduleState } from '../domain/catalog';
@@ -8,6 +8,22 @@ import type { Permission } from '../security/permissions';
 import { adjustInventory, audit, cancelSale, cashExpected, closeCash, createSale, openCash, salesReport } from '../application/services';
 import { payOperation, refundOperation, transitionOperation, TRANSITIONS } from '../domain/operations';
 import { INTEGRATIONS } from '../integrations/adapters';
+import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  mapStorePanelToDb, selectPanelDataSource, toDbPermission,
+  type PanelDataSource,
+} from '../infrastructure/panelData';
+import {
+  adjustInventory as adjustInventoryRemote,
+  cancelOperation as cancelOperationRemote,
+  closeCashSession, confirmSale, createOperation, insertCashMovement,
+  openCashSession, payOperationRemote, refundOperationRemote,
+  replaceMemberPermissions, setModuleActivated, supabasePanelRepository,
+  transitionOperation as transitionOperationRemote, updateMember,
+  updateStore, upsertBranch, upsertCategory, upsertCustomer,
+  upsertLoyaltyCard, upsertProduct, upsertSupplier,
+  type StorePanelData,
+} from '../infrastructure/supabaseRepository';
 import './styles.css';
 
 const repo = new LocalStorageRepository();
@@ -19,6 +35,10 @@ interface Ctx {
   mutate: (fn: (db: DB) => void) => boolean;
   notify: (msg: string) => void;
   canDo: (p: Permission) => boolean;
+  source: PanelDataSource;
+  /** Ejecuta una escritura real en Supabase y recarga; null en demo. */
+  runRemote: ((fn: () => Promise<unknown>, successMsg: string) => Promise<boolean>) | null;
+  raw: StorePanelData | null;
 }
 
 export type PanelTabKey = 'dashboard' | 'productos' | 'inventario' | 'ventas' | 'gastronomia' | 'clientes' | 'lealtad' | 'proveedores' | 'caja' | 'reportes' | 'personal' | 'planes' | 'configuracion';
@@ -30,41 +50,171 @@ interface PanelAppProps {
   embedded?: boolean;
   storeName?: string;
   userRole?: 'owner' | 'admin' | 'staff';
+  /** Tienda real (membresía verificada por la ruta). Sin esto: demo local. */
+  storeId?: string;
+  userId?: string;
+  userEmail?: string;
+  isPlatformAdmin?: boolean;
+  /** /demo fuerza el adaptador local aunque haya sesión. */
+  forceDemo?: boolean;
+  hideNav?: boolean;
 }
 
 /**
- * Panel empresarial modular sobre el adaptador local de desarrollo/demo.
- * Honestidad de estado: estos módulos aún NO leen/escriben en Supabase; la
- * sincronización con las tablas reales (products, orders, customers, etc.)
- * está pendiente de reconciliar el esquema 001-010 (columnas no documentadas).
+ * Panel empresarial modular con dos fuentes excluyentes:
+ * - Supabase real: configurado + sesión + membresía de tienda (ruta /panel).
+ * - Demo local etiquetada: /demo o sin configuración/sesión/membresía.
+ * Nunca se mezclan datos demo con datos reales. La autoridad de seguridad es
+ * RLS + RPC en la base; ocultar botones aquí no es la medida de seguridad.
  */
-export default function PanelApp({ initialTab = 'dashboard', embedded = false, storeName, userRole }: PanelAppProps) {
-  const [db, setDb] = useState<DB>(() => repo.load());
-  const [userId, setUserId] = useState(userRole === 'staff' ? 'u-staff' : userRole === 'admin' ? 'u-admin' : 'u-owner');
+export default function PanelApp({
+  initialTab = 'dashboard', embedded = false, storeName, userRole,
+  storeId, userId: remoteUserId, userEmail = '', isPlatformAdmin = false,
+  forceDemo = false, hideNav = false,
+}: PanelAppProps) {
+  const source = selectPanelDataSource({
+    supabaseConfigured: isSupabaseConfigured,
+    hasSession: Boolean(remoteUserId),
+    hasMembership: Boolean(storeId),
+    forceDemo,
+  });
+  const isRemote = source === 'supabase';
+  const [demoDb, setDemoDb] = useState<DB>(() => repo.load());
+  const [raw, setRaw] = useState<StorePanelData | null>(null);
+  const [loading, setLoading] = useState(isRemote);
+  const [loadError, setLoadError] = useState('');
+  const [demoUserId, setDemoUserId] = useState(userRole === 'staff' ? 'u-staff' : userRole === 'admin' ? 'u-admin' : 'u-owner');
   const [tenantId, setTenantId] = useState('tenant-panorama-demo');
+  const [branchId, setBranchId] = useState('');
   const [tab, setTab] = useState<PanelTabKey>(initialTab);
   const [toast, setToast] = useState('');
 
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(''), 6000);
+  };
+
+  const reload = async () => {
+    if (!isRemote || !storeId) return;
+    try {
+      const data = await supabasePanelRepository.loadStorePanel(storeId);
+      setRaw(data);
+      setLoadError('');
+      setBranchId((current) =>
+        data.branches.some((b) => b.id === current)
+          ? current
+          : (data.branches.find((b) => b.is_active)?.id ?? data.branches[0]?.id ?? ''));
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'No se pudieron cargar los datos de Supabase.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isRemote || !storeId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await supabasePanelRepository.loadStorePanel(storeId);
+        if (cancelled) return;
+        setRaw(data);
+        setLoadError('');
+        setBranchId(data.branches.find((b) => b.is_active)?.id
+          ?? data.branches[0]?.id ?? '');
+      } catch (e) {
+        if (!cancelled) {
+          setLoadError(e instanceof Error ? e.message : 'No se pudieron cargar los datos de Supabase.');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isRemote, storeId]);
+
+  const db = useMemo<DB | null>(() => {
+    if (!isRemote) return demoDb;
+    if (!raw || !remoteUserId) return null;
+    return mapStorePanelToDb(raw, {
+      userId: remoteUserId, userEmail, isPlatformAdmin,
+    }, branchId || undefined);
+  }, [isRemote, demoDb, raw, remoteUserId, userEmail, isPlatformAdmin, branchId]);
+
+  const runRemote = async (
+    fn: () => Promise<unknown>, successMsg: string,
+  ): Promise<boolean> => {
+    try {
+      await fn();
+      await reload();
+      if (successMsg) notify(successMsg);
+      return true;
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'La operación fue rechazada por la base de datos.');
+      return false;
+    }
+  };
+
+  if (isRemote && loading && !raw) {
+    return <main className="wrap"><h1>APP RESTAURANTE</h1>
+      <p role="status">Cargando datos reales de {storeName ?? 'tu establecimiento'} desde Supabase…</p></main>;
+  }
+  if (isRemote && loadError && !raw) {
+    return <main className="wrap"><h1>APP RESTAURANTE</h1>
+      <section className="card"><h2>No se pudieron cargar los datos</h2>
+        <p>{loadError}</p>
+        <p className="muted">No se mostraron datos demo en su lugar: las fuentes no se mezclan.</p>
+        <button className="primary" onClick={() => { setLoading(true); void reload(); }}>Reintentar</button>
+      </section></main>;
+  }
+  if (!db) {
+    return <main className="wrap"><h1>APP RESTAURANTE</h1><p>Sin datos para mostrar.</p></main>;
+  }
+
+  const userId = isRemote ? (remoteUserId as string) : demoUserId;
   const user = db.users.find((u) => u.id === userId) ?? db.users[0];
   const tenants = accessibleTenants(db, user);
-  const tenant = tenants.find((t) => t.id === tenantId) ?? tenants[0];
+  const tenant = isRemote
+    ? tenants[0]
+    : (tenants.find((t) => t.id === tenantId) ?? tenants[0]);
   const membership = tenant ? membershipOf(db, user.id, tenant.id) : null;
-  const branch = tenant ? db.branches.find((b) => b.tenantId === tenant.id && b.active) : undefined;
+  const branch = tenant
+    ? (db.branches.find((b) => b.id === branchId && b.tenantId === tenant.id)
+      ?? db.branches.find((b) => b.tenantId === tenant.id && b.active)
+      ?? db.branches.find((b) => b.tenantId === tenant.id))
+    : undefined;
 
-  const notify = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 4500); };
   const mutate = (fn: (draft: DB) => void): boolean => {
+    if (isRemote) {
+      // Salvaguarda: ninguna escritura local debe fingir guardar en Supabase.
+      notify('Esta acción aún no está cableada a Supabase; no se guardó nada.');
+      return false;
+    }
     try {
-      const draft = structuredClone(db);
+      const draft = structuredClone(demoDb);
       fn(draft);
-      repo.save(draft); setDb(draft); return true;
+      repo.save(draft); setDemoDb(draft); return true;
     } catch (e) { notify(e instanceof Error ? e.message : 'Error inesperado.'); return false; }
   };
   const canDo = (p: Permission) => (tenant ? can(user, membership, p) : false);
   const moduleOn = (key: string) => !!db.tenantModules.find((m) => m.tenantId === tenant?.id && m.moduleKey === key && m.activated);
 
-  if (!tenant || !branch) return <main className="wrap"><h1>APP RESTAURANTE</h1><p>Este usuario no tiene establecimientos asignados.</p></main>;
+  if (!tenant) return <main className="wrap"><h1>APP RESTAURANTE</h1><p>Este usuario no tiene establecimientos asignados.</p></main>;
+  if (!branch) return (
+    <main className="wrap"><h1>{tenant.name}</h1>
+      <section className="card"><h2>Sin sucursal activa</h2>
+        <p>Este establecimiento aún no tiene sucursales en Supabase. Crea la primera desde Configuración.</p>
+        <Settings ctx={{
+          db, userId: user.id, tenant, branchId: '', mutate, notify, canDo,
+          source, runRemote: isRemote ? runRemote : null, raw,
+        }} resetDemo={() => undefined} />
+      </section></main>
+  );
 
-  const ctx: Ctx = { db, userId: user.id, tenant, branchId: branch.id, mutate, notify, canDo };
+  const ctx: Ctx = {
+    db, userId: user.id, tenant, branchId: branch.id, mutate, notify, canDo,
+    source, runRemote: isRemote ? runRemote : null, raw,
+  };
   const nav: [PanelTabKey, string, string, Permission][] = [
     ['dashboard', 'Dashboard', 'dashboard', 'dashboard.ver'], ['productos', 'Productos', 'productos', 'productos.ver'],
     ['inventario', 'Inventario', 'inventario', 'inventario.ver'], ['ventas', 'Ventas / POS', 'ventas', 'ventas.ver'],
@@ -74,20 +224,23 @@ export default function PanelApp({ initialTab = 'dashboard', embedded = false, s
     ['reportes', 'Reportes', 'reportes', 'reportes.ver'], ['personal', 'Personal', 'personal', 'personal.ver'],
     ['planes', 'Planes y módulos', 'dashboard', 'planes.ver'], ['configuracion', 'Configuración', 'dashboard', 'dashboard.ver'],
   ];
-  const visible = nav.filter(([, , mod, perm]) => moduleOn(mod) && canDo(perm));
-  const activeTab = visible.some(([k]) => k === tab) ? tab : 'dashboard';
+  const visible = nav.filter(([key, , mod, perm]) =>
+    key === 'configuracion' ? canDo(perm) : (moduleOn(mod) && canDo(perm)));
+  const activeTab = visible.some(([k]) => k === tab) ? tab : (visible[0]?.[0] ?? 'configuracion');
 
   return (
     <div className="shell">
       <header className="topbar">
         <div>
           <strong>APP RESTAURANTE{embedded && storeName ? ` — ${storeName}` : ''}</strong>
-          <span className="badge">adaptador local de desarrollo · datos demo</span>
+          <span className="badge">{isRemote
+            ? `Supabase · datos reales de ${tenant.name}`
+            : 'adaptador local de desarrollo · datos demo'}</span>
         </div>
-        {!embedded && (
+        {!embedded && !isRemote && (
           <div className="top-controls">
             <label>Usuario (demo, sin Auth real)
-              <select value={user.id} onChange={(e) => setUserId(e.target.value)}>
+              <select value={user.id} onChange={(e) => setDemoUserId(e.target.value)}>
                 {db.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </select>
             </label>
@@ -98,16 +251,33 @@ export default function PanelApp({ initialTab = 'dashboard', embedded = false, s
             </label>
           </div>
         )}
+        {isRemote && db.branches.length > 1 && (
+          <div className="top-controls">
+            <label>Sucursal activa
+              <select value={branch.id} onChange={(e) => setBranchId(e.target.value)}>
+                {db.branches.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={() => { setLoading(true); void reload(); }} disabled={loading}>
+              {loading ? 'Actualizando…' : 'Actualizar datos'}
+            </button>
+          </div>
+        )}
         <p className="muted small">
-          {tenant.sector} · {tenant.municipality}, {tenant.state} · Rol local: {user.isSuperAdmin ? 'superadmin de plataforma' : membership?.role ?? 'sin membresía'}
-          {' '}· Estos módulos guardan en el navegador (localStorage), aún no en Supabase. Los datos demo no son reales.
+          {tenant.sector} · {tenant.municipality}, {tenant.state} · Rol: {user.isSuperAdmin ? 'superadmin de plataforma' : membership?.role ?? 'sin membresía'}
+          {' '}· {isRemote
+            ? 'Fuente activa: Supabase (RLS + RPC). Los datos demo no se mezclan aquí.'
+            : 'Estos módulos guardan en el navegador (localStorage), aún no en Supabase. Los datos demo no son reales.'}
+          {loadError && raw ? ` Última recarga falló: ${loadError}` : ''}
         </p>
       </header>
-      <nav className="nav" aria-label="Módulos">
-        {visible.map(([key, label]) => (
-          <button key={key} type="button" className={activeTab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>
-        ))}
-      </nav>
+      {!hideNav && (
+        <nav className="nav" aria-label="Módulos">
+          {visible.map(([key, label]) => (
+            <button key={key} type="button" className={activeTab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>
+          ))}
+        </nav>
+      )}
       {toast && <div className="toast" role="status">{toast}</div>}
       <main className="wrap">
         {activeTab === 'dashboard' && <Guard ctx={ctx} module="dashboard" perm="dashboard.ver"><Dashboard ctx={ctx} /></Guard>}
@@ -122,7 +292,7 @@ export default function PanelApp({ initialTab = 'dashboard', embedded = false, s
         {activeTab === 'reportes' && <Guard ctx={ctx} module="reportes" perm="reportes.ver"><Reports ctx={ctx} /></Guard>}
         {activeTab === 'personal' && <Guard ctx={ctx} module="personal" perm="personal.ver"><Staff ctx={ctx} /></Guard>}
         {activeTab === 'planes' && <Guard ctx={ctx} module="dashboard" perm="planes.ver"><Plans ctx={ctx} /></Guard>}
-        {activeTab === 'configuracion' && <Settings ctx={ctx} resetDemo={() => { setDb(repo.resetDemo()); notify('Datos demo restablecidos.'); }} />}
+        {activeTab === 'configuracion' && <Settings ctx={ctx} resetDemo={() => { setDemoDb(repo.resetDemo()); notify('Datos demo restablecidos.'); }} />}
       </main>
       <footer className="wrap muted small">Plataforma SaaS multisectorial en construcción por etapas. Sin cobros reales ni integraciones conectadas en este bloque.</footer>
     </div>
@@ -191,6 +361,31 @@ function Products({ ctx }: { ctx: Ctx }) {
       available: f.get('available') === 'on',
     };
     if (!data.name || data.price < 0) return ctx.notify('Nombre y precio válido son obligatorios.');
+    if (ctx.runRemote) {
+      const run = ctx.runRemote;
+      void run(async () => {
+        const saved = await upsertProduct({
+          ...(editing ? { id: editing.id } : {}),
+          store_id: tenant.id, category_id: data.categoryId || null,
+          name: data.name, description: data.description, kind: data.kind,
+          sku: data.sku || null, price: data.price, cost: data.cost,
+          min_stock: data.minStock, unit: data.unit,
+          track_inventory: data.kind === 'producto',
+          is_available: data.available, is_active: editing?.active ?? true,
+        });
+        const delta = data.stock - (editing?.stock ?? 0);
+        if (data.kind === 'producto' && delta !== 0) {
+          await adjustInventoryRemote({
+            storeId: tenant.id, branchId: ctx.branchId, productId: saved.id,
+            quantityDelta: delta,
+            reason: editing ? 'Ajuste desde edición de producto' : 'Existencia inicial',
+          });
+        }
+      }, 'Producto guardado en Supabase.').then((ok) => {
+        if (ok) { setEditing(null); (e.target as HTMLFormElement).reset(); }
+      });
+      return;
+    }
     const ok = ctx.mutate((d) => {
       if (editing) { Object.assign(d.products.find((p) => p.id === editing.id)!, data); audit(d, tenant.id, ctx.userId, 'producto.editar', data.name); }
       else { d.products.unshift({ id: uid(), tenantId: tenant.id, active: true, ...data }); audit(d, tenant.id, ctx.userId, 'producto.crear', data.name); }
@@ -227,8 +422,11 @@ function Products({ ctx }: { ctx: Ctx }) {
             <td>{p.kind === 'producto' ? `${p.stock} ${p.unit}` : '—'}{p.kind === 'producto' && p.stock <= p.minStock && <span className="alert"> bajo</span>}</td>
             <td>{p.available ? 'Sí' : 'No'}</td>
             <td className="row">{canEdit && <><button onClick={() => setEditing(p)}>Editar</button>
-              <button onClick={() => ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.active = !x.active; audit(d, tenant.id, ctx.userId, x.active ? 'producto.activar' : 'producto.desactivar', p.name); })}>{p.active ? 'Desactivar' : 'Activar'}</button></>}</td>
-          </tr>))}</tbody></table></div>
+              <button onClick={() => ctx.runRemote
+                ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_active: !p.active }), p.active ? 'Producto desactivado en Supabase.' : 'Producto activado en Supabase.')
+                : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.active = !x.active; audit(d, tenant.id, ctx.userId, x.active ? 'producto.activar' : 'producto.desactivar', p.name); })}>{p.active ? 'Desactivar' : 'Activar'}</button></>}</td>
+          </tr>))}</tbody></table>
+        {products.length === 0 && <p className="muted">Aún no hay productos{ctx.source === 'supabase' ? ' en Supabase para esta tienda' : ''}. Crea el primero con el formulario.</p>}</div>
     </section>
   );
 }
@@ -237,6 +435,11 @@ function CategoryForm({ ctx }: { ctx: Ctx }) {
   return (
     <form className="card form inline" onSubmit={(e) => {
       e.preventDefault(); const name = String(new FormData(e.currentTarget).get('name'));
+      if (ctx.runRemote) {
+        void ctx.runRemote(() => upsertCategory({ store_id: ctx.tenant.id, name }), 'Categoría creada en Supabase.')
+          .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
+        return;
+      }
       if (ctx.mutate((d) => { d.categories.unshift({ id: uid(), tenantId: ctx.tenant.id, name, active: true }); })) {
         (e.target as HTMLFormElement).reset(); ctx.notify('Categoría creada.');
       }
@@ -259,6 +462,15 @@ function Inventory({ ctx }: { ctx: Ctx }) {
           const type = String(f.get('type')) as 'entrada' | 'salida' | 'ajuste' | 'transferencia';
           const qty = Math.abs(Number(f.get('quantity')));
           const delta = type === 'salida' ? -qty : qty;
+          if (ctx.runRemote) {
+            void ctx.runRemote(() => adjustInventoryRemote({
+              storeId: tenant.id, branchId: ctx.branchId,
+              productId: String(f.get('productId')), quantityDelta: delta,
+              reason: `${type}: ${String(f.get('reason') || type)}`,
+            }), 'Movimiento registrado en Supabase (RPC adjust_inventory).')
+              .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
+            return;
+          }
           if (ctx.mutate((d) => adjustInventory(d, tenant.id, String(f.get('productId')), delta, type, String(f.get('reason') || type), ctx.userId))) {
             (e.target as HTMLFormElement).reset(); ctx.notify('Movimiento registrado.');
           }
@@ -273,6 +485,7 @@ function Inventory({ ctx }: { ctx: Ctx }) {
       )}
       <div className="card"><h3>Existencias y alertas</h3>
         {products.map((p) => <p key={p.id}>{p.name}: <strong>{p.stock} {p.unit}</strong> {p.stock <= p.minStock && <span className="alert">⚠ stock mínimo ({p.minStock})</span>}</p>)}
+        {products.length === 0 && <p className="muted">Sin productos con inventario todavía.</p>}
       </div>
       <div className="card table-wrap"><h3>Movimientos trazables</h3><table><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Existencia después</th><th>Motivo</th></tr></thead>
         <tbody>{movements.slice(0, 50).map((m) => <tr key={m.id}><td>{fmtDate(m.createdAt)}</td><td>{db.products.find((p) => p.id === m.productId)?.name ?? m.productId}</td><td>{m.type}</td><td>{m.quantity}</td><td>{m.stockAfter}</td><td>{m.reason}</td></tr>)}</tbody></table>
@@ -297,6 +510,34 @@ function Pos({ ctx }: { ctx: Ctx }) {
   const total = Math.max(0, subtotal - discount) * (1 + tenant.taxRate);
   const add = (id: string) => setCart((c) => { const ex = c.find((x) => x.productId === id); return ex ? c.map((x) => x.productId === id ? { ...x, quantity: x.quantity + 1 } : x) : [...c, { productId: id, quantity: 1 }]; });
   const confirm = () => {
+    if (ctx.runRemote) {
+      const run = ctx.runRemote;
+      const cartItems = items;
+      void (async () => {
+        let result: Awaited<ReturnType<typeof confirmSale>> | null = null;
+        const ok = await run(async () => {
+          result = await confirmSale({
+            storeId: tenant.id, branchId: ctx.branchId,
+            items: cartItems.map((i) => ({ product_id: i.productId, quantity: i.quantity })),
+            discount, paymentMethod: method,
+            idempotencyKey: uid(), customerId: customerId || undefined,
+          });
+        }, '');
+        if (ok && result) {
+          const r = result as Awaited<ReturnType<typeof confirmSale>>;
+          setTicket({
+            id: r.operation_id, tenantId: tenant.id, branchId: ctx.branchId,
+            customerId: customerId || undefined, items: cartItems,
+            subtotal, discount, tax: Math.max(0, r.total - (subtotal - discount)),
+            total: r.total, paymentMethod: method, status: 'confirmada',
+            userId: ctx.userId, createdAt: nowISO(), folio: r.folio,
+          });
+          setCart([]); setDiscount(0);
+          ctx.notify(`Venta ${r.folio} confirmada en Supabase (RPC confirm_sale); inventario descontado por la base.`);
+        }
+      })();
+      return;
+    }
     let created: Sale | null = null;
     const ok = ctx.mutate((d) => { created = createSale(d, { tenantId: tenant.id, branchId: ctx.branchId, userId: ctx.userId, customerId: customerId || undefined, items, discount, paymentMethod: method, taxRate: tenant.taxRate }); });
     if (ok && created) { setTicket(created); setCart([]); setDiscount(0); ctx.notify(`Venta ${(created as Sale).folio} confirmada; inventario descontado.`); }
@@ -336,7 +577,10 @@ function Pos({ ctx }: { ctx: Ctx }) {
       <div className="card table-wrap"><h3>Historial de ventas</h3><table><thead><tr><th>Folio</th><th>Fecha</th><th>Total</th><th>Pago</th><th>Estado</th><th></th></tr></thead>
         <tbody>{sales.slice(0, 30).map((s) => <tr key={s.id}><td>{s.folio}</td><td>{fmtDate(s.createdAt)}</td><td>{money(s.total, tenant.currency)}</td><td>{s.paymentMethod}</td><td>{s.status}</td>
           <td className="row"><button onClick={() => setTicket(s)}>Ticket</button>
-          {s.status === 'confirmada' && ctx.canDo('ventas.cancelar') && <button onClick={() => { if (ctx.mutate((d) => { cancelSale(d, tenant.id, s.id, ctx.userId); })) ctx.notify(`Venta ${s.folio} cancelada; inventario revertido.`); }}>Cancelar</button>}</td></tr>)}</tbody></table></div>
+          {s.status === 'confirmada' && ctx.canDo('ventas.cancelar') && <button onClick={() => ctx.runRemote
+            ? void ctx.runRemote(() => cancelOperationRemote(s.id, 'Cancelación desde POS'), `Venta ${s.folio} cancelada en Supabase; la base revirtió inventario, pago y caja.`)
+            : (ctx.mutate((d) => { cancelSale(d, tenant.id, s.id, ctx.userId); }) && ctx.notify(`Venta ${s.folio} cancelada; inventario revertido.`))}>Cancelar</button>}</td></tr>)}</tbody></table>
+        {sales.length === 0 && <p className="muted">Sin ventas registradas todavía.</p>}</div>
     </section>
   );
 }
@@ -354,6 +598,21 @@ function Gastro({ ctx }: { ctx: Ctx }) {
   const add = (id: string) => setCart((c) => { const ex = c.find((x) => x.productId === id); return ex ? c.map((x) => x.productId === id ? { ...x, quantity: x.quantity + 1 } : x) : [...c, { productId: id, quantity: 1 }]; });
   const create = () => {
     const items = cart.map((c) => { const p = products.find((x) => x.id === c.productId)!; return { productId: p.id, name: p.name, quantity: c.quantity, unitPrice: p.price }; });
+    if (ctx.runRemote) {
+      const tableRow = ctx.raw?.restaurantTables.find(
+        (t) => t.branch_id === ctx.branchId && t.name === table && t.is_active);
+      void ctx.runRemote(() => createOperation({
+        storeId: tenant.id, branchId: ctx.branchId, channel,
+        customerName: customer || 'Cliente', tableId: tableRow?.id,
+        userId: ctx.userId,
+        items: items.map((i) => ({
+          product_id: i.productId, product_name: i.name,
+          quantity: i.quantity, unit_price: i.unitPrice,
+        })),
+      }), 'Pedido creado en Supabase (solicitado). Confírmalo para enviarlo a cocina.')
+        .then((ok) => { if (ok) setCart([]); });
+      return;
+    }
     const ok = ctx.mutate((d) => {
       d.operations.unshift({ id: uid(), tenantId: tenant.id, branchId: ctx.branchId, type: 'pedido', channel,
         tableLabel: channel === 'mesa' ? table : 'Para llevar', customerName: customer || 'Cliente', items,
@@ -365,6 +624,17 @@ function Gastro({ ctx }: { ctx: Ctx }) {
     if (ok) { setCart([]); ctx.notify('Pedido creado (solicitado). Confírmalo para enviarlo a cocina.'); }
   };
   const act = (_opId: string, fn: (d: DB) => void, msg: string) => { if (ctx.mutate(fn)) ctx.notify(msg); };
+  const actRemote = (opId: string, to: OperationStatus) => {
+    if (!ctx.runRemote) return;
+    void ctx.runRemote(
+      () => to === 'cancelada'
+        ? cancelOperationRemote(opId, 'Cancelación desde pedidos')
+        : transitionOperationRemote(opId, to),
+      to === 'cancelada'
+        ? 'Operación cancelada en Supabase; efectos revertidos por la base.'
+        : 'Estado actualizado en Supabase (RPC transition_operation).',
+    );
+  };
   const statusLabel: Record<string, string> = { solicitada: 'Solicitada', confirmada: 'Confirmada', en_ejecucion: 'En cocina / ejecución', finalizada: 'Finalizada', rechazada: 'Rechazada', cancelada: 'Cancelada', vencida: 'Vencida' };
   return (
     <section><h1>Gastronomía: menú, pedidos y cocina</h1>
@@ -374,7 +644,9 @@ function Gastro({ ctx }: { ctx: Ctx }) {
             {products.filter((p) => p.categoryId === cat.id).map((p) => (
               <div key={p.id} className="row spread"><span>{p.name} — {money(p.price, tenant.currency)} {p.available ? '' : '(no disponible)'}</span>
                 <span className="row">
-                  {ctx.canDo('productos.editar') && <button onClick={() => ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.available = !x.available; })}>{p.available ? 'Marcar no disponible' : 'Marcar disponible'}</button>}
+                  {ctx.canDo('productos.editar') && <button onClick={() => ctx.runRemote
+                    ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_available: !p.available }), 'Disponibilidad actualizada en Supabase.')
+                    : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.available = !x.available; })}>{p.available ? 'Marcar no disponible' : 'Marcar disponible'}</button>}
                   <button disabled={!p.available || !ctx.canDo('operaciones.editar')} onClick={() => add(p.id)}>Agregar al pedido</button>
                 </span></div>
             ))}</div>
@@ -395,21 +667,28 @@ function Gastro({ ctx }: { ctx: Ctx }) {
             <p className="small">Estado: <strong>{statusLabel[op.status]}</strong> · Pago: <strong>{op.paymentStatus}</strong> (ejes separados)</p>
             <div className="row wrap">
               {TRANSITIONS[op.status].map((to) => (
-                <button key={to} disabled={!ctx.canDo('operaciones.editar')} onClick={() => act(op.id, (d) => {
+                <button key={to} disabled={!ctx.canDo('operaciones.editar')} onClick={() => ctx.runRemote ? actRemote(op.id, to as OperationStatus) : act(op.id, (d) => {
                   const i = d.operations.findIndex((o) => o.id === op.id);
                   d.operations[i] = transitionOperation(d.operations[i], to as OperationStatus, ctx.userId);
                   audit(d, tenant.id, ctx.userId, 'operacion.transicion', `${op.folio}: ${op.status} → ${to}`);
                 }, `${op.folio}: ${statusLabel[to]}`)}>{statusLabel[to]}</button>
               ))}
               {op.paymentStatus === 'pendiente' && ['confirmada', 'en_ejecucion', 'finalizada'].includes(op.status) && (
-                <button className="primary" disabled={!ctx.canDo('operaciones.editar')} onClick={() => act(op.id, (d) => {
+                <button className="primary" disabled={!ctx.canDo('operaciones.editar')} onClick={() => ctx.runRemote
+                  ? void ctx.runRemote(() => payOperationRemote({
+                      storeId: tenant.id, operationId: op.id, amount: op.total,
+                      userId: ctx.userId,
+                    }), `${op.folio} marcado pagado en Supabase.`)
+                  : act(op.id, (d) => {
                   const i = d.operations.findIndex((o) => o.id === op.id);
                   d.operations[i] = payOperation(d.operations[i], ctx.userId);
                   audit(d, tenant.id, ctx.userId, 'operacion.pago', op.folio);
                 }, `${op.folio} marcado pagado.`)}>Registrar pago</button>
               )}
               {op.paymentStatus === 'pagada' && (
-                <button disabled={!ctx.canDo('operaciones.editar')} onClick={() => act(op.id, (d) => {
+                <button disabled={!ctx.canDo('operaciones.editar')} onClick={() => ctx.runRemote
+                  ? void ctx.runRemote(() => refundOperationRemote(op.id), `${op.folio} marcado reembolsado en Supabase.`)
+                  : act(op.id, (d) => {
                   const i = d.operations.findIndex((o) => o.id === op.id);
                   d.operations[i] = refundOperation(d.operations[i], ctx.userId);
                 }, `${op.folio} reembolsado.`)}>Reembolsar</button>
@@ -436,6 +715,26 @@ function People({ ctx, kind }: { ctx: Ctx; kind: 'customers' | 'suppliers' }) {
       {canEdit && (
         <form className="card form" onSubmit={(e) => {
           e.preventDefault(); const f = new FormData(e.currentTarget);
+          if (ctx.runRemote) {
+            void ctx.runRemote(() => isCustomers
+              ? upsertCustomer({
+                  store_id: tenant.id, name: String(f.get('name')),
+                  phone: String(f.get('phone') ?? '') || null,
+                  email: String(f.get('email') ?? '') || null,
+                  notes: String(f.get('notes') ?? ''),
+                  segment: String(f.get('segment') ?? 'general'),
+                })
+              : upsertSupplier({
+                  store_id: tenant.id, name: String(f.get('name')),
+                  contact_name: String(f.get('contact') ?? '') || null,
+                  phone: String(f.get('phone') ?? '') || null,
+                  email: String(f.get('email') ?? '') || null,
+                  terms: String(f.get('terms') ?? ''),
+                  products_summary: String(f.get('products') ?? ''),
+                }), 'Registro guardado en Supabase.')
+              .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
+            return;
+          }
           const ok = ctx.mutate((d) => {
             if (isCustomers) d.customers.unshift({ id: uid(), tenantId: tenant.id, name: String(f.get('name')), phone: String(f.get('phone') ?? ''), email: String(f.get('email') ?? ''), notes: String(f.get('notes') ?? ''), segment: String(f.get('segment') ?? 'general'), active: true });
             else d.suppliers.unshift({ id: uid(), tenantId: tenant.id, name: String(f.get('name')), contact: String(f.get('contact') ?? ''), phone: String(f.get('phone') ?? ''), email: String(f.get('email') ?? ''), terms: String(f.get('terms') ?? ''), products: String(f.get('products') ?? ''), active: true });
@@ -460,10 +759,15 @@ function People({ ctx, kind }: { ctx: Ctx; kind: 'customers' | 'suppliers' }) {
               {isCustomers && ` · compras: ${sales.filter((s) => s.customerId === r.id && s.status === 'confirmada').length}`}
               {!isCustomers && 'products' in r && ` · ${(r as { products: string }).products} · ${(r as { terms: string }).terms}`}</span>
               {!r.active && ' (inactivo)'}</span>
-            {canEdit && <button onClick={() => ctx.mutate((d) => {
-              const list = (isCustomers ? d.customers : d.suppliers) as { id: string; active: boolean }[];
-              const x = list.find((y) => y.id === r.id)!; x.active = !x.active;
-            })}>{r.active ? 'Desactivar' : 'Activar'}</button>}
+            {canEdit && <button onClick={() => ctx.runRemote
+              ? void ctx.runRemote(() => isCustomers
+                  ? upsertCustomer({ id: r.id, store_id: tenant.id, name: r.name, is_active: !r.active })
+                  : upsertSupplier({ id: r.id, store_id: tenant.id, name: r.name, is_active: !r.active }),
+                  r.active ? 'Registro desactivado en Supabase.' : 'Registro activado en Supabase.')
+              : ctx.mutate((d) => {
+                  const list = (isCustomers ? d.customers : d.suppliers) as { id: string; active: boolean }[];
+                  const x = list.find((y) => y.id === r.id)!; x.active = !x.active;
+                })}>{r.active ? 'Desactivar' : 'Activar'}</button>}
           </div>
         ))}
         {rows.length === 0 && <p className="muted">Sin registros.</p>}
@@ -484,6 +788,13 @@ function Cash({ ctx }: { ctx: Ctx }) {
       {!open && canOperate && (
         <form className="card form" onSubmit={(e) => {
           e.preventDefault(); const amt = Number(new FormData(e.currentTarget).get('amount'));
+          if (ctx.runRemote) {
+            void ctx.runRemote(() => openCashSession({
+              storeId: tenant.id, branchId: ctx.branchId,
+              openedBy: ctx.userId, openingAmount: amt,
+            }), 'Caja abierta en Supabase.');
+            return;
+          }
           if (ctx.mutate((d) => openCash(d, tenant.id, ctx.branchId, ctx.userId, amt))) ctx.notify('Caja abierta.');
         }}><h3>Apertura de caja</h3><label>Fondo inicial<input name="amount" type="number" min="0" step="0.01" required /></label>
           <button className="primary">Abrir caja</button></form>
@@ -496,6 +807,16 @@ function Cash({ ctx }: { ctx: Ctx }) {
           {canOperate && <>
             <form className="form inline" onSubmit={(e) => {
               e.preventDefault(); const f = new FormData(e.currentTarget);
+              if (ctx.runRemote) {
+                void ctx.runRemote(() => insertCashMovement({
+                  storeId: tenant.id, sessionId: open.id,
+                  type: String(f.get('type')) as 'entrada' | 'salida' | 'retiro',
+                  amount: Number(f.get('amount')),
+                  reason: String(f.get('reason') ?? ''), userId: ctx.userId,
+                }), 'Movimiento de caja registrado en Supabase.')
+                  .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
+                return;
+              }
               if (ctx.mutate((d) => { d.cashMovements.unshift({ id: uid(), tenantId: tenant.id, sessionId: open.id, type: String(f.get('type')) as 'entrada' | 'salida' | 'retiro', amount: Math.abs(Number(f.get('amount'))), reason: String(f.get('reason') ?? ''), userId: ctx.userId, createdAt: nowISO() }); audit(d, tenant.id, ctx.userId, 'caja.movimiento', String(f.get('type'))); })) { (e.target as HTMLFormElement).reset(); ctx.notify('Movimiento de caja registrado.'); }
             }}>
               <label>Tipo<select name="type"><option value="entrada">Entrada</option><option value="salida">Salida</option><option value="retiro">Retiro</option></select></label>
@@ -504,6 +825,11 @@ function Cash({ ctx }: { ctx: Ctx }) {
             </form>
             <form className="form inline" onSubmit={(e) => {
               e.preventDefault(); const counted = Number(new FormData(e.currentTarget).get('counted'));
+              if (ctx.runRemote) {
+                void ctx.runRemote(() => closeCashSession(open.id, counted),
+                  'Caja cerrada en Supabase (RPC close_cash_session); revisa la diferencia en el historial.');
+                return;
+              }
               if (ctx.mutate((d) => closeCash(d, tenant.id, open.id, ctx.userId, counted))) ctx.notify('Caja cerrada; revisa la diferencia en el historial.');
             }}><label>Efectivo contado al cierre<input name="counted" type="number" min="0" step="0.01" required /></label>
               <button className="primary">Cerrar caja (corte)</button></form>
@@ -583,6 +909,19 @@ function Staff({ ctx }: { ctx: Ctx }) {
     if (editing) {
       const check = canManageMembership(actor, actorMembership, editing.userId, editing.role, role);
       if (!check.ok) return ctx.notify(check.reason ?? 'No permitido.');
+      if (ctx.runRemote) {
+        void ctx.runRemote(async () => {
+          await updateMember({ memberId: editing.id, role, profiles });
+          await replaceMemberPermissions({
+            storeId: tenant.id, userId: editing.userId,
+            grants: grants.map(toDbPermission),
+            denies: denies.map(toDbPermission),
+            createdBy: ctx.userId,
+          });
+        }, 'Membresía y permisos actualizados en Supabase (las guardas de la BD también validan).')
+          .then((ok) => { if (ok) setEditingId(null); });
+        return;
+      }
       if (ctx.mutate((d) => { Object.assign(d.memberships.find((m) => m.id === editing.id)!, { role, profiles, grants, denies }); audit(d, tenant.id, ctx.userId, 'personal.editar', `${editing.userId} → ${role}`); })) {
         setEditingId(null); ctx.notify('Membresía actualizada.');
       }
@@ -615,6 +954,13 @@ function Staff({ ctx }: { ctx: Ctx }) {
                 <button onClick={() => {
                   const check = canManageMembership(actor, actorMembership, m.userId, m.role, m.role);
                   if (!check.ok) return ctx.notify(check.reason ?? 'No permitido.');
+                  if (ctx.runRemote) {
+                    void ctx.runRemote(
+                      () => updateMember({ memberId: m.id, isActive: !m.active }),
+                      m.active ? 'Miembro desactivado en Supabase.' : 'Miembro activado en Supabase.',
+                    );
+                    return;
+                  }
                   ctx.mutate((d) => { const x = d.memberships.find((y) => y.id === m.id)!; x.active = !x.active; audit(d, tenant.id, ctx.userId, x.active ? 'personal.activar' : 'personal.desactivar', u?.name ?? m.userId); });
                 }}>{m.active ? 'Desactivar' : 'Activar'}</button>
               </div>}
@@ -622,7 +968,12 @@ function Staff({ ctx }: { ctx: Ctx }) {
           );
         })}
       </div>
-      {canEdit && (
+      {canEdit && ctx.source === 'supabase' && !editing && (
+        <section className="card"><h3>Invitar miembros</h3>
+          <p className="muted">La invitación real requiere que la persona cree su cuenta en Supabase Auth y un flujo de invitación por correo, aún no conectado. No se simula: por ahora edita rol, perfiles y permisos de los miembros existentes; la base impone las guardas anti-escalada.</p>
+        </section>
+      )}
+      {canEdit && (ctx.source !== 'supabase' || editing) && (
         <form className="card form" onSubmit={saveMembership} key={editing?.id ?? 'nuevo'}>
           <h3>{editing ? 'Editar membresía' : 'Invitar / agregar miembro (local demo)'}</h3>
           {!editing && <><label>Nombre<input name="name" required /></label><label>Correo<input name="email" type="email" required /></label></>}
@@ -655,7 +1006,10 @@ function Plans({ ctx }: { ctx: Ctx }) {
             <p className="kpi">{money(p.priceMonthly, 'MXN')}<small>/mes ref.</small></p>
             <p className="small">{p.limits}</p>
             <p className="small">Incluye: {p.includedModules.map((k) => MODULES.find((m) => m.key === k)?.name ?? k).join(', ')}</p>
-            {p.id !== plan.id && <button disabled={!isOwner} onClick={() => {
+            {p.id !== plan.id && ctx.source === 'supabase' && (
+              <p className="muted small">Cambio de plan: acción comercial de plataforma (sin pasarela conectada); no se simula el cobro.</p>
+            )}
+            {p.id !== plan.id && ctx.source !== 'supabase' && <button disabled={!isOwner} onClick={() => {
               if (ctx.mutate((d) => { d.tenants.find((t) => t.id === tenant.id)!.planId = p.id; audit(d, tenant.id, ctx.userId, 'plan.cambiar', p.name); }))
                 ctx.notify(`Plan cambiado a ${p.name} (sin cobro: pasarela no conectada). Revisa módulos en Configuración.`);
             }}>Cambiar a este plan</button>}
@@ -685,6 +1039,19 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
       {canConfig ? (
         <form className="card form" onSubmit={(e) => {
           e.preventDefault(); const f = new FormData(e.currentTarget);
+          if (ctx.runRemote) {
+            void ctx.runRemote(() => updateStore(tenant.id, {
+              name: String(f.get('name')), sector: String(f.get('sector')),
+              municipality: String(f.get('municipality')) || null,
+              state: String(f.get('state')) || null,
+              currency: String(f.get('currency')),
+              timezone: String(f.get('timezone')),
+              tax_rate: Number(f.get('taxRate')) / 100,
+              schedule: String(f.get('schedule')) || null,
+              phone: String(f.get('phone')) || null,
+            }), 'Configuración guardada en Supabase solo para este establecimiento.');
+            return;
+          }
           if (ctx.mutate((d) => {
             Object.assign(d.tenants.find((t) => t.id === tenant.id)!, {
               name: String(f.get('name')), sector: String(f.get('sector')), municipality: String(f.get('municipality')),
@@ -712,6 +1079,14 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
         {branches.map((b) => <p key={b.id}>{b.name} — {b.address} {b.active ? '' : '(inactiva)'}</p>)}
         {canConfig && <form className="form inline" onSubmit={(e) => {
           e.preventDefault(); const f = new FormData(e.currentTarget);
+          if (ctx.runRemote) {
+            void ctx.runRemote(() => upsertBranch({
+              store_id: tenant.id, name: String(f.get('name')),
+              address: String(f.get('address') ?? '') || null, is_active: true,
+            }), 'Sucursal creada en Supabase.')
+              .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
+            return;
+          }
           if (ctx.mutate((d) => { d.branches.push({ id: uid(), tenantId: tenant.id, name: String(f.get('name')), address: String(f.get('address') ?? ''), active: true }); audit(d, tenant.id, ctx.userId, 'sucursal.crear', String(f.get('name'))); })) {
             (e.target as HTMLFormElement).reset(); ctx.notify('Sucursal creada.');
           }
@@ -719,14 +1094,14 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
       </div>
 
       <div className="card"><h3>Módulos del establecimiento</h3>
-        <p className="muted small">Contratado y activado son estados distintos; el permiso del usuario es otra capa. Solo el owner (modulos.editar) cambia esto.</p>
+        <p className="muted small">Contratado y activado son estados distintos; el permiso del usuario es otra capa. Solo el owner (modulos.editar) cambia esto.{ctx.source === 'supabase' ? ' En Supabase, contratar es acción comercial de plataforma; aquí solo activas/desactivas.' : ''}</p>
         {MODULES.map((m) => {
           const tm = db.tenantModules.find((x) => x.tenantId === tenant.id && x.moduleKey === m.key);
           const state = moduleState(plan, m.key, !!tm?.contracted, !!tm?.activated);
           return (
             <div key={m.key} className="row spread"><span>{m.name} <span className="badge">{state}</span></span>
               <span className="row">
-                <label className="check"><input type="checkbox" disabled={!canModules} checked={!!tm?.contracted} onChange={(e) => ctx.mutate((d) => {
+                <label className="check"><input type="checkbox" disabled={!canModules || ctx.source === 'supabase'} checked={!!tm?.contracted} onChange={(e) => ctx.mutate((d) => {
                   let x = d.tenantModules.find((y) => y.tenantId === tenant.id && y.moduleKey === m.key);
                   if (!x) { x = { tenantId: tenant.id, moduleKey: m.key, contracted: false, activated: false }; d.tenantModules.push(x); }
                   x.contracted = e.target.checked; if (!e.target.checked && !plan.includedModules.includes(m.key)) x.activated = false;
@@ -734,6 +1109,13 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
                 <label className="check"><input type="checkbox" disabled={!canModules} checked={!!tm?.activated} onChange={(e) => {
                   if (e.target.checked && !tm?.contracted && !plan.includedModules.includes(m.key))
                     return ctx.notify('Primero contrata el módulo o cambia a un plan que lo incluya.');
+                  if (ctx.runRemote) {
+                    void ctx.runRemote(
+                      () => setModuleActivated(tenant.id, m.key, e.target.checked),
+                      e.target.checked ? `Módulo ${m.name} activado en Supabase.` : `Módulo ${m.name} desactivado en Supabase.`,
+                    );
+                    return;
+                  }
                   ctx.mutate((d) => {
                     let x = d.tenantModules.find((y) => y.tenantId === tenant.id && y.moduleKey === m.key);
                     if (!x) { x = { tenantId: tenant.id, moduleKey: m.key, contracted: false, activated: false }; d.tenantModules.push(x); }
@@ -750,14 +1132,15 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
         {INTEGRATIONS.map((i) => <p key={i.key}><strong>{i.name}</strong> — <span className="badge">{i.status.replace('_', ' ')}</span><br /><span className="muted small">Requiere: {i.requires}</span></p>)}
       </div>
 
-      <div className="card"><h3>Datos de demostración</h3>
+      {ctx.source === 'demo' && <div className="card"><h3>Datos de demostración</h3>
         <p className="muted">Este staging usa un adaptador local (localStorage) con datos demo etiquetados. No son datos reales y se pueden restablecer o borrar del navegador.</p>
         <div className="row"><button onClick={resetDemo}>Restablecer datos demo</button>
           <button onClick={() => { localStorage.removeItem('app-restaurante-staging-db-v1'); ctx.notify('Datos locales borrados; recarga la página para regenerar la demo.'); }}>Borrar datos locales</button></div>
-      </div>
+      </div>}
 
       <div className="card"><h3>Auditoría reciente</h3>
         {db.audit.filter((a) => a.tenantId === tenant.id).slice(0, 15).map((a) => <p key={a.id} className="small">{fmtDate(a.createdAt)} · {a.action} · {a.detail}</p>)}
+        {db.audit.length === 0 && <p className="muted">{ctx.source === 'supabase' ? 'Sin auditoría visible (solo owner/admin la leen) o aún sin actividad.' : 'Sin actividad registrada.'}</p>}
       </div>
     </section>
   );
@@ -771,12 +1154,21 @@ function Loyalty({ ctx }: { ctx: Ctx }) {
   const canEdit = ctx.canDo('clientes.editar');
   return (
     <section><h1>Lealtad / Sellos</h1>
-      <p className="muted">Tarjetas de sellos locales de demostración. En Supabase existen punch_cards y loyalty_ledger; la sincronización está pendiente de reconciliar el esquema.</p>
+      <p className="muted">{ctx.source === 'supabase'
+        ? 'Tarjetas de sellos reales en Supabase (loyalty_cards). Las ventas POS también suman sellos por RPC cuando el cliente está identificado.'
+        : 'Tarjetas de sellos locales de demostración.'}</p>
       {canEdit && (
         <form className="card form inline" onSubmit={(e) => {
           e.preventDefault(); const f = new FormData(e.currentTarget);
           const customerId = String(f.get('customerId'));
           if (cards.some((c) => c.customerId === customerId && c.active)) return ctx.notify('Ese cliente ya tiene tarjeta activa.');
+          if (ctx.runRemote) {
+            void ctx.runRemote(() => upsertLoyaltyCard({
+              store_id: tenant.id, customer_id: customerId, stamps: 0,
+              goal: Number(f.get('goal') || 10), rewards_redeemed: 0, is_active: true,
+            }), 'Tarjeta creada en Supabase.');
+            return;
+          }
           if (ctx.mutate((d) => { d.loyaltyCards.unshift({ id: uid(), tenantId: tenant.id, customerId, stamps: 0, goal: Number(f.get('goal') || 10), rewardsRedeemed: 0, active: true }); audit(d, tenant.id, ctx.userId, 'lealtad.tarjeta_crear', customerId); }))
             ctx.notify('Tarjeta creada.');
         }}>
@@ -793,8 +1185,20 @@ function Loyalty({ ctx }: { ctx: Ctx }) {
             <div key={card.id} className="row spread">
               <span><strong>{customer?.name ?? card.customerId}</strong> — {card.stamps}/{card.goal} sellos · recompensas canjeadas: {card.rewardsRedeemed}{complete ? ' · ¡tarjeta completa!' : ''}</span>
               {canEdit && <span className="row">
-                <button disabled={complete} onClick={() => ctx.mutate((d) => { const x = d.loyaltyCards.find((y) => y.id === card.id)!; x.stamps += 1; audit(d, tenant.id, ctx.userId, 'lealtad.sello', customer?.name ?? card.customerId); })}>Agregar sello</button>
-                <button disabled={!complete} onClick={() => { if (ctx.mutate((d) => { const x = d.loyaltyCards.find((y) => y.id === card.id)!; x.stamps = 0; x.rewardsRedeemed += 1; audit(d, tenant.id, ctx.userId, 'lealtad.canje', customer?.name ?? card.customerId); })) ctx.notify('Recompensa canjeada; tarjeta reiniciada.'); }}>Canjear recompensa</button>
+                <button disabled={complete} onClick={() => ctx.runRemote
+                  ? void ctx.runRemote(() => upsertLoyaltyCard({
+                      id: card.id, store_id: tenant.id, customer_id: card.customerId,
+                      stamps: card.stamps + 1, goal: card.goal,
+                      rewards_redeemed: card.rewardsRedeemed, is_active: true,
+                    }), 'Sello agregado en Supabase.')
+                  : ctx.mutate((d) => { const x = d.loyaltyCards.find((y) => y.id === card.id)!; x.stamps += 1; audit(d, tenant.id, ctx.userId, 'lealtad.sello', customer?.name ?? card.customerId); })}>Agregar sello</button>
+                <button disabled={!complete} onClick={() => ctx.runRemote
+                  ? void ctx.runRemote(() => upsertLoyaltyCard({
+                      id: card.id, store_id: tenant.id, customer_id: card.customerId,
+                      stamps: 0, goal: card.goal,
+                      rewards_redeemed: card.rewardsRedeemed + 1, is_active: true,
+                    }), 'Recompensa canjeada en Supabase; tarjeta reiniciada.')
+                  : (ctx.mutate((d) => { const x = d.loyaltyCards.find((y) => y.id === card.id)!; x.stamps = 0; x.rewardsRedeemed += 1; audit(d, tenant.id, ctx.userId, 'lealtad.canje', customer?.name ?? card.customerId); }) && ctx.notify('Recompensa canjeada; tarjeta reiniciada.'))}>Canjear recompensa</button>
               </span>}
             </div>
           );

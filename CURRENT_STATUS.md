@@ -909,3 +909,46 @@ cierre de caja, transiciones y `anon` sin acceso.
 propietario con los pasos de `supabase/README.md`), conectar el panel a estos
 datos en lugar del adaptador local, pruebas con cuentas reales por rol y
 documentos rectores DA-001…DT-001.
+
+## Actualización 28 de diciembre de 2026 — panel cableado a Supabase real
+
+**Construido:**
+
+- Selección de fuente excluyente (`src/infrastructure/panelData.ts`):
+  Supabase real solo con variables configuradas + sesión + membresía de la
+  tienda y fuera de `/demo`; en cualquier otro caso, adaptador local
+  etiquetado como demo. Nunca se mezclan datos demo con reales, y si la
+  carga real falla se muestra el error con reintento, sin sustituir por demo.
+- Mapeo completo filas Supabase → modelo del panel (tienda, sucursales con
+  stock por sucursal activa, productos/categorías, inventario y movimientos,
+  clientes/lealtad, proveedores, caja y movimientos, ventas y pedidos desde
+  `operations` + `operation_items` + `payments`, miembros con perfiles y
+  excepciones grant/deny traducidas a permisos de UI, módulos, suscripción,
+  mesas y auditoría). Aviso visible de la fuente activa y selector de
+  sucursal cuando hay varias.
+- Escrituras reales por módulo, todas con recarga y errores en español:
+  productos/categorías (con ajuste de existencia inicial vía RPC),
+  inventario por RPC `adjust_inventory`, POS por RPC `confirm_sale`
+  (idempotente) y cancelación por RPC `cancel_operation`, pedidos de
+  gastronomía (operación + artículos, transiciones por RPC
+  `transition_operation`, pago append-only + eje de pago), clientes,
+  proveedores, caja (apertura, movimientos, cierre por RPC
+  `close_cash_session`), lealtad, configuración de tienda/sucursales,
+  activación de módulos y edición de miembros/permisos existentes.
+- Sin simulaciones: invitar miembros (falta flujo Auth/correo), contratar
+  módulos y cambiar de plan (acción comercial de plataforma, sin pasarela)
+  se explican en la UI en modo real en vez de fingir el guardado. Cualquier
+  acción no cableada en modo real avisa y no guarda nada local.
+- `DashboardLayout` expone todos los módulos y el dashboard ya es el real
+  (sin bienvenida estática); `/demo` fuerza el adaptador local.
+
+**Verificado:** `npm test` 23/23 (16 de dominio + 7 nuevos de selección de
+adaptador, mapeo, permisos grant/deny y errores), `npm run lint` 0 errores
+(1 warning preexistente en `useAuthStore`), `npm run build` OK (86 módulos),
+smoke `GET /` y `GET /demo` 200 sin credenciales.
+
+**Límite honesto:** aún no hay proyecto Supabase creado, así que el cableado
+está verificado contra el contrato de las migraciones y con pruebas de
+mapeo, no contra una base real con sesión. Pendiente: crear el proyecto,
+aplicar migraciones, configurar variables y probar por rol con cuentas
+reales (owner/admin/staff/platform admin/anónimo).

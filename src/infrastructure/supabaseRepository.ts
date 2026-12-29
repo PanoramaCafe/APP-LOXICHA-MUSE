@@ -33,10 +33,11 @@ export interface StoreRow {
   id: string; slug: string; name: string; accent_color: string | null;
   sector: string; municipality: string | null; state: string | null;
   currency: string; timezone: string; tax_rate: number; is_active: boolean;
+  phone?: string | null; schedule?: string | null;
 }
 export interface BranchRow {
   id: string; store_id: string; name: string; address: string | null;
-  is_active: boolean;
+  phone?: string | null; is_active: boolean;
 }
 export interface CategoryRow {
   id: string; store_id: string; name: string; sort_order: number;
@@ -68,9 +69,51 @@ export interface CashSessionRow {
 }
 export interface OperationRow {
   id: string; store_id: string; branch_id: string;
-  customer_id: string | null; operation_type: string; channel: string;
+  customer_id: string | null; table_id?: string | null;
+  operation_type: string; channel: string; customer_name?: string;
   status: string; payment_status: string; subtotal: number; discount: number;
-  tax: number; total: number; folio: string | null; created_at: string;
+  tax: number; total: number; folio: string | null; notes?: string;
+  created_by?: string | null; created_at: string;
+}
+export interface OperationItemRow {
+  id: string; store_id: string; operation_id: string;
+  product_id: string | null; product_name: string; quantity: number;
+  unit_price: number; line_total: number;
+}
+export interface PaymentRow {
+  id: string; store_id: string; operation_id: string; method: string;
+  amount: number; status: string; created_at: string;
+}
+export interface InventoryMovementRow {
+  id: string; store_id: string; branch_id: string; product_id: string;
+  operation_id: string | null; movement_type: string; quantity_delta: number;
+  stock_after: number; reason: string; created_by: string | null;
+  created_at: string;
+}
+export interface CashMovementRow {
+  id: string; store_id: string; session_id: string;
+  operation_id: string | null; movement_type: string; amount: number;
+  reason: string; created_by: string | null; created_at: string;
+}
+export interface LoyaltyCardRow {
+  id: string; store_id: string; customer_id: string; stamps: number;
+  goal: number; rewards_redeemed: number; is_active: boolean;
+}
+export interface AuditRow {
+  id: string; store_id: string | null; actor_user_id: string | null;
+  action: string; entity_type: string; entity_id: string | null;
+  detail: Record<string, unknown>; created_at: string;
+}
+export interface MemberPermissionRow {
+  store_id: string; user_id: string; permission_key: string;
+  effect: 'grant' | 'deny';
+}
+export interface RestaurantTableRow {
+  id: string; store_id: string; branch_id: string; name: string;
+  capacity: number; is_active: boolean;
+}
+export interface SubscriptionRow {
+  id: string; store_id: string; plan_id: string; status: string;
 }
 export interface MemberRow {
   id: string; store_id: string; user_id: string;
@@ -97,8 +140,26 @@ function client() {
   return supabase;
 }
 
+/** Traduce errores de PostgREST/RLS a mensajes accionables en español. */
+export function friendlySupabaseError(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes('row-level security') || m.includes('permission denied')
+      || m.includes('sin permiso'))
+    return 'Sin permiso para esta acción en este establecimiento (la base de datos lo rechazó). Revisa tu rol o pide acceso al propietario.';
+  if (m.includes('duplicate key') || m.includes('unique constraint')
+      || m.includes('ya está en uso') || m.includes('already exists'))
+    return 'Ya existe un registro con ese identificador único (código, teléfono o nombre). Revisa el dato e inténtalo de nuevo.';
+  if (m.includes('foreign key') || m.includes('violates foreign'))
+    return 'El registro está relacionado con datos de otro establecimiento o ya no existe. Recarga el panel e inténtalo de nuevo.';
+  if (m.includes('failed to fetch') || m.includes('network'))
+    return 'No se pudo conectar con Supabase. Revisa tu conexión e inténtalo de nuevo.';
+  if (m.includes('jwt') || m.includes('session') || m.includes('not authenticated'))
+    return 'Tu sesión expiró. Vuelve a iniciar sesión.';
+  return message;
+}
+
 function unwrap<T>(result: { data: T | null; error: { message: string } | null }): T {
-  if (result.error) throw new Error(result.error.message);
+  if (result.error) throw new Error(friendlySupabaseError(result.error.message));
   return result.data as T;
 }
 
@@ -263,7 +324,191 @@ export async function setModuleActivated(
     .select('*').single());
 }
 
+
+// Cableado del panel: lecturas completas y escrituras por módulo --------------
+export async function getStore(storeId: string): Promise<StoreRow> {
+  return unwrap(await client().from('stores').select('*')
+    .eq('id', storeId).single());
+}
+
+export async function updateStore(
+  storeId: string, patch: Partial<StoreRow>,
+): Promise<StoreRow> {
+  const rest = { ...patch };
+  delete rest.id;
+  return unwrap(await client().from('stores').update(rest)
+    .eq('id', storeId).select('*').single());
+}
+
+export async function upsertBranch(
+  branch: Partial<BranchRow> & { store_id: string; name: string },
+): Promise<BranchRow> {
+  return unwrap(await client().from('branches')
+    .upsert(branch).select('*').single());
+}
+
+export async function upsertCategory(
+  category: Partial<CategoryRow> & { store_id: string; name: string },
+): Promise<CategoryRow> {
+  return unwrap(await client().from('categories')
+    .upsert(category).select('*').single());
+}
+
+export async function upsertSupplier(
+  supplier: Partial<SupplierRow> & { store_id: string; name: string },
+): Promise<SupplierRow> {
+  return unwrap(await client().from('suppliers')
+    .upsert(supplier).select('*').single());
+}
+
+export async function listOperationItems(storeId: string): Promise<OperationItemRow[]> {
+  return unwrap(await client().from('operation_items').select('*')
+    .eq('store_id', storeId));
+}
+
+export async function listPayments(storeId: string): Promise<PaymentRow[]> {
+  return unwrap(await client().from('payments').select('*')
+    .eq('store_id', storeId).order('created_at', { ascending: false }));
+}
+
+export async function listInventoryMovements(storeId: string): Promise<InventoryMovementRow[]> {
+  return unwrap(await client().from('inventory_movements').select('*')
+    .eq('store_id', storeId).order('created_at', { ascending: false }).limit(200));
+}
+
+export async function listCashMovements(storeId: string): Promise<CashMovementRow[]> {
+  return unwrap(await client().from('cash_movements').select('*')
+    .eq('store_id', storeId).order('created_at', { ascending: false }));
+}
+
+export async function insertCashMovement(input: {
+  storeId: string; sessionId: string; type: 'entrada' | 'salida' | 'retiro';
+  amount: number; reason?: string; userId: string;
+}): Promise<CashMovementRow> {
+  return unwrap(await client().from('cash_movements').insert({
+    store_id: input.storeId, session_id: input.sessionId,
+    movement_type: input.type, amount: Math.abs(input.amount),
+    reason: input.reason ?? '', created_by: input.userId,
+  }).select('*').single());
+}
+
+export async function listLoyaltyCards(storeId: string): Promise<LoyaltyCardRow[]> {
+  return unwrap(await client().from('loyalty_cards').select('*')
+    .eq('store_id', storeId));
+}
+
+export async function upsertLoyaltyCard(
+  card: Partial<LoyaltyCardRow> & { store_id: string; customer_id: string },
+): Promise<LoyaltyCardRow> {
+  return unwrap(await client().from('loyalty_cards')
+    .upsert(card).select('*').single());
+}
+
+export async function listAuditLog(storeId: string): Promise<AuditRow[]> {
+  // Solo owner/admin (o plataforma) leen auditoría; para staff RLS devuelve [].
+  return unwrap(await client().from('audit_log').select('*')
+    .eq('store_id', storeId).order('created_at', { ascending: false }).limit(50));
+}
+
+export async function listMemberPermissions(storeId: string): Promise<MemberPermissionRow[]> {
+  return unwrap(await client().from('store_member_permissions').select('*')
+    .eq('store_id', storeId));
+}
+
+export async function listRestaurantTables(storeId: string): Promise<RestaurantTableRow[]> {
+  return unwrap(await client().from('restaurant_tables').select('*')
+    .eq('store_id', storeId).order('name'));
+}
+
+export async function listSubscription(storeId: string): Promise<SubscriptionRow | null> {
+  const rows = unwrap(await client().from('store_subscriptions').select('*')
+    .eq('store_id', storeId)
+    .in('status', ['trial', 'active', 'past_due'])) as SubscriptionRow[];
+  return rows[0] ?? null;
+}
+
+/** Pedido de gastronomía: operación + artículos (RLS operations.write). */
+export async function createOperation(input: {
+  storeId: string; branchId: string; channel: string; customerName: string;
+  customerId?: string; tableId?: string; userId: string;
+  items: { product_id: string; product_name: string; quantity: number; unit_price: number }[];
+}): Promise<OperationRow> {
+  const subtotal = Math.round(input.items
+    .reduce((a, i) => a + i.quantity * i.unit_price, 0) * 100) / 100;
+  const op = unwrap(await client().from('operations').insert({
+    store_id: input.storeId, branch_id: input.branchId,
+    customer_id: input.customerId ?? null, table_id: input.tableId ?? null,
+    operation_type: 'pedido', channel: input.channel,
+    customer_name: input.customerName, status: 'solicitada',
+    payment_status: 'pendiente', subtotal, discount: 0, tax: 0,
+    total: subtotal, created_by: input.userId,
+  }).select('*').single()) as OperationRow;
+  unwrap(await client().from('operation_items').insert(input.items.map((i) => ({
+    store_id: input.storeId, operation_id: op.id, product_id: i.product_id,
+    product_name: i.product_name, quantity: i.quantity,
+    unit_price: i.unit_price,
+    line_total: Math.round(i.quantity * i.unit_price * 100) / 100,
+  }))).select('*'));
+  return op;
+}
+
+/** Pago de una operación (no venta POS): pago append-only + eje de pago. */
+export async function payOperationRemote(input: {
+  storeId: string; operationId: string; amount: number; userId: string;
+  method?: 'efectivo' | 'tarjeta' | 'transferencia' | 'otro';
+}): Promise<void> {
+  unwrap(await client().from('payments').insert({
+    store_id: input.storeId, operation_id: input.operationId,
+    method: input.method ?? 'efectivo', amount: input.amount,
+    received_by: input.userId,
+  }).select('*').single());
+  unwrap(await client().from('operations')
+    .update({ payment_status: 'pagada' }).eq('id', input.operationId)
+    .select('*').single());
+}
+
+export async function refundOperationRemote(operationId: string): Promise<void> {
+  // Los pagos son append-only; el reembolso completo con reversa de
+  // inventario/caja es cancel_operation. Aquí solo se marca el eje de pago.
+  unwrap(await client().from('operations')
+    .update({ payment_status: 'reembolsada' }).eq('id', operationId)
+    .select('*').single());
+}
+
+export async function updateMember(input: {
+  memberId: string; role?: 'owner' | 'admin' | 'staff';
+  profiles?: string[]; isActive?: boolean;
+}): Promise<MemberRow> {
+  const patch: Record<string, unknown> = {};
+  if (input.role) patch.role = input.role;
+  if (input.profiles) patch.profiles = input.profiles;
+  if (input.isActive !== undefined) patch.is_active = input.isActive;
+  return unwrap(await client().from('store_members').update(patch)
+    .eq('id', input.memberId).select('*').single());
+}
+
+/** Reemplaza excepciones grant/deny de un miembro (guardas en la BD). */
+export async function replaceMemberPermissions(input: {
+  storeId: string; userId: string;
+  grants: string[]; denies: string[]; createdBy: string;
+}): Promise<void> {
+  unwrap(await client().from('store_member_permissions').delete()
+    .eq('store_id', input.storeId).eq('user_id', input.userId).select('*'));
+  const rows = [
+    ...input.grants.map((k) => ({ permission_key: k, effect: 'grant' })),
+    ...input.denies.map((k) => ({ permission_key: k, effect: 'deny' })),
+  ].map((r) => ({
+    store_id: input.storeId, user_id: input.userId,
+    created_by: input.createdBy, ...r,
+  }));
+  if (rows.length > 0) {
+    unwrap(await client().from('store_member_permissions')
+      .insert(rows).select('*'));
+  }
+}
+
 export interface StorePanelData {
+  store: StoreRow;
   branches: BranchRow[];
   categories: CategoryRow[];
   products: ProductRow[];
@@ -274,6 +519,15 @@ export interface StorePanelData {
   cashSessions: CashSessionRow[];
   members: MemberRow[];
   modules: StoreModuleRow[];
+  operationItems: OperationItemRow[];
+  payments: PaymentRow[];
+  inventoryMovements: InventoryMovementRow[];
+  cashMovements: CashMovementRow[];
+  loyaltyCards: LoyaltyCardRow[];
+  auditLog: AuditRow[];
+  memberPermissions: MemberPermissionRow[];
+  restaurantTables: RestaurantTableRow[];
+  subscription: SubscriptionRow | null;
 }
 
 export interface SupabasePanelRepository {
@@ -285,14 +539,23 @@ export const supabasePanelRepository: SupabasePanelRepository = {
   status: supabaseAdapterStatus(),
   async loadStorePanel(storeId: string): Promise<StorePanelData> {
     client(); // error claro si no está configurado
-    const [branches, categories, products, inventory, customers, suppliers,
-      operations, cashSessions, members, modules] = await Promise.all([
-      listBranches(storeId), listCategories(storeId), listProducts(storeId),
-      listInventory(storeId), listCustomers(storeId), listSuppliers(storeId),
-      listOperations(storeId), listCashSessions(storeId),
-      listMembers(storeId), listStoreModules(storeId),
+    const [store, branches, categories, products, inventory, customers,
+      suppliers, operations, cashSessions, members, modules, operationItems,
+      payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
+      memberPermissions, restaurantTables, subscription] = await Promise.all([
+      getStore(storeId), listBranches(storeId), listCategories(storeId),
+      listProducts(storeId), listInventory(storeId), listCustomers(storeId),
+      listSuppliers(storeId), listOperations(storeId),
+      listCashSessions(storeId), listMembers(storeId),
+      listStoreModules(storeId), listOperationItems(storeId),
+      listPayments(storeId), listInventoryMovements(storeId),
+      listCashMovements(storeId), listLoyaltyCards(storeId),
+      listAuditLog(storeId), listMemberPermissions(storeId),
+      listRestaurantTables(storeId), listSubscription(storeId),
     ]);
-    return { branches, categories, products, inventory, customers, suppliers,
-      operations, cashSessions, members, modules };
+    return { store, branches, categories, products, inventory, customers,
+      suppliers, operations, cashSessions, members, modules, operationItems,
+      payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
+      memberPermissions, restaurantTables, subscription };
   },
 };

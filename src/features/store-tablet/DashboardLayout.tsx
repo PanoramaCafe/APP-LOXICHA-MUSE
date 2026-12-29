@@ -2,23 +2,16 @@ import "./DashboardLayout.css";
 import { useState } from "react";
 import PanelApp, { type PanelTabKey } from "../../presentation/PanelApp";
 
-export type PanelTab =
-  | "dashboard"
-  | "orders"
-  | "kitchen"
-  | "availability"
-  | "customers"
-  | "loyalty"
-  | "products"
-  | "sales"
-  | "settings";
+export type PanelTab = PanelTabKey;
 
 interface DashboardLayoutProps {
   storeId: string;
   storeName: string;
   accentColor?: string | null;
+  userId: string;
   userEmail: string;
   userRole: "owner" | "staff" | "admin";
+  isPlatformAdmin?: boolean;
   onSignOut: () => Promise<void> | void;
 }
 
@@ -30,33 +23,28 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Resumen" },
-  { id: "orders", label: "Pedidos" },
-  { id: "kitchen", label: "Cocina" },
-  { id: "availability", label: "Disponibilidad" },
-  { id: "customers", label: "Clientes" },
-  { id: "loyalty", label: "Lealtad / Sellos" },
-  { id: "products", label: "Productos", ownerOnly: true },
-  { id: "sales", label: "Ventas", ownerOnly: true },
-  { id: "settings", label: "Configuración", ownerOnly: true },
+  { id: "gastronomia", label: "Pedidos y cocina" },
+  { id: "productos", label: "Productos" },
+  { id: "inventario", label: "Inventario" },
+  { id: "ventas", label: "Ventas / POS" },
+  { id: "clientes", label: "Clientes" },
+  { id: "lealtad", label: "Lealtad / Sellos" },
+  { id: "proveedores", label: "Proveedores", ownerOnly: true },
+  { id: "caja", label: "Caja" },
+  { id: "reportes", label: "Reportes", ownerOnly: true },
+  { id: "personal", label: "Personal", ownerOnly: true },
+  { id: "planes", label: "Planes y módulos", ownerOnly: true },
+  { id: "configuracion", label: "Configuración", ownerOnly: true },
 ];
-
-const TAB_TO_MODULE: Record<Exclude<PanelTab, "dashboard">, PanelTabKey> = {
-  orders: "gastronomia",
-  kitchen: "gastronomia",
-  availability: "productos",
-  customers: "clientes",
-  loyalty: "lealtad",
-  products: "productos",
-  sales: "ventas",
-  settings: "configuracion",
-};
 
 export function DashboardLayout({
   storeId,
   storeName,
   accentColor = "#172554",
+  userId,
   userEmail,
   userRole,
+  isPlatformAdmin = false,
   onSignOut,
 }: DashboardLayoutProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>("dashboard");
@@ -153,79 +141,18 @@ export function DashboardLayout({
         </header>
 
         <main className="dashboard-content">
-          {activeTab === "dashboard" ? (
-            <section>
-              <div className="dashboard-welcome">
-                <span className="dashboard-section-label">
-                  CENTRO DE OPERACIONES
-                </span>
-                <h2>Bienvenido a {storeName}</h2>
-                <p>
-                  Desde aquí podrás administrar y supervisar
-                  las operaciones de tu restaurante.
-                </p>
-              </div>
-
-              <h3 className="dashboard-subtitle">
-                Módulos de operación
-              </h3>
-
-              <div className="dashboard-module-grid">
-                {[
-                  {
-                    id: "orders" as PanelTab,
-                    title: "Pedidos",
-                    description: "Consulta y seguimiento de órdenes.",
-                  },
-                  {
-                    id: "kitchen" as PanelTab,
-                    title: "Cocina",
-                    description: "Control de preparación de pedidos.",
-                  },
-                  {
-                    id: "availability" as PanelTab,
-                    title: "Disponibilidad",
-                    description: "Administra productos disponibles.",
-                  },
-                  {
-                    id: "loyalty" as PanelTab,
-                    title: "Lealtad",
-                    description: "Sellos, clientes y recompensas.",
-                  },
-                ].map((module) => (
-                  <button
-                    key={module.id}
-                    type="button"
-                    className="dashboard-module-card"
-                    onClick={() => setActiveTab(module.id)}
-                  >
-                    <strong>{module.title}</strong>
-                    <span>{module.description}</span>
-                    <small>Acceder →</small>
-                  </button>
-                ))}
-              </div>
-
-              <div className="dashboard-notice">
-                <strong>Estado del sistema</strong>
-                <p>
-                  Autenticación y acceso al restaurante activos.
-                  Los módulos operativos ya funcionan sobre un adaptador
-                  local de desarrollo (datos demo en el navegador); la
-                  sincronización con las tablas de Supabase está pendiente
-                  de reconciliar el esquema 001-010.
-                </p>
-              </div>
-            </section>
-          ) : (
-            <PanelApp
-              key={activeTab}
-              embedded
-              storeName={storeName}
-              userRole={userRole}
-              initialTab={TAB_TO_MODULE[activeTab as Exclude<PanelTab, "dashboard">]}
-            />
-          )}
+          <PanelApp
+            key={`${storeId}-${activeTab}`}
+            embedded
+            hideNav
+            storeId={storeId}
+            storeName={storeName}
+            userId={userId}
+            userEmail={userEmail}
+            userRole={userRole}
+            isPlatformAdmin={isPlatformAdmin}
+            initialTab={activeTab}
+          />
         </main>
       </div>
     </div>

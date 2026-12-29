@@ -383,3 +383,20 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   esquema nuevo; el modo demo local y el login existente no cambian.
 - Verificación: parseo `pglast` + aplicación y pruebas de RLS/operaciones en
   PostgreSQL embebido local, todas aprobadas.
+
+## [2026-12-28] — Panel conectado al repositorio Supabase real
+
+- Fuente de datos excluyente: Supabase real (configurado + sesión +
+  membresía, fuera de `/demo`) o demo local etiquetada; sin mezcla y con
+  error/reintento si la carga real falla.
+- Lectura real de dashboard, productos, inventario, clientes, proveedores,
+  caja, operaciones, reportes, personal, planes y configuración desde las
+  tablas del esquema nuevo, con stock por sucursal activa.
+- Escrituras reales: productos/categorías, inventario y POS por RPC
+  (`adjust_inventory`, `confirm_sale`, `cancel_operation`,
+  `transition_operation`, `close_cash_session`), pedidos/cocina, clientes,
+  proveedores, caja, lealtad, configuración, módulos activables y permisos
+  de miembros existentes.
+- Invitaciones, contratación de módulos y cambio de plan se explican como
+  pendientes comerciales/Auth en modo real; no se simulan.
+- Pruebas nuevas de adaptador/mapeo/errores: 23/23 en total.

@@ -1,0 +1,294 @@
+// Selección de fuente de datos y mapeo Supabase → modelo del panel.
+// Regla honesta: datos reales SOLO con Supabase configurado + sesión +
+// membresía de la tienda y fuera de /demo. En cualquier otro caso, adaptador
+// local etiquetado como demo. Nunca se mezclan ambas fuentes.
+import type {
+  CashMovement, DB, InventoryMovement, Operation, Sale,
+} from '../domain/types';
+import type { StorePanelData } from './supabaseRepository';
+
+export type PanelDataSource = 'supabase' | 'demo';
+
+export function selectPanelDataSource(input: {
+  supabaseConfigured: boolean;
+  hasSession: boolean;
+  hasMembership: boolean;
+  forceDemo?: boolean;
+}): PanelDataSource {
+  if (input.forceDemo) return 'demo';
+  return input.supabaseConfigured && input.hasSession && input.hasMembership
+    ? 'supabase'
+    : 'demo';
+}
+
+/** Permisos de la BD (inglés) → permisos de la UI de dominio (español). */
+export const DB_TO_UI_PERMISSION: Record<string, string> = {
+  'dashboard.read': 'dashboard.ver',
+  'products.read': 'productos.ver',
+  'products.write': 'productos.editar',
+  'inventory.read': 'inventario.ver',
+  'inventory.adjust': 'inventario.ajustar',
+  'sales.read': 'ventas.ver',
+  'sales.write': 'ventas.crear',
+  'sales.cancel': 'ventas.cancelar',
+  'customers.read': 'clientes.ver',
+  'customers.write': 'clientes.editar',
+  'suppliers.read': 'proveedores.ver',
+  'suppliers.write': 'proveedores.editar',
+  'cash.read': 'caja.ver',
+  'cash.write': 'caja.operar',
+  'reports.read': 'reportes.ver',
+  'staff.read': 'personal.ver',
+  'staff.write': 'personal.editar',
+  'settings.write': 'configuracion.editar',
+  'modules.write': 'modulos.editar',
+  'operations.read': 'operaciones.ver',
+  'operations.write': 'operaciones.editar',
+  'kitchen.read': 'cocina.ver',
+  'plans.read': 'planes.ver',
+};
+export const UI_TO_DB_PERMISSION: Record<string, string> = Object.fromEntries(
+  Object.entries(DB_TO_UI_PERMISSION).map(([db, ui]) => [ui, db]),
+);
+export const toUiPermission = (dbKey: string): string =>
+  DB_TO_UI_PERMISSION[dbKey] ?? dbKey;
+export const toDbPermission = (uiKey: string): string =>
+  UI_TO_DB_PERMISSION[uiKey] ?? uiKey;
+
+// PostgREST devuelve numeric como string en algunos casos: normalizar.
+const num = (v: unknown): number => {
+  const n = typeof v === 'string' ? Number(v) : (v as number);
+  return Number.isFinite(n) ? n : 0;
+};
+
+export interface RemoteIdentity {
+  userId: string;
+  userEmail: string;
+  isPlatformAdmin: boolean;
+}
+
+/**
+ * Convierte las filas reales de una tienda al modelo DB que ya usa el panel.
+ * El stock mostrado es el de la sucursal activa; ventas = operaciones tipo
+ * 'venta', pedidos = el resto del motor transversal.
+ */
+export function mapStorePanelToDb(
+  data: StorePanelData,
+  identity: RemoteIdentity,
+  activeBranchId?: string,
+): DB {
+  const store = data.store;
+  const branchId = activeBranchId
+    ?? data.branches.find((b) => b.is_active)?.id
+    ?? data.branches[0]?.id
+    ?? '';
+  const stockByProduct = new Map<string, number>();
+  for (const row of data.inventory) {
+    if (row.branch_id === branchId) {
+      stockByProduct.set(row.product_id, num(row.quantity));
+    }
+  }
+  const itemsByOperation = new Map<string, typeof data.operationItems>();
+  for (const item of data.operationItems) {
+    const list = itemsByOperation.get(item.operation_id) ?? [];
+    list.push(item);
+    itemsByOperation.set(item.operation_id, list);
+  }
+  const paymentByOperation = new Map<string, (typeof data.payments)[number]>();
+  for (const payment of data.payments) {
+    if (!paymentByOperation.has(payment.operation_id)) {
+      paymentByOperation.set(payment.operation_id, payment);
+    }
+  }
+  const tableName = new Map(data.restaurantTables.map((t) => [t.id, t.name]));
+  const toItems = (operationId: string) =>
+    (itemsByOperation.get(operationId) ?? []).map((i) => ({
+      productId: i.product_id ?? '',
+      name: i.product_name,
+      quantity: num(i.quantity),
+      unitPrice: num(i.unit_price),
+    }));
+
+  const sales: Sale[] = data.operations
+    .filter((op) => op.operation_type === 'venta')
+    .map((op) => ({
+      id: op.id,
+      tenantId: store.id,
+      branchId: op.branch_id,
+      customerId: op.customer_id ?? undefined,
+      items: toItems(op.id),
+      subtotal: num(op.subtotal),
+      discount: num(op.discount),
+      tax: num(op.tax),
+      total: num(op.total),
+      paymentMethod: (paymentByOperation.get(op.id)?.method
+        ?? 'otro') as Sale['paymentMethod'],
+      status: op.status === 'cancelada' ? 'cancelada' : 'confirmada',
+      userId: op.created_by ?? '',
+      createdAt: op.created_at,
+      folio: op.folio ?? op.id.slice(0, 8),
+    }));
+
+  const operations: Operation[] = data.operations
+    .filter((op) => op.operation_type !== 'venta')
+    .map((op) => ({
+      id: op.id,
+      tenantId: store.id,
+      branchId: op.branch_id,
+      type: (['pedido', 'reservacion', 'cita', 'compra'].includes(op.operation_type)
+        ? op.operation_type
+        : 'pedido') as Operation['type'],
+      channel: op.channel,
+      tableLabel: (op.table_id && tableName.get(op.table_id))
+        ?? (op.channel === 'mesa' ? 'Mesa' : op.channel),
+      customerName: op.customer_name ?? '',
+      items: toItems(op.id),
+      total: num(op.total),
+      status: op.status as Operation['status'],
+      paymentStatus: op.payment_status as Operation['paymentStatus'],
+      notes: op.notes ?? '',
+      history: [{ status: op.status, at: op.created_at, userId: op.created_by ?? '' }],
+      createdAt: op.created_at,
+      folio: op.folio ?? op.id.slice(0, 8),
+    }));
+
+  const overridesFor = (userId: string, effect: 'grant' | 'deny') =>
+    data.memberPermissions
+      .filter((p) => p.user_id === userId && p.effect === effect)
+      .map((p) => toUiPermission(p.permission_key));
+
+  const memberUserIds = [...new Set(data.members.map((m) => m.user_id))];
+  if (!memberUserIds.includes(identity.userId)) memberUserIds.push(identity.userId);
+
+  return {
+    tenants: [{
+      id: store.id,
+      name: store.name,
+      sector: store.sector,
+      municipality: store.municipality ?? '',
+      state: store.state ?? '',
+      currency: store.currency,
+      timezone: store.timezone,
+      taxRate: num(store.tax_rate),
+      demo: false,
+      planId: data.subscription?.plan_id ?? 'basico',
+      schedule: store.schedule ?? '',
+      phone: store.phone ?? '',
+    }],
+    branches: data.branches.map((b) => ({
+      id: b.id, tenantId: store.id, name: b.name,
+      address: b.address ?? '', active: b.is_active,
+    })),
+    users: memberUserIds.map((id) => ({
+      id,
+      name: id === identity.userId
+        ? (identity.userEmail || 'Mi usuario')
+        : `Miembro ${id.slice(0, 8)}`,
+      email: id === identity.userId ? identity.userEmail : '',
+      isSuperAdmin: id === identity.userId && identity.isPlatformAdmin,
+      active: true,
+    })),
+    memberships: data.members.map((m) => ({
+      id: m.id,
+      userId: m.user_id,
+      tenantId: store.id,
+      role: m.role,
+      profiles: m.profiles ?? [],
+      grants: overridesFor(m.user_id, 'grant'),
+      denies: overridesFor(m.user_id, 'deny'),
+      active: m.is_active,
+    })),
+    categories: data.categories.map((c) => ({
+      id: c.id, tenantId: store.id, name: c.name, active: c.is_active,
+    })),
+    products: data.products.map((p) => ({
+      id: p.id,
+      tenantId: store.id,
+      categoryId: p.category_id ?? '',
+      name: p.name,
+      description: p.description ?? '',
+      kind: p.kind,
+      sku: p.sku ?? '',
+      price: num(p.price),
+      cost: num(p.cost),
+      stock: stockByProduct.get(p.id) ?? 0,
+      minStock: num(p.min_stock),
+      unit: p.unit,
+      available: p.is_available,
+      active: p.is_active,
+      variants: '',
+    })),
+    customers: data.customers.map((c) => ({
+      id: c.id, tenantId: store.id, name: c.name, phone: c.phone ?? '',
+      email: c.email ?? '', notes: c.notes ?? '', segment: c.segment ?? '',
+      active: c.is_active,
+    })),
+    suppliers: data.suppliers.map((s) => ({
+      id: s.id, tenantId: store.id, name: s.name,
+      contact: s.contact_name ?? '', phone: s.phone ?? '',
+      email: s.email ?? '', terms: s.terms ?? '',
+      products: s.products_summary ?? '', active: s.is_active,
+    })),
+    movements: data.inventoryMovements.map((m): InventoryMovement => ({
+      id: m.id,
+      tenantId: store.id,
+      productId: m.product_id,
+      type: m.movement_type as InventoryMovement['type'],
+      quantity: num(m.quantity_delta),
+      stockAfter: num(m.stock_after),
+      reason: m.reason ?? '',
+      userId: m.created_by ?? '',
+      createdAt: m.created_at,
+      branchId: m.branch_id,
+    })),
+    sales,
+    cashSessions: data.cashSessions.map((s) => ({
+      id: s.id,
+      tenantId: store.id,
+      branchId: s.branch_id,
+      openedBy: s.opened_by,
+      openedAt: s.opened_at,
+      openingAmount: num(s.opening_amount),
+      countedAmount: s.counted_amount === null ? undefined : num(s.counted_amount),
+      expectedAmount: s.expected_amount === null ? undefined : num(s.expected_amount),
+      difference: s.difference === null ? undefined : num(s.difference),
+      status: s.status,
+    })),
+    cashMovements: data.cashMovements.map((m): CashMovement => ({
+      id: m.id,
+      tenantId: store.id,
+      sessionId: m.session_id,
+      type: (m.movement_type === 'reembolso'
+        ? 'salida'
+        : m.movement_type) as CashMovement['type'],
+      amount: num(m.amount),
+      reason: m.reason ?? '',
+      userId: m.created_by ?? '',
+      createdAt: m.created_at,
+    })),
+    operations,
+    tenantModules: data.modules.map((m) => ({
+      tenantId: store.id,
+      moduleKey: m.module_key,
+      contracted: m.contracted,
+      activated: m.activated,
+    })),
+    audit: data.auditLog.map((a) => ({
+      id: a.id,
+      tenantId: a.store_id ?? store.id,
+      userId: a.actor_user_id ?? '',
+      action: `${a.action} ${a.entity_type}`.trim(),
+      detail: a.entity_id ? a.entity_id.slice(0, 8) : '',
+      createdAt: a.created_at,
+    })),
+    loyaltyCards: data.loyaltyCards.map((c) => ({
+      id: c.id,
+      tenantId: store.id,
+      customerId: c.customer_id,
+      stamps: c.stamps,
+      goal: c.goal,
+      rewardsRedeemed: c.rewards_redeemed,
+      active: c.is_active,
+    })),
+  };
+}

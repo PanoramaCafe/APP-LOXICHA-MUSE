@@ -671,3 +671,24 @@ esquema nuevo desde cero para un proyecto Supabase nuevo (ver
    DA-004 V1.0 y DT-001 V0.6.
 5. Después: menú/directorio público con lectura mínima para `anon`,
    panel de administración general, PWA e integraciones reales.
+
+## Actualización 28 de diciembre de 2026 — tras cablear el panel
+
+El panel ya lee/escribe en Supabase cuando hay configuración, sesión y
+membresía (ver `CURRENT_STATUS.md`). Siguiente bloque, en orden:
+
+1. **El propietario crea el proyecto Supabase nuevo**, aplica las 5
+   migraciones (`supabase/README.md`), configura
+   `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY`, crea su usuario y su tienda
+   (Panorama Café) y entra a `/panel/<slug>`.
+2. **Pruebas por rol con cuentas reales** sobre el proyecto nuevo:
+   owner/admin/staff/platform admin/anónimo, venta POS en efectivo con caja
+   abierta, cancelación, deny explícito y aislamiento entre tiendas.
+   Registrar resultados en `SECURITY_STATUS.md`.
+3. **Invitación de miembros** con Supabase Auth (correo) y nombres reales de
+   miembros (hoy se muestra el correo propio y un identificador corto para
+   el resto, porque `auth.users` no es legible desde el cliente).
+4. **Incorporar documentos rectores** DA-001 V2, DA-002 V1.0, DA-003 V1.5,
+   DA-004 V1.0 y DT-001 V0.6.
+5. Después: menú/directorio público, panel de administración general, PWA e
+   integraciones reales.
