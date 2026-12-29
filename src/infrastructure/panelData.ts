@@ -53,6 +53,9 @@ export const DB_TO_UI_PERMISSION: Record<string, string> = {
   'operations.write': 'operaciones.editar',
   'kitchen.read': 'cocina.ver',
   'plans.read': 'planes.ver',
+  'agenda.read': 'agenda.ver',
+  'agenda.write': 'agenda.editar',
+  'agenda.config': 'agenda.configurar',
 };
 export const UI_TO_DB_PERMISSION: Record<string, string> = Object.fromEntries(
   Object.entries(DB_TO_UI_PERMISSION).map(([db, ui]) => [ui, db]),
@@ -527,6 +530,55 @@ export function mapStorePanelToDb(
       amount: num(t.amount), paymentMethod: t.payment_method,
       dayOfMonth: t.day_of_month, notes: t.notes ?? '',
       active: t.is_active,
+    })),
+    // Bloque E: agenda real ([] si falta la migración 019; el aviso lo
+    // pone la UI con raw.agendaAvailable, sin sustituir por demo).
+    appointmentServices: (data.appointmentServices ?? []).map((s) => ({
+      id: s.id, tenantId: store.id, name: s.name,
+      description: s.description ?? '',
+      durationMinutes: s.duration_minutes, price: num(s.price),
+      available: s.is_available, active: s.is_active,
+      sortOrder: s.sort_order ?? 99,
+      imageUrl: s.image_ref ?? undefined,
+    })),
+    professionals: (data.professionals ?? []).map((pro) => ({
+      id: pro.id, tenantId: store.id, branchId: pro.branch_id,
+      name: pro.name, active: pro.is_active,
+      sortOrder: pro.sort_order ?? 99,
+      serviceIds: (data.professionalServices ?? [])
+        .filter((rel) => rel.professional_id === pro.id)
+        .map((rel) => rel.service_id),
+    })),
+    professionalSchedules: (data.professionalSchedules ?? []).map((s) => ({
+      id: s.id, tenantId: store.id, professionalId: s.professional_id,
+      weekday: s.weekday,
+      startTime: String(s.start_time).slice(0, 5),
+      endTime: String(s.end_time).slice(0, 5),
+    })),
+    professionalBlocks: (data.professionalBlocks ?? []).map((b) => ({
+      id: b.id, tenantId: store.id, professionalId: b.professional_id,
+      startsAt: b.starts_at, endsAt: b.ends_at, reason: b.reason ?? '',
+    })),
+    agendaSettings: data.agendaSettings ? [{
+      tenantId: store.id,
+      acceptsOnlineAppointments:
+        data.agendaSettings.accepts_online_appointments,
+      minNoticeMinutes: data.agendaSettings.min_notice_minutes,
+      horizonDays: data.agendaSettings.horizon_days,
+      cancelNoticeMinutes: data.agendaSettings.cancel_notice_minutes,
+    }] : [],
+    appointments: (data.appointments ?? []).map((a) => ({
+      id: a.id, tenantId: store.id, branchId: a.branch_id,
+      operationId: a.operation_id,
+      serviceId: a.service_id ?? undefined,
+      serviceName: a.service_name,
+      durationMinutes: a.duration_minutes,
+      professionalId: a.professional_id,
+      professionalName: a.professional_name,
+      startsAt: a.starts_at, endsAt: a.ends_at,
+      customerNote: a.customer_note ?? '',
+      privateNote: a.private_note ?? '',
+      channel: a.channel, createdAt: a.created_at,
     })),
   };
 }

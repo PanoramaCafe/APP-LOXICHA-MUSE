@@ -941,3 +941,73 @@
   .market-choice-overlay, .market-choice-sheet, .market-cart-bar,
   .market-add-count.pop, .skeleton-block { animation: none; }
 }
+
+/* Agenda y citas (Bloque E): servicio, día y hora en teléfono. */
+.market-appointment-form { display: grid; gap: var(--e4); }
+.market-appointment-form fieldset {
+  border: 0; margin: 0; padding: 0; display: grid; gap: var(--e2);
+}
+.market-appointment-form legend {
+  font-weight: 800; color: var(--cafe-900); padding: 0;
+  margin-bottom: var(--e2);
+}
+.market-appointment-form label {
+  display: grid; gap: var(--e1); font-weight: 600;
+}
+.market-appointment-form input[type="text"],
+.market-appointment-form input[type="tel"],
+.market-appointment-form input[type="date"],
+.market-appointment-form select,
+.market-appointment-form textarea {
+  min-height: var(--toque); padding: 0 var(--e3); font: inherit;
+  border: 1px solid var(--linea); border-radius: var(--radio-sm);
+  background: var(--papel); color: var(--tinta); width: 100%;
+  box-sizing: border-box;
+}
+.market-appointment-form textarea { padding: var(--e2) var(--e3); }
+.market-service-grid {
+  display: grid; gap: var(--e2);
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+}
+.market-service-card {
+  display: grid; gap: var(--e1); text-align: left;
+  min-height: var(--toque); padding: var(--e3);
+  border: 1px solid var(--linea); border-radius: var(--radio);
+  background: var(--papel); color: var(--tinta); cursor: pointer;
+  font: inherit;
+}
+.market-service-card.active {
+  border-color: var(--cafe-700); background: var(--cafe-50);
+  box-shadow: 0 0 0 2px var(--cafe-100);
+}
+.market-service-card img {
+  width: 100%; height: 96px; object-fit: cover;
+  border-radius: var(--radio-sm);
+}
+.market-service-card small { color: var(--tinta-suave); }
+.market-day-grid, .market-slot-grid {
+  display: flex; flex-wrap: wrap; gap: var(--e2);
+}
+.market-day-grid button, .market-slot-grid button {
+  min-height: var(--toque); padding: 0 var(--e3);
+  border: 1px solid var(--linea); border-radius: var(--radio-sm);
+  background: var(--papel); color: var(--tinta); font: inherit;
+  font-weight: 700; cursor: pointer; text-transform: capitalize;
+}
+.market-slot-grid button { min-width: 76px; text-transform: none; }
+.market-day-grid button.active, .market-slot-grid button.active {
+  background: var(--cafe-800); color: #fff; border-color: var(--cafe-800);
+}
+.market-form-grid {
+  display: grid; gap: var(--e3); grid-template-columns: 1fr;
+}
+@media (min-width: 640px) {
+  .market-form-grid { grid-template-columns: 1fr 1fr; }
+}
+.market-cancel-box { display: grid; gap: var(--e3); margin-top: var(--e3); }
+.market-cancel-box label { display: grid; gap: var(--e1); font-weight: 600; }
+.market-cancel-box input {
+  min-height: var(--toque); padding: 0 var(--e3); font: inherit;
+  border: 1px solid var(--linea); border-radius: var(--radio-sm);
+  background: var(--papel); color: var(--tinta);
+}

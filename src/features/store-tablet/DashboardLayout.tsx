@@ -29,7 +29,7 @@ interface DashboardLayoutProps {
 // Solo se fija aquí el orden visual de la barra lateral (ventas y pedidos
 // primero, como en una app de delivery).
 const NAV_ORDER: PanelTab[] = [
-  "dashboard", "ventas", "gastronomia", "mesas", "productos", "inventario",
+  "dashboard", "ventas", "gastronomia", "mesas", "agenda", "productos", "inventario",
   "compras", "gastos", "clientes", "lealtad", "proveedores", "caja",
   "reportes", "personal", "planes", "configuracion",
 ];
@@ -142,9 +142,9 @@ export function DashboardLayout({
           <PedidosAlarm
             mode="real"
             storeId={storeId}
-            onOpenOrders={(operationId) => {
+            onOpenOrders={(operationId, kind) => {
               setFocusOperationId(operationId);
-              goTo("gastronomia");
+              goTo(kind === "cita" ? "agenda" : "gastronomia");
               setPanelReload((n) => n + 1);
             }}
           />

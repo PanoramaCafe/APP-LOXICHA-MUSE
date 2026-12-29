@@ -54,7 +54,9 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
   const user = db.users.find((u) => u.id === ctx.userId)!;
   const products = scoped(db, user, tenant.id, db.products).filter((p) => p.active);
   const categories = scoped(db, user, tenant.id, db.categories);
-  const ops = scoped(db, user, tenant.id, db.operations);
+  // Las citas (Bloque E) viven en Agenda: nunca en Pedidos/cocina/mesas.
+  const ops = scoped(db, user, tenant.id, db.operations)
+    .filter((op) => op.type !== 'cita');
   const priority = (op: Operation): number => {
     if (op.channel === 'marketplace' && op.status === 'solicitada'
         && !op.acknowledgedAt) return 0;

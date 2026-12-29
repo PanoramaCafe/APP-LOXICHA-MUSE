@@ -5,8 +5,14 @@ import { MODULES } from '../domain/catalog';
 
 const T1 = 'tenant-panorama-demo';
 const T2 = 'tenant-papeleria-demo';
+const T3 = 'tenant-barberia-demo';
 const ago = (days: number, h = 12): string => {
   const d = new Date(); d.setDate(d.getDate() - days); d.setHours(h, 0, 0, 0); return d.toISOString();
+};
+/** Fecha demo futura a hora fija (citas de ejemplo siempre por venir). */
+const inDays = (days: number, h: number, min = 0): string => {
+  const d = new Date(); d.setDate(d.getDate() + days);
+  d.setHours(h, min, 0, 0); return d.toISOString();
 };
 
 const DEMO_SALSAS = [
@@ -49,10 +55,24 @@ export function seedDB(): DB {
         offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
         deliveryZones: '', offersPickup: true, offersDineIn: false,
         prepTimeMinutes: null, contactPhone: '', contactWhatsapp: '' },
+      // Bloque E: barbería de DEMOSTRACIÓN con agenda (servicios,
+      // profesionales y citas de ejemplo; nada es un negocio real).
+      { id: T3, name: 'Barbería Ejemplo (demo)', sector: 'barberia',
+        municipality: 'San Agustín Loxicha', state: 'Oaxaca',
+        currency: 'MXN', timezone: 'America/Mexico_City', taxRate: 0,
+        demo: true, planId: 'negocio',
+        schedule: 'Lun–Sáb 9:00–19:00 (demo)', phone: '',
+        isPublic: true, isOpen: true, acceptsPublicRequests: false,
+        publicPaymentMethods: ['efectivo', 'tarjeta', 'transferencia'],
+        offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
+        deliveryZones: '', offersPickup: false, offersDineIn: false,
+        prepTimeMinutes: null,
+        contactPhone: '9510000000', contactWhatsapp: '9510000000' },
     ],
     branches: [
       { id: 'br-1', tenantId: T1, name: 'Matriz', address: 'Centro (demo)', active: true },
       { id: 'br-2', tenantId: T2, name: 'Matriz', address: 'Centro (demo)', active: true },
+      { id: 'br-3', tenantId: T3, name: 'Matriz', address: 'Centro (demo)', active: true },
     ],
     users: [
       { id: 'u-owner', name: 'Propietaria demo', email: 'owner@demo.local', isSuperAdmin: false, active: true },
@@ -65,6 +85,8 @@ export function seedDB(): DB {
       { id: 'm-2', userId: 'u-admin', tenantId: T1, role: 'admin', profiles: ['reportes'], grants: [], denies: [], active: true },
       { id: 'm-3', userId: 'u-staff', tenantId: T1, role: 'staff', profiles: ['cajero', 'cocina'], grants: [], denies: ['ventas.cancelar'], active: true },
       { id: 'm-4', userId: 'u-owner', tenantId: T2, role: 'owner', profiles: [], grants: [], denies: [], active: true },
+      { id: 'm-5', userId: 'u-owner', tenantId: T3, role: 'owner', profiles: [], grants: [], denies: [], active: true },
+      { id: 'm-6', userId: 'u-staff', tenantId: T3, role: 'staff', profiles: ['recepcion'], grants: [], denies: [], active: true },
     ],
     categories: [
       { id: 'cat-bebidas', tenantId: T1, name: 'Bebidas', active: true },
@@ -114,6 +136,7 @@ export function seedDB(): DB {
     ],
     customers: [
       { id: 'c-1', tenantId: T1, name: 'Cliente frecuente (demo)', phone: '', email: '', notes: '', segment: 'frecuente', active: true },
+      { id: 'c-barberia-1', tenantId: T3, name: 'Cliente de ejemplo (demo)', phone: '9510000001', email: '', notes: '', segment: 'nuevo', active: true },
     ],
     suppliers: [
       { id: 's-1', tenantId: T1, name: 'Café de la región (demo)', contact: '', phone: '', email: '', terms: 'Contado', products: 'Café en grano', active: true },
@@ -137,12 +160,38 @@ export function seedDB(): DB {
         total: 145, status: 'solicitada', paymentStatus: 'pendiente', notes: '',
         history: [{ status: 'solicitada', at: ago(0, 12), userId: '' }],
         createdAt: ago(0, 12), folio: 'M-0001' },
+      // Citas demo de la barbería (motor de operaciones, tipo cita).
+      { id: 'op-cita-demo-1', tenantId: T3, branchId: 'br-3', type: 'cita',
+        channel: 'agenda_en_linea', tableLabel: 'Agenda',
+        customerId: 'c-barberia-1',
+        customerName: 'Cliente de ejemplo (demo)',
+        customerPhone: '9510000001', requestedPaymentMethod: 'efectivo',
+        items: [{ productId: '', name: 'Corte de cabello (demo)',
+          quantity: 1, unitPrice: 120 }],
+        total: 120, status: 'solicitada', paymentStatus: 'pendiente',
+        notes: '',
+        history: [{ status: 'solicitada', at: ago(0, 9), userId: '' }],
+        createdAt: ago(0, 9), folio: 'CITA-000001' },
+      { id: 'op-cita-demo-2', tenantId: T3, branchId: 'br-3', type: 'cita',
+        channel: 'agenda_manual', tableLabel: 'Agenda',
+        customerName: 'Cliente por teléfono (demo)',
+        customerPhone: '9510000002', requestedPaymentMethod: 'tarjeta',
+        items: [{ productId: '', name: 'Corte + barba (demo)',
+          quantity: 1, unitPrice: 180 }],
+        total: 180, status: 'confirmada', paymentStatus: 'pendiente',
+        notes: '',
+        history: [{ status: 'confirmada', at: ago(0, 10), userId: 'u-owner' }],
+        createdAt: ago(0, 10), folio: 'CITA-000002',
+        acknowledgedAt: ago(0, 10), acknowledgedBy: 'u-owner' },
     ],
     tenantModules: [
       ...MODULES.map((m) => ({ tenantId: T1, moduleKey: m.key, contracted: true,
         activated: ['dashboard', 'productos', 'inventario', 'ventas', 'clientes', 'proveedores', 'compras', 'gastos', 'caja', 'reportes', 'personal', 'gastronomia'].includes(m.key) })),
       ...MODULES.map((m) => ({ tenantId: T2, moduleKey: m.key, contracted: false,
         activated: ['dashboard', 'productos', 'ventas', 'clientes', 'caja', 'compras', 'gastos'].includes(m.key) })),
+      ...MODULES.map((m) => ({ tenantId: T3, moduleKey: m.key, contracted: true,
+        activated: ['dashboard', 'agenda', 'clientes', 'caja', 'ventas',
+          'reportes', 'personal', 'gastos'].includes(m.key) })),
     ],
     audit: [],
     // Bloque C (demo etiquetada): compra pagada, compra a crédito con
@@ -188,6 +237,75 @@ export function seedDB(): DB {
       name: `Mesa ${n}`, capacity: n <= 2 ? 2 : 4, active: true,
       sortOrder: n,
     })),
+    // Bloque E (demo etiquetada): agenda de la barbería de ejemplo.
+    appointmentServices: [
+      { id: 'svc-demo-corte', tenantId: T3, name: 'Corte de cabello (demo)',
+        description: 'Corte clásico o degradado (ejemplo).',
+        durationMinutes: 30, price: 120, available: true, active: true,
+        sortOrder: 0 },
+      { id: 'svc-demo-barba', tenantId: T3, name: 'Arreglo de barba (demo)',
+        description: 'Perfilado y arreglo (ejemplo).',
+        durationMinutes: 20, price: 80, available: true, active: true,
+        sortOrder: 1 },
+      { id: 'svc-demo-combo', tenantId: T3, name: 'Corte + barba (demo)',
+        description: 'Servicio completo (ejemplo).',
+        durationMinutes: 45, price: 180, available: true, active: true,
+        sortOrder: 2 },
+      { id: 'svc-demo-plantilla', tenantId: T3,
+        name: 'Corte infantil (ejemplo sin precio)',
+        description: 'Servicio de plantilla: pon tu precio y actívalo.',
+        durationMinutes: 30, price: 0, available: false, active: true,
+        sortOrder: 3 },
+    ],
+    professionals: [
+      { id: 'pro-demo-1', tenantId: T3, branchId: 'br-3',
+        name: 'Profesional de ejemplo 1 (demo)',
+        serviceIds: ['svc-demo-corte', 'svc-demo-barba', 'svc-demo-combo'],
+        active: true, sortOrder: 0 },
+      { id: 'pro-demo-2', tenantId: T3, branchId: 'br-3',
+        name: 'Profesional de ejemplo 2 (demo)',
+        serviceIds: ['svc-demo-corte', 'svc-demo-combo'],
+        active: true, sortOrder: 1 },
+    ],
+    professionalSchedules: [1, 2, 3, 4, 5, 6].flatMap((weekday) => [
+      { id: `sch-demo-1-${weekday}`, tenantId: T3,
+        professionalId: 'pro-demo-1', weekday,
+        startTime: '09:00', endTime: '14:00' },
+      { id: `sch-demo-1b-${weekday}`, tenantId: T3,
+        professionalId: 'pro-demo-1', weekday,
+        startTime: '16:00', endTime: '19:00' },
+      { id: `sch-demo-2-${weekday}`, tenantId: T3,
+        professionalId: 'pro-demo-2', weekday,
+        startTime: '10:00', endTime: '18:00' },
+    ]),
+    professionalBlocks: [
+      { id: 'block-demo-1', tenantId: T3, professionalId: 'pro-demo-2',
+        startsAt: inDays(3, 0), endsAt: inDays(4, 0),
+        reason: 'Día no laborable (demo)' },
+    ],
+    agendaSettings: [
+      { tenantId: T3, acceptsOnlineAppointments: true,
+        minNoticeMinutes: 60, horizonDays: 30, cancelNoticeMinutes: 120 },
+    ],
+    appointments: [
+      { id: 'cita-demo-1', tenantId: T3, branchId: 'br-3',
+        operationId: 'op-cita-demo-1', serviceId: 'svc-demo-corte',
+        serviceName: 'Corte de cabello (demo)', durationMinutes: 30,
+        professionalId: 'pro-demo-1',
+        professionalName: 'Profesional de ejemplo 1 (demo)',
+        startsAt: inDays(1, 10), endsAt: inDays(1, 10, 30),
+        customerNote: 'Nota administrativa de ejemplo (demo).',
+        privateNote: '', channel: 'agenda_en_linea',
+        createdAt: ago(0, 9) },
+      { id: 'cita-demo-2', tenantId: T3, branchId: 'br-3',
+        operationId: 'op-cita-demo-2', serviceId: 'svc-demo-combo',
+        serviceName: 'Corte + barba (demo)', durationMinutes: 45,
+        professionalId: 'pro-demo-2',
+        professionalName: 'Profesional de ejemplo 2 (demo)',
+        startsAt: inDays(0, 17), endsAt: inDays(0, 17, 45),
+        customerNote: '', privateNote: 'Nota privada de ejemplo (demo).',
+        channel: 'agenda_manual', createdAt: ago(0, 10) },
+    ],
     loyaltyCards: [
       { id: 'lc-1', tenantId: T1, customerId: 'c-1', stamps: 4, goal: 10, rewardsRedeemed: 0, active: true },
     ],

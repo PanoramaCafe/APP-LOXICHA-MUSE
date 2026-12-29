@@ -19,7 +19,23 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
   // configurar», no «por acabarse».
   const low = scoped(db, user, tenant.id, db.products).filter(
     (p) => p.active && p.kind === 'producto' && p.minStock > 0 && p.stock <= p.minStock);
-  const pendingOps = scoped(db, user, tenant.id, db.operations).filter((o) => ['solicitada', 'confirmada', 'en_ejecucion', 'lista'].includes(o.status));
+  const pendingOps = scoped(db, user, tenant.id, db.operations).filter((o) => o.type !== 'cita' && ['solicitada', 'confirmada', 'en_ejecucion', 'lista'].includes(o.status));
+  // Bloque E: recordatorio de citas de hoy (solo si la agenda está activa).
+  const agendaOn = db.tenantModules.some((m) => m.tenantId === tenant.id
+    && m.moduleKey === 'agenda' && m.activated);
+  const opById = new Map(scoped(db, user, tenant.id, db.operations)
+    .map((o) => [o.id, o]));
+  const todayAppointments = agendaOn
+    ? scoped(db, user, tenant.id, db.appointments ?? [])
+      .filter((a) => new Date(a.startsAt).toDateString() === today
+        && ['solicitada', 'confirmada', 'en_ejecucion']
+          .includes(opById.get(a.operationId)?.status ?? ''))
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+    : [];
+  const newAppointmentRequests = todayAppointments.filter((a) => {
+    const op = opById.get(a.operationId);
+    return op?.status === 'solicitada' && !op.acknowledgedAt;
+  }).length;
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(); d.setDate(d.getDate() - (6 - i));
     const total = sales.filter((s) => new Date(s.createdAt).toDateString() === d.toDateString()).reduce((a, s) => a + s.total, 0);
@@ -78,6 +94,33 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
           )}
         </div>
       </div>
+      {agendaOn && (
+        <div className="card" aria-label="Citas de hoy">
+          <h3><Icon name="agenda" size={18} /> Citas de hoy</h3>
+          {todayAppointments.length === 0 ? (
+            <p className="muted small">Sin citas por atender hoy.</p>
+          ) : (
+            <>
+              <p>
+                Tienes {todayAppointments.length} cita(s) hoy
+                {newAppointmentRequests > 0
+                  ? `, ${newAppointmentRequests} nueva(s) por aceptar` : ''}.
+                La próxima: {new Date(todayAppointments[0].startsAt)
+                  .toLocaleTimeString('es-MX', {
+                    hour: 'numeric', minute: '2-digit' })}
+                {' · '}{todayAppointments[0].serviceName}
+                {' con '}{todayAppointments[0].professionalName}.
+              </p>
+              {ctx.onNavigate && (
+                <button type="button" className="primary"
+                  onClick={() => ctx.onNavigate?.('agenda')}>
+                  Ver agenda de hoy
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {canFinance && finanzasOff && (
         <p className="notice warn" role="status">
           <Icon name="alerta" size={18} />

@@ -1429,3 +1429,31 @@ republicar (detalle en `docs/GASTRONOMIA_AVANZADA.md`):
   Siguiente paso: aplicar 018 (después de la 017), republicar, verificar
   con cuentas reales y que Jordy capture sus recetas/mesas reales;
   después Bloque E (agenda y citas).
+
+## Actualización 29-dic-2026 (Bloque E agenda y citas, local)
+
+- Agenda administrativa para servicios/salud/belleza (sin expediente
+  clínico): servicios con duración/precio/foto/disponible,
+  profesionales con servicios que realizan, horario semanal y
+  bloqueos, reglas (citas en línea o solo internas, anticipación,
+  horizonte, cancelación cliente, métodos existentes), plantillas de
+  arranque $0/no disponibles (barbería, salón, consultorio
+  administrativo, taller) y checklist de publicación.
+- Cliente agenda sin cuenta obligatoria (servicio, profesional o
+  cualquiera, día/hora libres reales, nombre/teléfono MX, nota
+  administrativa, método al atender), folio + código, seguimiento y
+  cancelación según regla; con cuenta prellena e historial «Mis
+  citas». Marketplace «Agendar cita» sin tocar la home de comida.
+- Negocio: vista día/semana, aceptar/rechazar/empezar/terminar/no
+  asistió/cancelar con motivo/reprogramar/cita manual, cobro
+  conectado a caja como pedidos, alarma reutilizada, citas de hoy en
+  Resumen e historial administrativo por cliente.
+- Migración `20261229001900_agenda_citas.sql` e `install.sql`
+  regenerado (00100–01900), **sin aplicar ni republicar**. Sin la 019
+  la app avisa en español y no finge guardar. Demo etiquetada
+  «Barbería Ejemplo (demo)».
+- Verificado en local: 222/222 unitarias, lint 0 errores (1 aviso
+  previo), build base `/APP-LOXICHA-MUSE/`, SQL embebido 001–019 +
+  `agenda_citas_tests.sql` e `install.sql` desde cero en verde.
+  Detalle: `docs/AGENDA_CITAS.md`. Siguiente paso del coordinador:
+  revisar, aplicar 019, verificar en real y republicar.

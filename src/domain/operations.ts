@@ -5,22 +5,36 @@ import { nowISO } from './types';
 
 export const TRANSITIONS: Record<OperationStatus, OperationStatus[]> = {
   solicitada: ['confirmada', 'rechazada', 'cancelada', 'vencida'],
-  confirmada: ['en_ejecucion', 'cancelada', 'vencida'],
+  // Citas (Bloque E): confirmada también puede cerrar como no_asistio.
+  confirmada: ['en_ejecucion', 'cancelada', 'vencida', 'no_asistio'],
   // «lista» (migración 011): listo según entrega, antes de entregar.
-  en_ejecucion: ['lista', 'cancelada'],
+  // Pedidos pasan por «lista»; citas terminan directo en finalizada.
+  en_ejecucion: ['lista', 'finalizada', 'cancelada'],
   lista: ['finalizada', 'cancelada'],
   finalizada: [],
   rechazada: [],
   cancelada: [],
   vencida: [],
+  no_asistio: [],
 };
 
 export function canTransition(from: OperationStatus, to: OperationStatus): boolean {
   return TRANSITIONS[from].includes(to);
 }
 
+/** Transición según tipo: pedidos pasan por «lista» y nunca no_asistio;
+ * citas terminan directo desde en_ejecucion y sí pueden no_asistio. */
+export function canTransitionFor(
+  type: Operation['type'], from: OperationStatus, to: OperationStatus,
+): boolean {
+  if (!canTransition(from, to)) return false;
+  if (type === 'cita') return to !== 'lista';
+  return to !== 'no_asistio'
+    && !(from === 'en_ejecucion' && to === 'finalizada');
+}
+
 export function transitionOperation(op: Operation, to: OperationStatus, userId: string): Operation {
-  if (!canTransition(op.status, to))
+  if (!canTransitionFor(op.type, op.status, to))
     throw new Error(`Transición inválida: ${op.status} → ${to}`);
   return { ...op, status: to, history: [...op.history, { status: to, at: nowISO(), userId }] };
 }

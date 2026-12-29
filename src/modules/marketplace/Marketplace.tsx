@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
-  activePromotions, canRequestFromStore, cartConflict,
+  activePromotions, canBookAppointments, canRequestFromStore, cartConflict,
   cartCount, cartGroupQuantity, cartGroupTotal, cartLineDetails,
   cartLineKey, cartQuantityOf, cartTotal,
   customerStatusLabel, updateCartLineChoices,
@@ -27,6 +27,10 @@ import {
   type PublicRequestResult, type PublicRequestStatus, type StoredCart,
 } from './services';
 import { OrderStatusCard, OrderTracking } from './OrderTracking';
+import {
+  AppointmentBooking, AppointmentTracking,
+} from './AppointmentBooking';
+import { isAgendaSector } from '../../domain/agenda';
 import { telLink, whatsappLink } from '../../domain/orderFlow';
 import { Icon } from '../../shared/icons';
 import { useSession } from '../../shared/auth';
@@ -103,6 +107,11 @@ export function StoreCard({ store, favorites, onNeedsLogin }: {
           </span>
           {store.description && <span className="market-store-desc">{store.description}</span>}
           {store.schedule && <span className="market-store-schedule">{store.schedule}</span>}
+          {canBookAppointments(store) && (
+            <span className="market-requests-badge">
+              Agendar cita en línea
+            </span>
+          )}
           {store.isOpen && store.acceptsPublicRequests && (
             <span className="market-requests-badge">
               Acepta pedidos en línea
@@ -826,6 +835,13 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   ].filter((group) => group.items.length > 0);
   const products = groupedProducts.flatMap((group) => group.items);
   const canOrder = canRequestFromStore(store);
+  // Bloque E: giro de agenda = «Agendar cita» en vez de carrito; otro
+  // giro con agenda activada conserva su catálogo y suma la sección.
+  const agenda = catalog.agenda
+    ?? { available: false, services: [], professionals: [] };
+  const bookable = canBookAppointments(store);
+  const agendaSector = isAgendaSector(store.sector);
+  const showCatalog = !agendaSector || catalog.products.length > 0;
   const paymentMethod: PublicPaymentMethod = selectedMethod
     && store.paymentMethods.includes(selectedMethod)
     ? selectedMethod
@@ -1026,6 +1042,9 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
               {canOrder && (
                 <span className="market-chip">Acepta pedidos en línea</span>
               )}
+              {bookable && (
+                <span className="market-chip">Agendar cita en línea</span>
+              )}
               {offered.map((f) => (
                 <span key={f} className="market-chip">
                   {FULFILLMENT_SHORT_LABELS[f]}
@@ -1074,12 +1093,29 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         {demo && <span className="market-demo-badge">Demostración · tienda de ejemplo</span>}
       </header>
 
-      {!canOrder && (
+      {!canOrder && showCatalog && !(agendaSector && bookable) && (
         <p className="market-closed-note" role="note">
           {!store.isOpen
             ? 'La tienda está cerrada en este momento: puedes ver su catálogo y precios, pero los pedidos se envían cuando abra.'
             : 'Esta tienda aún no acepta pedidos en línea: puedes ver su catálogo y precios, y tu compra se hace directamente en el negocio.'}
         </p>
+      )}
+
+      {bookable && (
+        <AppointmentBooking
+          store={store} agenda={agenda} demo={demo}
+          initialName={customerName} initialPhone={customerPhone} />
+      )}
+      {agendaSector && !bookable && (
+        <section className="market-checkout" id="agendar"
+          aria-label="Agendar cita">
+          <h2 className="market-section-title">Agendar cita</h2>
+          <p className="market-closed-note" role="note">
+            {!agenda.available
+              ? 'Las citas en línea aún no están activadas en el servidor (falta aplicar la migración 019). Contacta directamente al negocio para agendar; no se muestra disponibilidad inventada.'
+              : 'Este negocio aún no acepta citas en línea. Contáctalo directamente para agendar tu cita.'}
+          </p>
+        </section>
       )}
 
       {otherCart && (
@@ -1132,16 +1168,16 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         </section>
       )}
 
-      <PromoCarousel items={promotions.map((promo) => ({
+      {showCatalog && <PromoCarousel items={promotions.map((promo) => ({
         id: promo.id,
         title: promo.discountType === 'porcentaje'
           ? `${promo.discountValue}% de descuento`
           : `${money(promo.discountValue)} de descuento`,
         detail: promo.description
           ? `${promo.name} · ${promo.description}` : promo.name,
-      }))} />
+      }))} />}
 
-      {featured.length > 0 && !menuNeedle && (
+      {showCatalog && featured.length > 0 && !menuNeedle && (
         <section aria-label="Destacados">
           <h2 className="market-section-title">Destacados</h2>
           <div className="market-featured-carousel">
@@ -1191,7 +1227,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         </section>
       )}
 
-      <div className="market-menu-tools">
+      {showCatalog && (<div className="market-menu-tools">
         <label className="market-search">
           <Icon name="buscar" size={20} />
           <span className="sr-only">
@@ -1234,9 +1270,9 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
             })}
           </div>
         )}
-      </div>
+      </div>)}
 
-      {products.length === 0 ? (
+      {showCatalog && (products.length === 0 ? (
         <section className="market-state">
           <h2>{menuNeedle ? 'Nada coincide con tu búsqueda' : 'Aún no hay productos publicados'}</h2>
           <p>{menuNeedle
@@ -1358,7 +1394,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
             })}
           </div>
         </section>
-      ))}
+      )))}
 
       {catalog.branches.length > 0 && (
         <section className="market-branches" aria-label="Sucursales">
@@ -1370,7 +1406,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         </section>
       )}
 
-      {canOrder && !confirmation && (
+      {showCatalog && canOrder && !confirmation && (
         <section className="market-checkout" id="pedido" aria-label="Tu pedido">
           <h2 className="market-section-title">Tu pedido</h2>
           {demo && (
@@ -1751,16 +1787,29 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         );
       })()}
 
-      <section className="market-tracking" aria-label="Seguimiento de pedido">
-        <h2 className="market-section-title">¿Ya enviaste un pedido?</h2>
-        <p>
-          Sigue su estado en vivo con tu código de seguimiento. Puedes
-          cancelarlo mientras esté en «Orden recibida».
-        </p>
-        <OrderTracking demo={demo} />
-      </section>
+      {showCatalog && (
+        <section className="market-tracking" aria-label="Seguimiento de pedido">
+          <h2 className="market-section-title">¿Ya enviaste un pedido?</h2>
+          <p>
+            Sigue su estado en vivo con tu código de seguimiento. Puedes
+            cancelarlo mientras esté en «Orden recibida».
+          </p>
+          <OrderTracking demo={demo} />
+        </section>
+      )}
+      {(bookable || agendaSector) && (
+        <section className="market-tracking" aria-label="Seguimiento de cita">
+          <h2 className="market-section-title">¿Ya agendaste una cita?</h2>
+          <p>
+            Sigue su estado con tu código de seguimiento. Puedes cancelarla
+            mientras esté solicitada; ya aceptada, con la anticipación que
+            fijó el negocio.
+          </p>
+          <AppointmentTracking demo={demo} />
+        </section>
+      )}
 
-      {canOrder && !confirmation && cartCount(cart) > 0 && (
+      {showCatalog && canOrder && !confirmation && cartCount(cart) > 0 && (
         <>
           <div className="market-cart-spacer" aria-hidden="true" />
           <section

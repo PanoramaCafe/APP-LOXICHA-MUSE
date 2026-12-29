@@ -625,3 +625,22 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   `recetas_mesas_tests.sql` e `install.sql` desde cero en verde, lint
   0 errores, build con base `/APP-LOXICHA-MUSE/`. Detalle:
   `docs/GASTRONOMIA_AVANZADA.md`.
+
+## [2026-12-29] — Bloque E: agenda y citas (local, sin aplicar)
+
+- Servicios agendables propios (no productos/carrito), profesionales,
+  horarios semanales, bloqueos, reglas y plantillas de arranque
+  $0/no disponibles con checklist de publicación.
+- Cita en línea sin cuenta obligatoria con disponibilidad real,
+  anti-doble-reserva transaccional, idempotencia, folio/código,
+  seguimiento y cancelación según regla; cita manual y reprogramar.
+- Agenda día/semana del negocio con estados propios (incl. no
+  asistió), cobro conectado a caja, alarma reutilizada y citas de
+  hoy en Resumen. Sin expediente clínico ni pago en línea.
+- Migración `20261229001900_agenda_citas.sql` (tablas, RLS, RPC,
+  vistas públicas, foto de servicio) e `install.sql` 00100–01900.
+  **Sin aplicar** a Supabase real ni republicar.
+- Pruebas: 222/222 unitarias, SQL embebido 001–019 +
+  `agenda_citas_tests.sql` e `install.sql` desde cero en verde, lint
+  0 errores, build con base `/APP-LOXICHA-MUSE/`. Detalle:
+  `docs/AGENDA_CITAS.md`.

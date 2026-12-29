@@ -14,9 +14,10 @@ import {
   type CustomerProfile, type FavoriteStore, type MyRequest,
 } from './account';
 import {
-  cancelMyRequest, ensureMyCustomerProfile, listMyFavoriteStores,
-  listMyRequests, loadDemoFavorites, saveDemoFavorites, setFavorite,
-  upsertMyCustomerProfile, type DemoFavorite,
+  cancelMyRequest, ensureMyCustomerProfile, listMyAppointments,
+  listMyFavoriteStores, listMyRequests, loadDemoFavorites,
+  saveDemoFavorites, setFavorite, upsertMyCustomerProfile,
+  type DemoFavorite, type MyAppointment,
 } from './services';
 import {
   customerCanCancel, customerWhatsAppMessage, FULFILLMENT_LABELS,
@@ -24,6 +25,7 @@ import {
 } from '../../domain/orderFlow';
 import '../../presentation/styles.css';
 import { choiceSnapshotLabel } from '../../domain/choiceGroups';
+import { appointmentCustomerLabel } from '../../domain/agenda';
 import './cuenta.css';
 
 const money = (value: number): string =>
@@ -79,9 +81,9 @@ function DemoAccount() {
             }}>Quitar</button>
           </div>
         ))}
-        <h2>Mis pedidos</h2>
+        <h2>Mis pedidos y citas</h2>
         <p className="muted">En la demostración no se guarda ningún pedido
-          real, así que no hay historial que mostrar.</p>
+          ni cita real, así que no hay historial que mostrar.</p>
       </section>
     </main>
   );
@@ -177,6 +179,7 @@ function AccountHome({ userId, email, metadataName }: {
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [favorites, setFavorites] = useState<FavoriteStore[]>([]);
   const [requests, setRequests] = useState<MyRequest[]>([]);
+  const [appointments, setAppointments] = useState<MyAppointment[] | null>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -186,16 +189,20 @@ function AccountHome({ userId, email, metadataName }: {
     ensureMyCustomerProfile(userId, metadataName),
     listMyFavoriteStores(),
     listMyRequests(),
+    // Sin la migración 019: null y se avisa, sin romper la cuenta.
+    listMyAppointments().catch(() => null),
   ]), [userId, metadataName]);
 
   useEffect(() => {
     let cancelled = false;
     fetchAll()
-      .then(([loadedProfile, loadedFavorites, loadedRequests]) => {
+      .then(([loadedProfile, loadedFavorites, loadedRequests,
+        loadedAppointments]) => {
         if (cancelled) return;
         setProfile(loadedProfile);
         setFavorites(loadedFavorites);
         setRequests(loadedRequests);
+        setAppointments(loadedAppointments);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -241,10 +248,12 @@ function AccountHome({ userId, email, metadataName }: {
     setLoading(true);
     setError('');
     fetchAll()
-      .then(([loadedProfile, loadedFavorites, loadedRequests]) => {
+      .then(([loadedProfile, loadedFavorites, loadedRequests,
+        loadedAppointments]) => {
         setProfile(loadedProfile);
         setFavorites(loadedFavorites);
         setRequests(loadedRequests);
+        setAppointments(loadedAppointments);
       })
       .catch((err: unknown) =>
         setError(err instanceof Error ? err.message : 'No se pudo cargar tu cuenta.'))
@@ -399,6 +408,45 @@ function AccountHome({ userId, email, metadataName }: {
                   )}
                   {req.trackingCode && (
                     <span className="muted">Código: {req.trackingCode}</span>
+                  )}
+                </p>
+              </article>
+            ))}
+
+            <h2>Mis citas</h2>
+            {appointments === null ? (
+              <p className="muted">
+                Las citas en línea aún no están activadas en el servidor
+                (falta aplicar la migración 019). Tus citas con código se
+                consultan en la tienda del negocio.
+              </p>
+            ) : appointments.length === 0 ? (
+              <p className="muted">
+                Aún no hay citas en tu cuenta. Las que agendes con sesión
+                iniciada aparecerán aquí; sin cuenta se consultan con su
+                código de seguimiento en la tienda.
+              </p>
+            ) : appointments.map((cita) => (
+              <article key={cita.folio} className="cuenta-request">
+                <div className="row spread">
+                  <strong>{cita.storeName}</strong>
+                  <span className="badge">
+                    {appointmentCustomerLabel(cita.status)}
+                  </span>
+                </div>
+                <p className="muted small">
+                  Folio {cita.folio} · {cita.serviceName}
+                  {' con '}{cita.professionalName}
+                  {' · '}{fmtDate(cita.startsAt)}
+                  {' · '}{money(cita.total)} al atender
+                  {' '}· {paymentStatusLabel(cita.paymentStatus)}
+                </p>
+                <p className="small cuenta-request-actions">
+                  <Link to={`/marketplace/${cita.storeSlug}`}>
+                    Ver tienda y seguimiento
+                  </Link>
+                  {cita.trackingCode && (
+                    <span className="muted">Código: {cita.trackingCode}</span>
                   )}
                 </p>
               </article>

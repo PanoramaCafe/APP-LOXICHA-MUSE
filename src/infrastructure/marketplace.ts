@@ -60,7 +60,18 @@ export interface MarketStore {
   /** Portada/logo de la vista cliente (migración 014); null = icono. */
   coverImageUrl?: string | null;
   logoImageUrl?: string | null;
+  /** Agenda y citas (migración 019); ausente/false = sin agenda en línea. */
+  agendaEnabled?: boolean;
+  acceptsOnlineAppointments?: boolean;
+  agendaMinNoticeMinutes?: number;
+  agendaHorizonDays?: number;
+  agendaCancelNoticeMinutes?: number;
 }
+
+/** ¿Esta tienda pública recibe citas en línea? (Bloque E) */
+export const canBookAppointments = (store: MarketStore): boolean =>
+  store.agendaEnabled === true
+  && store.acceptsOnlineAppointments === true;
 
 /** Formas de entrega que esta tienda ofrece, en orden de presentación. */
 export function offeredFulfillments(store: MarketStore): FulfillmentType[] {
@@ -219,12 +230,31 @@ export interface MarketBranch {
   address: string | null;
 }
 
+export interface MarketAppointmentService {
+  id: string; storeId: string; name: string; description: string;
+  durationMinutes: number; price: number; imageUrl: string | null;
+  sortOrder: number;
+}
+
+export interface MarketProfessional {
+  id: string; storeId: string; branchId: string; name: string;
+  serviceIds: string[]; sortOrder: number;
+}
+
+export interface MarketAgenda {
+  /** false = falta la migración 019 en el servidor (se avisa, no se finge). */
+  available: boolean;
+  services: MarketAppointmentService[];
+  professionals: MarketProfessional[];
+}
+
 export interface MarketCatalog {
   store: MarketStore;
   branches: MarketBranch[];
   categories: MarketCategory[];
   products: MarketProduct[];
   promotions: MarketPromotion[];
+  agenda?: MarketAgenda;
 }
 
 export const SECTOR_LABELS: Record<string, string> = {
@@ -1218,6 +1248,13 @@ export function mapMarketStore(row: Row): MarketStore {
     // Sin la migración 014 no vienen: portada/logo con icono, sin fingir.
     coverImageUrl: strOrNull(row.cover_image_url),
     logoImageUrl: strOrNull(row.logo_image_url),
+    // Sin la migración 019 no vienen: sin agenda en línea, sin fingir.
+    agendaEnabled: row.agenda_enabled === true,
+    acceptsOnlineAppointments:
+      row.accepts_online_appointments === true,
+    agendaMinNoticeMinutes: num(row.agenda_min_notice_minutes),
+    agendaHorizonDays: num(row.agenda_horizon_days),
+    agendaCancelNoticeMinutes: num(row.agenda_cancel_notice_minutes),
   };
 }
 
@@ -1535,7 +1572,8 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
   const store = mapMarketStore(storeRows[0] as Row);
 
   const [branches, categories, products, promotions, variants, extras,
-    choiceGroups, choiceOptions, choiceLimits] = await Promise.all([
+    choiceGroups, choiceOptions, choiceLimits,
+    agendaServices, agendaProfessionals] = await Promise.all([
     client.from('marketplace_branches').select('*').eq('store_id', store.id).order('name'),
     client.from('marketplace_categories').select('*').eq('store_id', store.id)
       .order('sort_order').order('name'),
@@ -1551,6 +1589,11 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
       .eq('store_id', store.id).order('sort_order'),
     client.from('marketplace_product_choice_variant_limits').select('*')
       .eq('store_id', store.id),
+    // Agenda (019): si falta la migración, available=false y se avisa.
+    client.from('marketplace_appointment_services').select('*')
+      .eq('store_id', store.id).order('sort_order').order('name'),
+    client.from('marketplace_appointment_professionals').select('*')
+      .eq('store_id', store.id).order('sort_order').order('name'),
   ]);
   for (const result of [branches, categories, products, promotions]) {
     if (result.error) throw result.error;
@@ -1589,6 +1632,14 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
     categories: marketCategories,
     products: dedupeMarketProducts(marketProducts, marketCategories),
     promotions: (promotions.data ?? []).map((row) => mapMarketPromotion(row as Row)),
+    agenda: await resolveAgendaImages(
+      mapMarketAgenda(
+        agendaServices.error || agendaProfessionals.error
+          ? null
+          : {
+            services: (agendaServices.data ?? []) as Row[],
+            professionals: (agendaProfessionals.data ?? []) as Row[],
+          })),
   };
 }
 
@@ -1688,6 +1739,25 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     deliveryZones: '', offersPickup: true, offersDineIn: false,
     prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
     coverImageUrl: null, logoImageUrl: null,
+  },
+  {
+    // Bloque E: barbería de DEMOSTRACIÓN con agenda en línea de ejemplo.
+    id: 'demo-barberia', slug: 'barberia-ejemplo',
+    name: 'Barbería Ejemplo (ejemplo)',
+    accentColor: null, sector: 'barberia',
+    municipality: 'San Agustín Loxicha', locality: null, state: 'Oaxaca',
+    description: 'Barbería de ejemplo para probar «Agendar cita». Nada es real.',
+    schedule: 'Lun a sáb, 9:00 a 19:00 (ejemplo)', isOpen: true,
+    acceptsPublicRequests: false,
+    paymentMethods: ['efectivo', 'tarjeta', 'transferencia'],
+    offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
+    deliveryZones: '', offersPickup: false, offersDineIn: false,
+    prepTimeMinutes: null,
+    contactPhone: '9510000000', contactWhatsapp: '9510000000',
+    coverImageUrl: null, logoImageUrl: null,
+    agendaEnabled: true, acceptsOnlineAppointments: true,
+    agendaMinNoticeMinutes: 60, agendaHorizonDays: 30,
+    agendaCancelNoticeMinutes: 120,
   },
   {
     id: 'demo-hotel', slug: 'hotel-ejemplo', name: 'Hotel del Centro (ejemplo)',
@@ -1856,6 +1926,12 @@ export function demoMarketCatalog(slug: string): MarketCatalog | null {
       products: DEMO_FOOD_PRODUCTS, promotions: DEMO_PROMOTIONS,
     };
   }
+  if (store.id === 'demo-barberia') {
+    return {
+      store, branches: [], categories: [], products: [], promotions: [],
+      agenda: demoMarketAgenda(),
+    };
+  }
   const categories: MarketCategory[] = [
     { id: `${store.id}-cat-1`, storeId: store.id, name: 'Destacados', sortOrder: 0, imageUrl: null },
     { id: `${store.id}-cat-2`, storeId: store.id, name: 'General', sortOrder: 1, imageUrl: null },
@@ -1875,4 +1951,282 @@ export function demoMarketCatalog(slug: string): MarketCatalog | null {
     },
   ];
   return { store, branches: [], categories, products, promotions: [] };
+}
+
+// Agenda y citas públicas (Bloque E, migración 019) --------------------------
+// Solo vistas/RPC públicas curadas: servicios y profesionales publicados,
+// horas libres sin datos de otros clientes, crear/consultar/cancelar la
+// propia cita por código. Sin pago en línea: se cobra al atender.
+
+export function mapMarketAgenda(
+  rows: { services: Row[]; professionals: Row[] } | null,
+): MarketAgenda {
+  if (!rows) return { available: false, services: [], professionals: [] };
+  return {
+    available: true,
+    services: rows.services.map((row) => ({
+      id: str(row.id), storeId: str(row.store_id),
+      name: str(row.name), description: str(row.description),
+      durationMinutes: num(row.duration_minutes),
+      price: num(row.price),
+      imageUrl: strOrNull(row.image_ref),
+      sortOrder: num(row.sort_order),
+    })),
+    professionals: rows.professionals.map((row) => ({
+      id: str(row.id), storeId: str(row.store_id),
+      branchId: str(row.branch_id), name: str(row.name),
+      serviceIds: Array.isArray(row.service_ids)
+        ? row.service_ids.filter(
+          (v): v is string => typeof v === 'string')
+        : [],
+      sortOrder: num(row.sort_order),
+    })),
+  };
+}
+
+async function resolveAgendaImages(
+  agenda: MarketAgenda,
+): Promise<MarketAgenda> {
+  const resolved = await resolveImageValues(
+    agenda.services.map((s) => s.imageUrl));
+  return {
+    ...agenda,
+    services: agenda.services.map((service) => ({
+      ...service,
+      imageUrl: service.imageUrl
+        ? resolved.get(service.imageUrl) ?? null : null,
+    })),
+  };
+}
+
+export interface AppointmentSlotOption {
+  /** Hora local del negocio "09:30". */
+  time: string;
+  startsAt: string;
+  endsAt: string;
+  professionalId: string;
+  professionalName: string;
+}
+
+/** Horas libres reales de un día (RPC; sin nombres de otros clientes). */
+export async function fetchAppointmentAvailability(input: {
+  storeSlug: string; serviceId: string;
+  professionalId?: string | null; dateKey: string;
+}): Promise<AppointmentSlotOption[]> {
+  const { data, error } = await requireClient()
+    .rpc('get_public_appointment_availability', {
+      p_store_slug: input.storeSlug,
+      p_service_id: input.serviceId,
+      p_professional_id: input.professionalId ?? null,
+      p_date: input.dateKey,
+    });
+  if (error) throw error;
+  const rows = Array.isArray(data) ? data : [];
+  return rows.map((row) => {
+    const r = (row ?? {}) as Row;
+    return {
+      time: str(r.slot_time).slice(0, 5),
+      startsAt: str(r.starts_at),
+      endsAt: str(r.ends_at),
+      professionalId: str(r.professional_id),
+      professionalName: str(r.professional_name),
+    };
+  }).filter((slot) => slot.time && slot.startsAt);
+}
+
+export interface PublicAppointmentResult {
+  folio: string; trackingCode: string; status: string;
+  paymentStatus: string; storeName: string; serviceName: string;
+  professionalName: string; startsAt: string; endsAt: string;
+  total: number; paymentMethod: PublicPaymentMethod | null;
+  createdAt: string; idempotentReplay: boolean;
+}
+
+export function mapPublicAppointmentResult(
+  row: Row,
+): PublicAppointmentResult {
+  return {
+    folio: str(row.folio),
+    trackingCode: str(row.tracking_code),
+    status: str(row.status) || 'solicitada',
+    paymentStatus: str(row.payment_status) || 'pendiente',
+    storeName: str(row.store_name),
+    serviceName: str(row.service_name),
+    professionalName: str(row.professional_name),
+    startsAt: str(row.starts_at),
+    endsAt: str(row.ends_at),
+    total: num(row.total),
+    paymentMethod: isPublicPaymentMethod(row.payment_method)
+      ? row.payment_method : null,
+    createdAt: str(row.created_at),
+    idempotentReplay: row.idempotent_replay === true,
+  };
+}
+
+/** Parámetros exactos de la RPC; nunca se manda ningún precio. */
+export function buildPublicAppointmentPayload(input: {
+  storeSlug: string; serviceId: string;
+  professionalId?: string | null; startsAt: string;
+  customerName: string; customerPhone: string;
+  paymentMethod: PublicPaymentMethod; note?: string;
+  idempotencyKey: string;
+}): Record<string, unknown> {
+  return {
+    p_store_slug: input.storeSlug,
+    p_service_id: input.serviceId,
+    p_professional_id: input.professionalId ?? null,
+    p_starts_at: input.startsAt,
+    p_customer_name: input.customerName.trim().replace(/\s+/g, ' '),
+    p_customer_phone: normalizePhone10(input.customerPhone),
+    p_payment_method: input.paymentMethod,
+    p_note: (input.note ?? '').trim().replace(/\s+/g, ' '),
+    p_idempotency_key: input.idempotencyKey,
+  };
+}
+
+export async function submitPublicAppointment(input: {
+  storeSlug: string; serviceId: string;
+  professionalId?: string | null; startsAt: string;
+  customerName: string; customerPhone: string;
+  paymentMethod: PublicPaymentMethod; note?: string;
+  idempotencyKey: string;
+}): Promise<PublicAppointmentResult> {
+  const { data, error } = await requireClient()
+    .rpc('create_public_appointment',
+      buildPublicAppointmentPayload(input));
+  if (error) throw error;
+  return mapPublicAppointmentResult((data ?? {}) as Row);
+}
+
+export interface PublicAppointmentStatus {
+  folio: string; status: string; statusReason: string;
+  paymentStatus: string; total: number;
+  storeName: string; storeSlug: string;
+  serviceName: string; professionalName: string;
+  startsAt: string; endsAt: string; durationMinutes: number;
+  paymentMethod: PublicPaymentMethod | null;
+  customerNote: string;
+  contactPhone: string | null; contactWhatsapp: string | null;
+  cancelNoticeMinutes: number;
+  createdAt: string; updatedAt: string;
+}
+
+export function mapPublicAppointmentStatus(
+  row: Row,
+): PublicAppointmentStatus {
+  return {
+    folio: str(row.folio),
+    status: str(row.status),
+    statusReason: str(row.status_reason),
+    paymentStatus: str(row.payment_status),
+    total: num(row.total),
+    storeName: str(row.store_name),
+    storeSlug: str(row.store_slug),
+    serviceName: str(row.service_name),
+    professionalName: str(row.professional_name),
+    startsAt: str(row.starts_at),
+    endsAt: str(row.ends_at),
+    durationMinutes: num(row.duration_minutes),
+    paymentMethod: isPublicPaymentMethod(row.payment_method)
+      ? row.payment_method : null,
+    customerNote: str(row.customer_note),
+    contactPhone: strOrNull(row.contact_phone),
+    contactWhatsapp: strOrNull(row.contact_whatsapp),
+    cancelNoticeMinutes: num(row.cancel_notice_minutes),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
+
+/** Seguimiento de la cita por código; null si el código no existe. */
+export async function fetchPublicAppointmentStatus(
+  trackingCode: string,
+): Promise<PublicAppointmentStatus | null> {
+  const { data, error } = await requireClient()
+    .rpc('get_public_appointment_status', {
+      p_tracking_code: trackingCode.trim(),
+    });
+  if (error) throw error;
+  return data ? mapPublicAppointmentStatus(data as Row) : null;
+}
+
+/**
+ * Cancelación del cliente por código (regla documentada): solicitada
+ * siempre; aceptada solo con la anticipación configurada. La RPC impone.
+ */
+export async function cancelPublicAppointment(
+  trackingCode: string, reason = '',
+): Promise<{ folio: string; status: string }> {
+  const { data, error } = await requireClient()
+    .rpc('cancel_public_appointment', {
+      p_tracking_code: trackingCode.trim(),
+      p_reason: reason.trim(),
+    });
+  if (error) throw error;
+  const row = (data ?? {}) as Row;
+  return { folio: str(row.folio), status: str(row.status) || 'cancelada' };
+}
+
+export interface MyAppointment {
+  folio: string; trackingCode: string; status: string;
+  paymentStatus: string; total: number;
+  storeName: string; storeSlug: string;
+  serviceName: string; professionalName: string;
+  startsAt: string; endsAt: string; createdAt: string;
+}
+
+/** Citas enviadas con sesión de cliente (historial propio, 019). */
+export async function listMyAppointments(): Promise<MyAppointment[]> {
+  const { data, error } = await requireClient()
+    .rpc('list_my_appointments');
+  if (error) throw error;
+  const rows = Array.isArray(data) ? data : [];
+  return rows.map((row) => {
+    const r = (row ?? {}) as Row;
+    return {
+      folio: str(r.folio),
+      trackingCode: str(r.tracking_code),
+      status: str(r.status),
+      paymentStatus: str(r.payment_status),
+      total: num(r.total),
+      storeName: str(r.store_name),
+      storeSlug: str(r.store_slug),
+      serviceName: str(r.service_name),
+      professionalName: str(r.professional_name),
+      startsAt: str(r.starts_at),
+      endsAt: str(r.ends_at),
+      createdAt: str(r.created_at),
+    };
+  });
+}
+
+/** Agenda de la barbería DEMO (etiquetada; no guarda nada real). */
+export function demoMarketAgenda(): MarketAgenda {
+  return {
+    available: true,
+    services: [
+      { id: 'demo-svc-corte', storeId: 'demo-barberia',
+        name: 'Corte de cabello (ejemplo)',
+        description: 'Corte clásico o degradado. Servicio de demostración.',
+        durationMinutes: 30, price: 120, imageUrl: null, sortOrder: 0 },
+      { id: 'demo-svc-barba', storeId: 'demo-barberia',
+        name: 'Arreglo de barba (ejemplo)',
+        description: 'Perfilado y arreglo. Servicio de demostración.',
+        durationMinutes: 20, price: 80, imageUrl: null, sortOrder: 1 },
+      { id: 'demo-svc-combo', storeId: 'demo-barberia',
+        name: 'Corte + barba (ejemplo)',
+        description: 'Servicio completo de demostración.',
+        durationMinutes: 45, price: 180, imageUrl: null, sortOrder: 2 },
+    ],
+    professionals: [
+      { id: 'demo-pro-1', storeId: 'demo-barberia', branchId: '',
+        name: 'Profesional de ejemplo 1',
+        serviceIds: ['demo-svc-corte', 'demo-svc-barba', 'demo-svc-combo'],
+        sortOrder: 0 },
+      { id: 'demo-pro-2', storeId: 'demo-barberia', branchId: '',
+        name: 'Profesional de ejemplo 2',
+        serviceIds: ['demo-svc-corte', 'demo-svc-combo'],
+        sortOrder: 1 },
+    ],
+  };
 }

@@ -227,7 +227,7 @@ export interface RecurringExpense {
   notes: string; active: boolean;
 }
 export type OperationType = 'pedido' | 'reservacion' | 'cita' | 'compra';
-export type OperationStatus = 'solicitada' | 'confirmada' | 'en_ejecucion' | 'lista' | 'finalizada' | 'rechazada' | 'cancelada' | 'vencida';
+export type OperationStatus = 'solicitada' | 'confirmada' | 'en_ejecucion' | 'lista' | 'finalizada' | 'rechazada' | 'cancelada' | 'vencida' | 'no_asistio';
 export type PaymentStatus = 'pendiente' | 'pagada' | 'reembolsada';
 export interface Operation {
   id: ID; tenantId: ID; branchId: ID; type: OperationType; channel: string; // mesa | para_llevar | mostrador | domicilio...
@@ -291,6 +291,64 @@ export interface RestaurantTable {
   id: ID; tenantId: ID; branchId: ID; name: string;
   capacity: number; active: boolean; sortOrder?: number;
 }
+
+/** Servicio agendable (Bloque E). Modelo propio, separado del catálogo de
+ * productos: un servicio nunca entra al carrito ni se vende como comida.
+ * Solo administrativo: sin expediente clínico ni datos de salud. */
+export interface AppointmentService {
+  id: ID; tenantId: ID; name: string; description: string;
+  durationMinutes: number; price: number;
+  /** Disponible para agendar (el dueño lo enciende tras poner precio). */
+  available: boolean; active: boolean; sortOrder: number;
+  imageUrl?: string;
+}
+/** Profesional que atiende citas (no necesariamente usuario del panel). */
+export interface Professional {
+  id: ID; tenantId: ID; branchId: ID; name: string;
+  /** Servicios que realiza (ids de AppointmentService). */
+  serviceIds: ID[]; active: boolean; sortOrder: number;
+}
+/** Horario semanal sencillo: un tramo por día (varios tramos = varias filas). */
+export interface ProfessionalSchedule {
+  id: ID; tenantId: ID; professionalId: ID;
+  /** 1 = lunes … 7 = domingo (ISO). */
+  weekday: number;
+  /** "09:00" hora local del negocio. */
+  startTime: string; endTime: string;
+}
+/** Bloqueo / día no laborable de un profesional. */
+export interface ProfessionalBlock {
+  id: ID; tenantId: ID; professionalId: ID;
+  startsAt: string; endsAt: string; reason: string;
+}
+/** Reglas de agenda del negocio (una por tienda). */
+export interface AgendaSettings {
+  tenantId: ID;
+  acceptsOnlineAppointments: boolean;
+  minNoticeMinutes: number;
+  horizonDays: number;
+  /** Anticipación para que el cliente cancele en línea una cita aceptada. */
+  cancelNoticeMinutes: number;
+}
+/**
+ * Cita (Bloque E): detalle de agenda de una operación tipo 'cita' del motor
+ * transversal (folio, estados, pago/caja, historial y alarma viven ahí).
+ * Aquí solo va lo propio de la cita: servicio/profesional snapshot, horario
+ * y notas administrativas. Sin datos clínicos.
+ */
+export interface Appointment {
+  id: ID; tenantId: ID; branchId: ID; operationId: ID;
+  serviceId?: ID; serviceName: string; durationMinutes: number;
+  professionalId: ID; professionalName: string;
+  startsAt: string; endsAt: string;
+  /** Nota administrativa que escribió el cliente (opcional). */
+  customerNote: string;
+  /** Nota privada mínima del negocio (nunca se muestra al cliente). */
+  privateNote: string;
+  channel: 'agenda_en_linea' | 'agenda_manual';
+  createdAt: string;
+}
+
 export interface Plan { id: ID; name: string; priceMonthly: number; includedModules: string[]; limits: string }
 export interface ModuleDef { key: string; name: string; description: string; sector: string }
 // Estados separados: disponible (catálogo) / incluido (plan) / contratado / activado. El permiso del usuario es otra capa.
@@ -316,6 +374,13 @@ export interface DB {
   variantRecipeFactors?: VariantRecipeFactor[];
   recipeConsumptions?: RecipeConsumption[];
   restaurantTables?: RestaurantTable[];
+  /** Bloque E. Opcionales en datos demo anteriores: se normalizan. */
+  appointmentServices?: AppointmentService[];
+  professionals?: Professional[];
+  professionalSchedules?: ProfessionalSchedule[];
+  professionalBlocks?: ProfessionalBlock[];
+  agendaSettings?: AgendaSettings[];
+  appointments?: Appointment[];
 }
 
 export const uid = (): ID =>

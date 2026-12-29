@@ -887,3 +887,22 @@ La auditoría podrá considerarse cerrada cuando:
   datos reales por demo. Pendiente: aplicar 018 al proyecto real y
   verificar RLS/RPC/triggers con cuentas reales. Seguridad sigue sin
   certificar.
+
+## Actualización 29-dic-2026 (Bloque E agenda y citas, local)
+
+- Agenda: RLS deny-by-default, lectura interna solo `agenda.read`,
+  escritura solo por RPC atómicas (`agenda.config` configurar,
+  `agenda.write` operar/cobrar), FK compuestas anti-referencia
+  cruzada, auditoría y aislamiento multiempresa. Perfil `recepcion`
+  opera agenda/clientes sin configurar.
+- Anon solo vistas curadas de servicios/profesionales publicados y
+  RPC de disponibilidad/crear/consultar/cancelar su cita por código;
+  sin nombres/teléfonos ajenos ni nota privada. Anti-doble-reserva
+  con lock por profesional y revalidación transaccional; antiabuso
+  por teléfono/tienda e idempotencia. Superadmin sin acceso a citas
+  ajenas (probado en Postgres embebido con aislamiento y sin
+  permiso). Foto de servicio pública solo referenciada por servicio
+  publicado; comprobantes siguen privados.
+- Sin datos clínicos por diseño. Migración 019 sin aplicar: pendiente
+  aplicar al proyecto real y verificar RLS/RPC con cuentas reales.
+  Seguridad sigue sin certificar.

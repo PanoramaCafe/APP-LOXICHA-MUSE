@@ -4,12 +4,12 @@
 // - Real: consulta periódica (15 s) de pedidos sin atender vía RLS/RPC.
 // - Demo: pedidos de ejemplo etiquetados + simulación etiquetada.
 // Sonido con Web Audio (sin archivos externos). El navegador exige un
-// toque previo: por eso el botón «Activar sonido de pedidos». Con el panel
+// toque previo: por eso el botón «Activar sonido de pedidos y citas». Con el panel
 // cerrado no suena (eso sería push/PWA, Bloque H; no se finge).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ALARM_BEEP_EVERY_MS, ALARM_PAUSE_MINUTES, ALARM_POLL_MS,
-  isAlarmPaused, pauseUntil, shouldRing, unacknowledgedOrders,
+  alarmKind, isAlarmPaused, pauseUntil, shouldRing, unacknowledgedOrders,
   waitingMinutes, type AlarmOrder,
 } from './alarm';
 import {
@@ -27,8 +27,8 @@ export interface PedidosAlarmProps {
   demoOrders?: AlarmOrder[];
   onAcknowledgeDemo?: (operationId: string) => void;
   onSimulateDemo?: () => void;
-  /** Abre la bandeja directo en ese pedido (detalle + botones de estado). */
-  onOpenOrders: (operationId: string) => void;
+  /** Abre directo en ese pedido (bandeja) o cita (agenda) con su detalle. */
+  onOpenOrders: (operationId: string, kind: 'pedido' | 'cita') => void;
 }
 
 function beep(ctx: AudioContext): void {
@@ -93,7 +93,7 @@ export function PedidosAlarm({
     } catch (err) {
       setLoadError(err instanceof Error
         ? err.message
-        : 'No se pudieron revisar los pedidos nuevos.');
+        : 'No se pudieron revisar los pedidos y citas nuevos.');
     }
   }, [demo, storeId]);
 
@@ -139,7 +139,7 @@ export function PedidosAlarm({
       setSoundEnabled(true);
       setSoundError(null);
     } catch {
-      setSoundError('No se pudo activar el sonido. Toca de nuevo «Activar sonido de pedidos».');
+      setSoundError('No se pudo activar el sonido. Toca de nuevo «Activar sonido de pedidos y citas».');
     }
   };
 
@@ -156,7 +156,7 @@ export function PedidosAlarm({
     } catch (err) {
       setActionError(err instanceof Error
         ? err.message
-        : 'No se pudo registrar la atención del pedido.');
+        : 'No se pudo registrar la atención.');
     } finally {
       setBusyId(null);
     }
@@ -165,16 +165,16 @@ export function PedidosAlarm({
   return (
     <section
       className={`pedidos-alarm${orders.length > 0 ? ' urgent' : ''}`}
-      aria-label="Alarma de pedidos nuevos"
+      aria-label="Alarma de pedidos y citas nuevos"
     >
       <div className="pedidos-alarm-bar">
         <strong>
-          {demo ? 'Pedidos de clientes (demostración)' : 'Pedidos de clientes'}
+          {demo ? 'Pedidos y citas de clientes (demostración)' : 'Pedidos y citas de clientes'}
         </strong>
         <span className="pedidos-alarm-status">
           {orders.length > 0
             ? `${orders.length} sin atender`
-            : 'Sin pedidos nuevos por atender'}
+            : 'Sin pedidos ni citas nuevas por atender'}
           {soundEnabled ? ' · sonido activado' : ' · sonido sin activar'}
           {paused && orders.length > 0
             ? ` · sonido en pausa (vuelve en ${Math.max(1, Math.ceil(((pausedUntilMs ?? now) - now) / 60_000))} min si sigue sin atenderse)`
@@ -184,7 +184,7 @@ export function PedidosAlarm({
           {!soundEnabled && (
             <button type="button" className="primary"
               onClick={() => void activateSound()}>
-              Activar sonido de pedidos
+              Activar sonido de pedidos y citas
             </button>
           )}
           {orders.length > 0 && soundEnabled && !paused && (
@@ -230,14 +230,16 @@ export function PedidosAlarm({
         <div className="pedidos-alarm-card" role="alert">
           <h2>
             {orders.length === 1
-              ? '¡Pedido nuevo sin atender!'
-              : `¡${orders.length} pedidos nuevos sin atender!`}
+              ? (alarmKind(orders[0].channel) === 'cita'
+                ? '¡Cita nueva sin atender!' : '¡Pedido nuevo sin atender!')
+              : `¡${orders.length} pedidos/citas sin atender!`}
           </h2>
           <ul>
             {orders.map((order) => (
               <li key={order.id}>
                 <span>
                   <strong>{order.folio}</strong>
+                  {' · '}{alarmKind(order.channel) === 'cita' ? 'Cita' : 'Pedido'}
                   {' · '}{order.customerName || 'Cliente'}
                   {order.fulfillmentType
                     ? ` · ${FULFILLMENT_SHORT_LABELS[order.fulfillmentType]}`
@@ -255,17 +257,19 @@ export function PedidosAlarm({
                       ? 'Registrando…' : 'Ya lo estoy atendiendo'}
                   </button>
                   <button type="button" className="primary"
-                    onClick={() => onOpenOrders(order.id)}>
-                    Ver este pedido
+                    onClick={() => onOpenOrders(
+                      order.id, alarmKind(order.channel))}>
+                    {alarmKind(order.channel) === 'cita'
+                      ? 'Ver esta cita' : 'Ver este pedido'}
                   </button>
                 </span>
               </li>
             ))}
           </ul>
           <p className="pedidos-alarm-note">
-            La alarma se detiene al atender cada pedido: aceptarlo,
+            La alarma se detiene al atender cada pedido o cita: aceptarlo,
             rechazarlo o marcar «Ya lo estoy atendiendo» (queda registrado
-            quién y cuándo). Pausar el sonido no atiende el pedido.
+            quién y cuándo). Pausar el sonido no atiende nada.
           </p>
         </div>
       )}

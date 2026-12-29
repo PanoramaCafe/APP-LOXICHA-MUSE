@@ -164,15 +164,18 @@ export function profitabilityReport(
 
   const posSalesList: Sale[] = db.sales.filter((s) =>
     s.tenantId === tenantId && inPeriod(dateOf(s.createdAt), from, to));
+  // Pedidos finalizados + citas finalizadas (Bloque E: ingreso por
+  // servicios; su línea no tiene costo de producto y queda «sin costo
+  // registrado», nunca inventado).
   const ordersList: Operation[] = db.operations.filter((o) =>
-    o.tenantId === tenantId && o.type === 'pedido'
+    o.tenantId === tenantId && (o.type === 'pedido' || o.type === 'cita')
     && inPeriod(dateOf(o.createdAt), from, to));
   const posOk = posSalesList.filter((s) => s.status === 'confirmada');
   const ordersOk = ordersList.filter((o) => o.status === 'finalizada');
   const cancelledCount = posSalesList.filter((s) => s.status === 'cancelada')
     .length
     + ordersList.filter((o) => o.status === 'cancelada'
-      || o.status === 'rechazada').length;
+      || o.status === 'rechazada' || o.status === 'no_asistio').length;
 
   const posSales = round2(posOk.reduce((a, s) => a + s.total, 0));
   const orderSales = round2(ordersOk.reduce((a, o) => a + o.total, 0));

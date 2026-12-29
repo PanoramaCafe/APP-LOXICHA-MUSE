@@ -205,3 +205,15 @@ es al cobrar/entregar (no al preparar; la merma previa se ajusta con
 motivo), un ingrediente preparado descuenta su existencia sin explotar
 su receta, y la disponibilidad por horario no entró en este bloque.
 Detalle: `docs/GASTRONOMIA_AVANZADA.md`.
+
+## Actualización 29-dic-2026 (Bloque E agenda y citas)
+
+El Bloque E cierra en local (migración 019 sin aplicar) la agenda
+administrativa de servicios/salud/belleza: configuración de
+servicios/profesionales/horarios/bloqueos/reglas con plantillas
+$0/no disponibles y checklist, cita en línea sin cuenta con
+disponibilidad real y anti-doble-reserva transaccional, agenda
+día/semana con cobro conectado a caja, alarma reutilizada e
+historial administrativo por cliente. Sin expediente clínico, sin
+pago en línea y sin recordatorios automáticos. Detalle:
+`docs/AGENDA_CITAS.md`.

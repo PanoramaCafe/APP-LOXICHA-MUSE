@@ -23,6 +23,32 @@ export function normalizeDemoDb(db: DB): DB {
   db.variantRecipeFactors ??= [];
   db.recipeConsumptions ??= [];
   db.restaurantTables ??= [];
+  // Bloque E: listas de agenda y barbería demo en datos guardados antes
+  // de la agenda, sin borrar lo capturado.
+  db.appointmentServices ??= [];
+  db.professionals ??= [];
+  db.professionalSchedules ??= [];
+  db.professionalBlocks ??= [];
+  db.agendaSettings ??= [];
+  db.appointments ??= [];
+  const barberId = 'tenant-barberia-demo';
+  if (!db.tenants.some((tenant) => tenant.id === barberId)) {
+    const fresh = seedDB();
+    const ofBarber = <T extends { tenantId: string }>(rows?: T[]): T[] =>
+      (rows ?? []).filter((r) => r.tenantId === barberId);
+    db.tenants.push(...fresh.tenants.filter((x) => x.id === barberId));
+    db.branches.push(...ofBarber(fresh.branches));
+    db.memberships.push(...ofBarber(fresh.memberships));
+    db.customers.push(...ofBarber(fresh.customers));
+    db.operations.push(...ofBarber(fresh.operations));
+    db.tenantModules.push(...ofBarber(fresh.tenantModules));
+    db.appointmentServices.push(...ofBarber(fresh.appointmentServices));
+    db.professionals.push(...ofBarber(fresh.professionals));
+    db.professionalSchedules.push(...ofBarber(fresh.professionalSchedules));
+    db.professionalBlocks.push(...ofBarber(fresh.professionalBlocks));
+    db.agendaSettings.push(...ofBarber(fresh.agendaSettings));
+    db.appointments.push(...ofBarber(fresh.appointments));
+  }
   for (const tenant of db.tenants) {
     for (const moduleKey of ['compras', 'gastos']) {
       if (!db.tenantModules.some((m) => m.tenantId === tenant.id

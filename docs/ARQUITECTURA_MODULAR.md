@@ -254,3 +254,16 @@ en servidor y guardan snapshot en `operation_items.extras`. Detalle en
 - `pedidos/MesasPanel.tsx`: vista visual de mesas dentro del módulo
   pedidos; la entrada «Mesas» del registro abre la misma bandeja con
   la vista del salón primero (sin duplicar el formulario de pedido).
+
+## Actualización 29-dic-2026: Bloque E (agenda y citas)
+
+- Lógica pura en `src/domain/agenda.ts` (disponibilidad, choques,
+  estados, cancelación cliente, plantillas, checklist); la usan
+  panel Agenda, marketplace y cuenta de cliente sin importarse entre
+  módulos. En real mandan las RPC de la migración 019; cada cita se
+  enlaza 1 a 1 con una operación tipo `cita` del motor transversal
+  (folio, pago/caja, historial, alarma) sin duplicar cobros.
+- `src/modules/agenda/` (panel día/semana + configuración) registrado
+  en el registro central con módulo `agenda` y permiso `agenda.ver`,
+  no primario en barra inferior. `marketplace/AppointmentBooking.tsx`
+  es el flujo público «Agendar cita»; la home de comida no cambia.

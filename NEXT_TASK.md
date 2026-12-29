@@ -903,3 +903,21 @@ sin expediente clínico), salvo que Jordy priorice otra cosa.
 Pendientes anotados sin fingir: disponibilidad por horario,
 descuento al preparar (hoy al cobrar/entregar) y paginar
 compras/gastos/consumos por periodo en servidor.
+
+## Actualización 29-dic-2026 (Bloque E construido en local)
+
+Bloque E agenda y citas quedó construido y probado en local
+(migración 019 **sin aplicar**, sin push ni republicar). Siguiente
+paso del coordinador:
+
+1. Verificar de forma independiente (unitarias, lint, build, SQL
+   embebido e `install.sql`).
+2. Aplicar la migración 019 en el proyecto real MUSE APP.
+3. Republicar la app y entregar el link.
+4. Verificar con cuentas reales (owner/recepción/cliente/anon):
+   configurar servicio/profesional/horario, agendar en línea, doble
+   reserva rechazada, aceptar/cobrar con caja, cancelar según regla
+   y que Panorama Café (comida) sigue intacto.
+5. Después, el siguiente bloque prioritario que autorice Jordy.
+
+Detalle: `docs/AGENDA_CITAS.md`.

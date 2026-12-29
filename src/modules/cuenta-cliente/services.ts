@@ -136,3 +136,7 @@ export function saveDemoFavorites(favorites: DemoFavorite[]): void {
     // Sin almacenamiento disponible la demo sigue funcionando en memoria.
   }
 }
+
+/** Citas propias enviadas con sesión (Bloque E, migración 019). */
+export { listMyAppointments, type MyAppointment }
+  from '../../infrastructure/marketplace';

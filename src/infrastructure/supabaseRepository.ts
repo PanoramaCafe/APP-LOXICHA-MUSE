@@ -589,7 +589,7 @@ export async function listPanelOperations(
     (async (): Promise<OperationRow[]> => unwrap(
       await client().from('operations').select('*')
         .eq('store_id', storeId)
-        .eq('operation_type', 'pedido')
+        .in('operation_type', ['pedido', 'cita'])
         .in('status', ['solicitada', 'confirmada', 'en_ejecucion', 'lista'])
         .order('created_at', { ascending: true })
         .limit(200)))(),
@@ -893,15 +893,16 @@ export async function acknowledgePublicRequest(
 }
 
 /**
- * Pedidos de clientes sin atender para la alarma del panel (consulta
- * periódica; RLS operations.read limita a la tienda del usuario).
+ * Pedidos y citas en línea sin atender para la alarma del panel
+ * (consulta periódica; RLS limita a la tienda del usuario: pedidos con
+ * operations.read, citas con agenda.read desde la 019).
  */
 export async function listUnacknowledgedOrders(
   storeId: string,
 ): Promise<OperationRow[]> {
   return unwrap(await client().from('operations').select('*')
     .eq('store_id', storeId)
-    .eq('channel', 'marketplace')
+    .in('channel', ['marketplace', 'agenda_en_linea'])
     .eq('status', 'solicitada')
     .is('acknowledged_at', null)
     .order('created_at', { ascending: true })
@@ -949,6 +950,45 @@ export async function replaceMemberPermissions(input: {
     unwrap(await client().from('store_member_permissions')
       .insert(rows).select('*'));
   }
+}
+
+
+// Bloque E: agenda y citas (migración 019) ---------------------------------
+export interface AppointmentServiceRow {
+  id: string; store_id: string; name: string; description: string;
+  duration_minutes: number; price: number; image_ref: string | null;
+  is_available: boolean; is_active: boolean; sort_order: number;
+  created_at: string; updated_at: string;
+}
+export interface ProfessionalRow {
+  id: string; store_id: string; branch_id: string; name: string;
+  is_active: boolean; sort_order: number;
+  created_at: string; updated_at: string;
+}
+export interface ProfessionalServiceRow {
+  store_id: string; professional_id: string; service_id: string;
+}
+export interface ProfessionalScheduleRow {
+  id: string; store_id: string; professional_id: string;
+  weekday: number; start_time: string; end_time: string;
+}
+export interface ProfessionalBlockRow {
+  id: string; store_id: string; professional_id: string;
+  starts_at: string; ends_at: string; reason: string;
+}
+export interface AgendaSettingsRow {
+  store_id: string; accepts_online_appointments: boolean;
+  min_notice_minutes: number; horizon_days: number;
+  cancel_notice_minutes: number; updated_at: string;
+}
+export interface AppointmentRow {
+  id: string; store_id: string; branch_id: string; operation_id: string;
+  service_id: string | null; professional_id: string;
+  service_name: string; professional_name: string;
+  duration_minutes: number; starts_at: string; ends_at: string;
+  customer_note: string; private_note: string;
+  channel: 'agenda_en_linea' | 'agenda_manual';
+  created_at: string; updated_at: string;
 }
 
 export interface StorePanelData {
@@ -1001,6 +1041,16 @@ export interface StorePanelData {
   variantRecipeFactors?: VariantRecipeFactorRow[];
   recipeConsumptions?: RecipeConsumptionRow[];
   gastronomiaAvanzadaAvailable?: boolean;
+  /** Bloque E (migración 019). Sin aplicarla, agendaAvailable=false:
+   * la Agenda avisa en español y nada se sustituye por demo. */
+  appointmentServices?: AppointmentServiceRow[];
+  professionals?: ProfessionalRow[];
+  professionalServices?: ProfessionalServiceRow[];
+  professionalSchedules?: ProfessionalScheduleRow[];
+  professionalBlocks?: ProfessionalBlockRow[];
+  agendaSettings?: AgendaSettingsRow | null;
+  appointments?: AppointmentRow[];
+  agendaAvailable?: boolean;
 }
 
 /** Invitaciones de la tienda (RLS: solo staff.write). Sin token: solo hash en BD. */
@@ -1118,6 +1168,31 @@ export const supabasePanelRepository: SupabasePanelRepository = {
     } catch {
       gastronomiaAvanzadaAvailable = false;
     }
+    // Bloque E opcional: sin la migración 019 la agenda avisa en español
+    // y el resto del panel sigue funcionando; nunca se finge guardar.
+    let appointmentServices: AppointmentServiceRow[] = [];
+    let professionals: ProfessionalRow[] = [];
+    let professionalServices: ProfessionalServiceRow[] = [];
+    let professionalSchedules: ProfessionalScheduleRow[] = [];
+    let professionalBlocks: ProfessionalBlockRow[] = [];
+    let agendaSettings: AgendaSettingsRow | null = null;
+    let appointments: AppointmentRow[] = [];
+    let agendaAvailable = true;
+    try {
+      [appointmentServices, professionals, professionalServices,
+        professionalSchedules, professionalBlocks, appointments] =
+        await Promise.all([
+          listAppointmentServices(storeId),
+          listProfessionals(storeId),
+          listProfessionalServices(storeId),
+          listProfessionalSchedules(storeId),
+          listProfessionalBlocks(storeId),
+          listAppointments(storeId),
+        ]);
+      agendaSettings = await getAgendaSettings(storeId);
+    } catch {
+      agendaAvailable = false;
+    }
     return { store, branches, categories, products, inventory, customers,
       suppliers, operations, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
@@ -1129,7 +1204,10 @@ export const supabasePanelRepository: SupabasePanelRepository = {
       purchases, purchaseItems, purchasePayments, expenseCategories,
       expenses, recurringExpenses, finanzasAvailable,
       recipeIngredients, variantRecipeFactors, recipeConsumptions,
-      gastronomiaAvanzadaAvailable };
+      gastronomiaAvanzadaAvailable,
+      appointmentServices, professionals, professionalServices,
+      professionalSchedules, professionalBlocks, agendaSettings,
+      appointments, agendaAvailable };
   },
 };
 
@@ -1405,4 +1483,218 @@ export async function setRecipeStockPolicy(
     }
     throw new Error(friendlySupabaseError(result.error.message));
   }
+}
+
+// Bloque E: agenda y citas (migración 019) -----------------------------------
+// Configuración y citas se escriben SOLO por RPC validadas (RLS de lectura
+// con agenda.read; sin escritura directa). Sin la 019, error claro en
+// español y no se finge guardar nada.
+export const AGENDA_MISSING_MESSAGE =
+  'La agenda aún no está activada en el servidor (falta aplicar la '
+  + 'migración 019). No se guardó nada.';
+
+function agendaRpcError(error: { message: string }): Error {
+  if (/does not exist|schema cache|could not find/i.test(error.message)) {
+    return new Error(AGENDA_MISSING_MESSAGE);
+  }
+  return new Error(friendlySupabaseError(error.message));
+}
+
+async function agendaRpc<T>(
+  name: string, args: Record<string, unknown>,
+): Promise<T> {
+  const result = await client().rpc(name, args);
+  if (result.error) throw agendaRpcError(result.error);
+  return result.data as T;
+}
+
+export async function listAppointmentServices(
+  storeId: string,
+): Promise<AppointmentServiceRow[]> {
+  return unwrap(await client().from('appointment_services').select('*')
+    .eq('store_id', storeId).order('sort_order').order('name').limit(500));
+}
+export async function listProfessionals(
+  storeId: string,
+): Promise<ProfessionalRow[]> {
+  return unwrap(await client().from('appointment_professionals').select('*')
+    .eq('store_id', storeId).order('sort_order').order('name').limit(500));
+}
+export async function listProfessionalServices(
+  storeId: string,
+): Promise<ProfessionalServiceRow[]> {
+  return unwrap(await client().from('appointment_professional_services')
+    .select('*').eq('store_id', storeId).limit(5000));
+}
+export async function listProfessionalSchedules(
+  storeId: string,
+): Promise<ProfessionalScheduleRow[]> {
+  return unwrap(await client().from('appointment_schedules').select('*')
+    .eq('store_id', storeId).order('weekday').order('start_time')
+    .limit(2000));
+}
+export async function listProfessionalBlocks(
+  storeId: string,
+): Promise<ProfessionalBlockRow[]> {
+  return unwrap(await client().from('appointment_blocks').select('*')
+    .eq('store_id', storeId).order('starts_at').limit(2000));
+}
+export async function getAgendaSettings(
+  storeId: string,
+): Promise<AgendaSettingsRow | null> {
+  const rows = unwrap(await client().from('agenda_settings').select('*')
+    .eq('store_id', storeId).limit(1));
+  return rows[0] ?? null;
+}
+export async function listAppointments(
+  storeId: string,
+): Promise<AppointmentRow[]> {
+  return unwrap(await client().from('appointments').select('*')
+    .eq('store_id', storeId).order('starts_at', { ascending: false })
+    .limit(1000));
+}
+
+export interface SaveAppointmentServiceResult {
+  service_id: string; name: string; is_available: boolean;
+}
+export async function saveAppointmentService(input: {
+  storeId: string; serviceId?: string | null; name: string;
+  description?: string; durationMinutes: number; price: number;
+  imageRef?: string | null; available: boolean; active?: boolean;
+  sortOrder?: number;
+}): Promise<SaveAppointmentServiceResult> {
+  return agendaRpc('save_appointment_service', {
+    p_store_id: input.storeId,
+    p_service_id: input.serviceId ?? null,
+    p_name: input.name,
+    p_description: input.description ?? '',
+    p_duration_minutes: input.durationMinutes,
+    p_price: input.price,
+    p_image_ref: input.imageRef ?? null,
+    p_is_available: input.available,
+    p_is_active: input.active ?? true,
+    p_sort_order: input.sortOrder ?? 99,
+  });
+}
+
+export async function saveProfessional(input: {
+  storeId: string; branchId: string; professionalId?: string | null;
+  name: string; serviceIds: string[]; active?: boolean; sortOrder?: number;
+}): Promise<{ professional_id: string; name: string }> {
+  return agendaRpc('save_appointment_professional', {
+    p_store_id: input.storeId,
+    p_branch_id: input.branchId,
+    p_professional_id: input.professionalId ?? null,
+    p_name: input.name,
+    p_service_ids: input.serviceIds,
+    p_is_active: input.active ?? true,
+    p_sort_order: input.sortOrder ?? 99,
+  });
+}
+
+/** Reemplaza el horario semanal completo del profesional (RPC atómica). */
+export async function saveProfessionalSchedule(input: {
+  storeId: string; professionalId: string;
+  ranges: { weekday: number; start_time: string; end_time: string }[];
+}): Promise<{ professional_id: string; ranges: number }> {
+  return agendaRpc('save_appointment_schedule', {
+    p_store_id: input.storeId,
+    p_professional_id: input.professionalId,
+    p_ranges: input.ranges,
+  });
+}
+
+export async function saveProfessionalBlock(input: {
+  storeId: string; professionalId: string; blockId?: string | null;
+  startsAt: string; endsAt: string; reason?: string;
+}): Promise<{ block_id: string }> {
+  return agendaRpc('save_appointment_block', {
+    p_store_id: input.storeId,
+    p_professional_id: input.professionalId,
+    p_block_id: input.blockId ?? null,
+    p_starts_at: input.startsAt,
+    p_ends_at: input.endsAt,
+    p_reason: input.reason ?? '',
+  });
+}
+
+export async function deleteProfessionalBlock(input: {
+  storeId: string; blockId: string;
+}): Promise<{ block_id: string; deleted: boolean }> {
+  return agendaRpc('delete_appointment_block', {
+    p_store_id: input.storeId, p_block_id: input.blockId,
+  });
+}
+
+export async function saveAgendaSettings(input: {
+  storeId: string; acceptsOnlineAppointments: boolean;
+  minNoticeMinutes: number; horizonDays: number; cancelNoticeMinutes: number;
+}): Promise<AgendaSettingsRow> {
+  return agendaRpc('save_agenda_settings', {
+    p_store_id: input.storeId,
+    p_accepts_online_appointments: input.acceptsOnlineAppointments,
+    p_min_notice_minutes: input.minNoticeMinutes,
+    p_horizon_days: input.horizonDays,
+    p_cancel_notice_minutes: input.cancelNoticeMinutes,
+  });
+}
+
+/** Plantilla de arranque: servicios $0/no disponibles (nada como real). */
+export async function applyAgendaTemplate(input: {
+  storeId: string; templateId: string;
+}): Promise<{ template: string; services_created: number;
+  services: { id: string; name: string }[] }> {
+  return agendaRpc('apply_agenda_template', {
+    p_store_id: input.storeId, p_template_id: input.templateId,
+  });
+}
+
+export interface ManualAppointmentResult {
+  appointment_id: string; operation_id: string; folio: string;
+  tracking_code: string; status: string; service_name: string;
+  professional_id: string; professional_name: string;
+  starts_at: string; ends_at: string; total: number;
+  idempotent_replay: boolean;
+}
+/** Cita manual (teléfono/presencial): nace aceptada, valida choque. */
+export async function createManualAppointment(input: {
+  storeId: string; branchId: string; serviceId: string;
+  professionalId?: string | null; startsAt: string;
+  customerName: string; customerPhone: string;
+  paymentMethod: string; note?: string; idempotencyKey: string;
+}): Promise<ManualAppointmentResult> {
+  return agendaRpc('create_manual_appointment', {
+    p_store_id: input.storeId,
+    p_branch_id: input.branchId,
+    p_service_id: input.serviceId,
+    p_professional_id: input.professionalId ?? null,
+    p_starts_at: input.startsAt,
+    p_customer_name: input.customerName,
+    p_customer_phone: input.customerPhone,
+    p_payment_method: input.paymentMethod,
+    p_note: input.note ?? '',
+    p_idempotency_key: input.idempotencyKey,
+  });
+}
+
+export async function rescheduleAppointment(input: {
+  appointmentId: string; startsAt: string;
+  professionalId?: string | null;
+}): Promise<{ appointment_id: string; operation_id: string;
+  starts_at: string; ends_at: string; professional_name: string }> {
+  return agendaRpc('reschedule_appointment', {
+    p_appointment_id: input.appointmentId,
+    p_starts_at: input.startsAt,
+    p_professional_id: input.professionalId ?? null,
+  });
+}
+
+/** Nota privada mínima del negocio (nunca visible al cliente). */
+export async function updateAppointmentPrivateNote(input: {
+  appointmentId: string; privateNote: string;
+}): Promise<{ appointment_id: string; saved: boolean }> {
+  return agendaRpc('update_appointment_private_note', {
+    p_appointment_id: input.appointmentId,
+    p_private_note: input.privateNote,
+  });
 }

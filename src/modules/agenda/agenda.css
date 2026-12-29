@@ -1,0 +1,99 @@
+/* Módulo agenda (Bloque E): compacto, teléfono primero, sin degradados.
+   Objetivos táctiles ≥44px (var(--toque)) en todas las acciones. */
+.agenda-tabs {
+  display: flex; gap: var(--e2); overflow-x: auto; scrollbar-width: none;
+  margin: var(--e3) 0;
+}
+.agenda-tabs::-webkit-scrollbar { display: none; }
+.agenda-tabs button {
+  flex: none; min-height: var(--toque); padding: 0 var(--e4);
+  border-radius: var(--radio-pill); font-weight: 700;
+}
+.agenda-tabs button.active {
+  background: var(--cafe-800); color: #fff; border-color: var(--cafe-800);
+}
+.agenda-datebar {
+  display: flex; flex-wrap: wrap; gap: var(--e2); align-items: center;
+  margin: var(--e3) 0;
+}
+.agenda-datebar button { min-height: var(--toque); padding: 0 var(--e3); }
+.agenda-datebar button.active {
+  background: var(--cafe-100); border-color: var(--cafe-700);
+  color: var(--cafe-900);
+}
+.agenda-datebar input[type="date"] {
+  min-height: var(--toque); padding: 0 var(--e2); font: inherit;
+  border: 1px solid var(--linea); border-radius: var(--radio-sm);
+  background: var(--papel); color: var(--tinta);
+}
+.agenda-day-title { margin: var(--e4) 0 var(--e2); }
+.cita-card {
+  border: 1px solid var(--linea); border-radius: var(--radio);
+  background: var(--papel); padding: var(--e3) var(--e4);
+  margin: var(--e2) 0;
+}
+.cita-card.urgent { border: 2px solid var(--rojo); background: var(--rojo-fondo); }
+.cita-card.focused { border: 2px solid var(--cafe-800); }
+.cita-head {
+  display: flex; flex-wrap: wrap; gap: var(--e2) var(--e3);
+  align-items: center; justify-content: space-between;
+}
+.cita-time { font-size: var(--texto-lg); font-weight: 800; color: var(--cafe-900); }
+.cita-meta { color: var(--tinta-suave); font-size: var(--texto-sm); margin: var(--e1) 0; }
+.cita-actions {
+  display: flex; flex-wrap: wrap; gap: var(--e2); margin-top: var(--e3);
+}
+.cita-actions button { min-height: 48px; padding: 0 var(--e4); }
+.cita-contact { display: flex; flex-wrap: wrap; gap: var(--e2); margin: var(--e2) 0; }
+.cita-contact a {
+  display: inline-flex; align-items: center; min-height: var(--toque);
+  padding: 0 var(--e4); border: 1px solid var(--linea);
+  border-radius: var(--radio-pill); background: var(--papel);
+  color: var(--cafe-800); font-weight: 700; text-decoration: none;
+}
+.agenda-slot-grid {
+  display: flex; flex-wrap: wrap; gap: var(--e2); margin: var(--e2) 0;
+}
+.agenda-slot-grid button {
+  min-height: var(--toque); min-width: 76px; padding: 0 var(--e3);
+  border-radius: var(--radio-sm); font-weight: 700;
+}
+.agenda-slot-grid button.active {
+  background: var(--cafe-800); color: #fff; border-color: var(--cafe-800);
+}
+.agenda-checklist { list-style: none; margin: 0; padding: 0; }
+.agenda-checklist li {
+  display: flex; gap: var(--e3); padding: var(--e2) 0;
+  border-bottom: 1px solid var(--linea-suave); align-items: flex-start;
+}
+.agenda-checklist .check-mark {
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: var(--texto-sm);
+  background: var(--ambar-fondo); color: var(--ambar);
+}
+.agenda-checklist .check-mark.listo {
+  background: var(--verde-fondo); color: var(--verde);
+}
+.agenda-templates {
+  display: grid; gap: var(--e3);
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+.agenda-templates .card { margin: 0; }
+.agenda-schedule-row {
+  display: grid; gap: var(--e2); align-items: center;
+  grid-template-columns: 92px 1fr; padding: var(--e2) 0;
+  border-bottom: 1px solid var(--linea-suave);
+}
+.agenda-schedule-ranges {
+  display: flex; flex-wrap: wrap; gap: var(--e2); align-items: center;
+}
+.agenda-schedule-ranges input[type="time"] {
+  min-height: var(--toque); padding: 0 var(--e2); font: inherit;
+  border: 1px solid var(--linea); border-radius: var(--radio-sm);
+  background: var(--papel); color: var(--tinta);
+}
+.agenda-service-photo {
+  width: 56px; height: 56px; border-radius: var(--radio-sm);
+  object-fit: cover; flex: none; background: var(--cafe-50);
+}

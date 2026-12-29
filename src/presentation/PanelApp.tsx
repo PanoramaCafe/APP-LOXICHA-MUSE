@@ -370,7 +370,7 @@ export default function PanelApp({
                   op.acknowledgedAt = nowISO();
                   op.acknowledgedBy = user.id;
                 }
-              })) notify('Pedido demo atendido (demostración): quedó registrado quién y cuándo.');
+              })) notify('Atendido (demostración): quedó registrado quién y cuándo.');
             }}
             onSimulateDemo={() => {
               const product = db.products.find(
@@ -406,9 +406,9 @@ export default function PanelApp({
                 });
               })) notify('Pedido nuevo simulado (demostración): la alarma debe sonar si activaste el sonido.');
             }}
-            onOpenOrders={(operationId) => {
+            onOpenOrders={(operationId, kind) => {
               setDemoFocusOperationId(operationId);
-              goTab('gastronomia');
+              goTab(kind === 'cita' ? 'agenda' : 'gastronomia');
             }}
           />
         </div>

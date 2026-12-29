@@ -1,5 +1,6 @@
-// Lógica pura de la alarma de pedidos nuevos (docs/FLUJO_PEDIDO_CLIENTE.md
-// §4): suena repetida mientras haya pedidos de clientes sin atender, se
+// Lógica pura de la alarma de pedidos y citas nuevos
+// (docs/FLUJO_PEDIDO_CLIENTE.md §4 y docs/AGENDA_CITAS.md): suena repetida
+// mientras haya pedidos o citas en línea de clientes sin atender, se
 // puede pausar unos minutos y vuelve a sonar si siguen sin atenderse.
 // Silenciar sin atender no es opción. Sin React ni audio: se prueba sola.
 import type { FulfillmentType } from '../../domain/orderFlow';
@@ -16,12 +17,15 @@ export interface AlarmOrder {
   createdAt: string;
 }
 
-/** Pedidos de clientes esperando atención (Orden recibida, sin atender). */
+/** Pedidos/citas de clientes esperando atención (solicitada, sin atender). */
+export const alarmKind = (channel: string): 'pedido' | 'cita' =>
+  channel === 'agenda_en_linea' ? 'cita' : 'pedido';
 export function unacknowledgedOrders<T extends AlarmOrder>(
   orders: T[],
 ): T[] {
   return orders
-    .filter((o) => o.channel === 'marketplace'
+    .filter((o) => (o.channel === 'marketplace'
+        || o.channel === 'agenda_en_linea')
       && o.status === 'solicitada' && !o.acknowledgedAt)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }

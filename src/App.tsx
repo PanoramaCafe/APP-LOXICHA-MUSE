@@ -20,8 +20,9 @@ import {
 import "./App.css";
 
 const PANEL_TABS = [
-  "dashboard", "productos", "inventario", "ventas", "gastronomia",
-  "clientes", "lealtad", "proveedores", "caja", "reportes", "personal",
+  "dashboard", "productos", "inventario", "ventas", "gastronomia", "mesas",
+  "agenda", "clientes", "lealtad", "proveedores", "compras", "gastos",
+  "caja", "reportes", "personal",
   "planes", "configuracion",
 ] as const;
 
