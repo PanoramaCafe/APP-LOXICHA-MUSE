@@ -17,8 +17,12 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
   const products = scoped(db, user, tenant.id, db.products).filter((p) => p.active && p.available);
   const customers = scoped(db, user, tenant.id, db.customers).filter((c) => c.active);
   const sales = scoped(db, user, tenant.id, db.sales);
-  const [cart, setCart] = useState<{ productId: string; variantId?: string; quantity: number }[]>([]);
-  const [choosing, setChoosing] = useState<string | null>(null); // producto esperando variante
+  const [cart, setCart] = useState<{
+    productId: string; variantId?: string; extraIds: string[]; quantity: number;
+  }[]>([]);
+  const [choosing, setChoosing] = useState<string | null>(null); // grupo esperando opción/extras
+  const [choosingVariant, setChoosingVariant] = useState<string | null>(null);
+  const [choosingExtras, setChoosingExtras] = useState<string[]>([]);
   const [discount, setDiscount] = useState(0);
   const [method, setMethod] = useState<Sale['paymentMethod']>('efectivo');
   const [customerId, setCustomerId] = useState('');
@@ -32,25 +36,44 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
   const items = cart.map((c) => {
     const p = products.find((x) => x.id === c.productId)!;
     const v = c.variantId ? p.variants.find((x) => x.id === c.variantId) : undefined;
+    const extras = c.extraIds
+      .map((id) => (p.extras ?? []).find((e) => e.id === id && e.active))
+      .filter((e): e is NonNullable<typeof e> => !!e)
+      .map((e) => ({ id: e.id, name: e.name, price: e.price }));
+    const extrasTotal = extras.reduce((a, e) => a + e.price, 0);
     return {
       productId: p.id, name: p.name, quantity: c.quantity,
-      unitPrice: v ? v.price : p.price,
+      unitPrice: Math.round(((v ? v.price : p.price) + extrasTotal) * 100) / 100,
       variantId: v?.id, variantName: v?.name,
+      extras, extraIds: c.extraIds,
+      label: [p.name, v?.name ?? '',
+        extras.length > 0 ? `+ ${extras.map((e) => e.name).join(', + ')}` : '']
+        .filter(Boolean).join(' · '),
     };
   });
   const subtotal = items.reduce((a, i) => a + i.quantity * i.unitPrice, 0);
   const total = Math.max(0, subtotal - discount) * (1 + tenant.taxRate);
-  const add = (id: string, variantId?: string) => setCart((c) => {
-    const ex = c.find((x) => x.productId === id && x.variantId === variantId);
-    return ex
-      ? c.map((x) => (x.productId === id && x.variantId === variantId
-        ? { ...x, quantity: x.quantity + 1 } : x))
-      : [...c, { productId: id, variantId, quantity: 1 }];
-  });
+  const sameCartLine = (
+    x: { productId: string; variantId?: string; extraIds: string[] },
+    id: string, variantId: string | undefined, extraIds: string[],
+  ) => x.productId === id && x.variantId === variantId
+    && [...x.extraIds].sort().join(',') === [...extraIds].sort().join(',');
+  const add = (id: string, variantId?: string, extraIds: string[] = []) =>
+    setCart((c) => {
+      const ex = c.find((x) => sameCartLine(x, id, variantId, extraIds));
+      return ex
+        ? c.map((x) => (sameCartLine(x, id, variantId, extraIds)
+          ? { ...x, quantity: x.quantity + 1 } : x))
+        : [...c, { productId: id, variantId, extraIds: [...extraIds].sort(), quantity: 1 }];
+    });
   const tapProduct = (id: string) => {
     const p = products.find((x) => x.id === id)!;
-    if (p.variants.some((v) => v.active)) setChoosing(id);
-    else add(id);
+    if (p.variants.some((v) => v.active)
+        || (p.extras ?? []).some((e) => e.active)) {
+      setChoosing(id);
+      setChoosingVariant(null);
+      setChoosingExtras([]);
+    } else add(id);
   };
   const choosingProduct = choosing
     ? products.find((x) => x.id === choosing) : undefined;
@@ -63,7 +86,10 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
         const ok = await run(async () => {
           result = await confirmSale({
             storeId: tenant.id, branchId: ctx.branchId,
-            items: cartItems.map((i) => ({ product_id: i.productId, variant_id: i.variantId ?? null, quantity: i.quantity })),
+            items: cartItems.map((i) => ({
+              product_id: i.productId, variant_id: i.variantId ?? null,
+              extra_ids: i.extraIds, quantity: i.quantity,
+            })),
             discount, paymentMethod: method,
             idempotencyKey: uid(), customerId: customerId || undefined,
           });
@@ -145,17 +171,57 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
           )}
           {choosingProduct && (
             <div className="variant-chooser" role="group"
-              aria-label={`Variantes de ${choosingProduct.name}`}>
-              <strong>{choosingProduct.name} — elige variante</strong>
+              aria-label={`Opciones y extras de ${choosingProduct.name}`}>
+              <strong>{choosingProduct.name} — elige opción y extras</strong>
+              {choosingProduct.variants.some((v) => v.active) && (
+                <div className="row wrap">
+                  {choosingProduct.variants.filter((v) => v.active).map((v) => (
+                    <button key={v.id} type="button" disabled={!v.available}
+                      className={choosingVariant === v.id ? 'primary' : ''}
+                      aria-pressed={choosingVariant === v.id}
+                      onClick={() => setChoosingVariant(v.id)}>
+                      {v.name} · {money(v.price, tenant.currency)}
+                      {v.available ? '' : ' · No disponible'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {(choosingProduct.extras ?? []).some((e) => e.active) && (
+                <fieldset className="pos-extras">
+                  <legend>Extras (precio adicional por unidad)</legend>
+                  {(choosingProduct.extras ?? []).filter((e) => e.active).map((e) => (
+                    <label key={e.id} className="check">
+                      <input
+                        type="checkbox"
+                        checked={choosingExtras.includes(e.id)}
+                        disabled={!e.available}
+                        onChange={() => setChoosingExtras((current) =>
+                          current.includes(e.id)
+                            ? current.filter((id) => id !== e.id)
+                            : [...current, e.id])}
+                      />
+                      {e.name} · +{money(e.price, tenant.currency)}
+                      {e.available ? '' : ' · No disponible'}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               <div className="row wrap">
-                {choosingProduct.variants.filter((v) => v.active).map((v) => (
-                  <button key={v.id} type="button" disabled={!v.available}
-                    onClick={() => { add(choosingProduct.id, v.id); setChoosing(null); }}>
-                    {v.name} · {money(v.price, tenant.currency)}
-                    {v.available ? '' : ' · No disponible'}
-                  </button>
-                ))}
-                <button type="button" onClick={() => setChoosing(null)}>Cancelar</button>
+                <button
+                  type="button" className="primary"
+                  disabled={choosingProduct.variants.some((v) => v.active)
+                    && !choosingVariant}
+                  onClick={() => {
+                    add(choosingProduct.id,
+                      choosingVariant ?? undefined, choosingExtras);
+                    setChoosing(null);
+                  }}
+                >
+                  Agregar al carrito
+                </button>
+                <button type="button" onClick={() => setChoosing(null)}>
+                  Cancelar
+                </button>
               </div>
             </div>
           )}
@@ -163,16 +229,16 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
         <div className="card cart-card" id="pos-cart">
           <h3>Carrito {items.length > 0 && <span className="badge ok">{items.reduce((a, i) => a + i.quantity, 0)} artículos</span>}</h3>
           {items.map((i) => (
-            <div key={`${i.productId}-${i.variantId ?? ''}`} className="cart-item">
+            <div key={`${i.productId}-${i.variantId ?? ''}-${i.extraIds.join(',')}`} className="cart-item">
               <div className="ci-info">
-                <div className="ci-name">{i.name}{i.variantName ? ` · ${i.variantName}` : ''}</div>
+                <div className="ci-name">{i.label}</div>
                 <div className="ci-unit">{money(i.unitPrice, tenant.currency)} c/u</div>
               </div>
               <span className="qty-control">
-                <button type="button" aria-label={`Quitar uno de ${i.name}${i.variantName ? ` ${i.variantName}` : ''}`}
-                  onClick={() => setCart((c) => c.map((x) => x.productId === i.productId && x.variantId === i.variantId ? { ...x, quantity: x.quantity - 1 } : x).filter((x) => x.quantity > 0))}>−</button>
+                <button type="button" aria-label={`Quitar uno de ${i.label}`}
+                  onClick={() => setCart((c) => c.map((x) => sameCartLine(x, i.productId, i.variantId, i.extraIds) ? { ...x, quantity: x.quantity - 1 } : x).filter((x) => x.quantity > 0))}>−</button>
                 <span className="qty-value" aria-label={`Cantidad: ${i.quantity}`}>{i.quantity}</span>
-                <button type="button" aria-label={`Agregar uno más de ${i.name}${i.variantName ? ` ${i.variantName}` : ''}`} onClick={() => add(i.productId, i.variantId)}>+</button>
+                <button type="button" aria-label={`Agregar uno más de ${i.label}`} onClick={() => add(i.productId, i.variantId, i.extraIds)}>+</button>
               </span>
               <span className="ci-total">{money(i.quantity * i.unitPrice, tenant.currency)}</span>
             </div>
@@ -232,7 +298,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
       {ticket && (
         <div className="card ticket" id="ticket"><h3>Ticket {ticket.folio} — {tenant.name}</h3>
           <p className="small">{fmtDate(ticket.createdAt)} · Pago: {ticket.paymentMethod}</p>
-          {ticket.items.map((i) => <div key={`${i.productId}-${i.variantId ?? ''}`} className="row spread"><span>{i.name}{i.variantName ? ` · ${i.variantName}` : ''} × {i.quantity}</span><span>{money(i.quantity * i.unitPrice, tenant.currency)}</span></div>)}
+          {ticket.items.map((i, idx) => <div key={`${i.productId}-${i.variantId ?? ''}-${idx}`} className="row spread"><span>{i.name}{i.variantName ? ` · ${i.variantName}` : ''}{(i.extras ?? []).length > 0 ? ` + ${(i.extras ?? []).map((e) => e.name).join(', + ')}` : ''} × {i.quantity}</span><span>{money(i.quantity * i.unitPrice, tenant.currency)}</span></div>)}
           <p>Subtotal {money(ticket.subtotal, tenant.currency)} · Descuento {money(ticket.discount, tenant.currency)} · Impuesto {money(ticket.tax, tenant.currency)}</p>
           <p><strong>Total {money(ticket.total, tenant.currency)}</strong></p>
           <button onClick={() => window.print()}>Imprimir ticket (navegador)</button>

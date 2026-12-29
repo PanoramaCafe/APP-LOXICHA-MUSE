@@ -39,12 +39,30 @@ export interface ProductVariant {
   id: ID; tenantId: ID; productId: ID; name: string;
   price: number; available: boolean; active: boolean; sortOrder: number;
 }
+/**
+ * Extra/modificador de un producto-grupo (ej. Tortas: «chorizo extra»
+ * +$15, «queso extra» +$10). `price` es el precio ADICIONAL por unidad;
+ * se marca/desmarca una vez por unidad vendida/pedida (cada unidad de la
+ * línea lleva los extras elegidos). El servidor siempre cobra el precio
+ * guardado en la base; el cliente solo manda ids.
+ */
+export interface ProductExtra {
+  id: ID; tenantId: ID; productId: ID; name: string;
+  price: number; available: boolean; active: boolean; sortOrder: number;
+}
+/**
+ * Producto = grupo del menú cuando tiene variantes («Tortas» con opciones
+ * quesillo/tasajo con quesillo…); sin variantes es un producto simple.
+ * Las opciones son `variants` (precio final propio) y los extras
+ * marcables son `extras` (precio adicional por unidad).
+ */
 export interface Product {
   id: ID; tenantId: ID; categoryId: ID; name: string; description: string;
   kind: 'producto' | 'servicio'; sku: string; price: number; cost: number;
   stock: number; minStock: number; unit: string; available: boolean; active: boolean;
   imageUrl?: string;
   variants: ProductVariant[];
+  extras: ProductExtra[];
 }
 export interface Customer { id: ID; tenantId: ID; name: string; phone: string; email: string; notes: string; segment: string; active: boolean }
 export interface Supplier { id: ID; tenantId: ID; name: string; contact: string; phone: string; email: string; terms: string; products: string; active: boolean }
@@ -56,6 +74,9 @@ export interface SaleItem {
   productId: ID; name: string; quantity: number; unitPrice: number;
   /** Variante elegida (snapshot del nombre para historial/cocina). */
   variantId?: ID; variantName?: string;
+  /** Extras elegidos (snapshot nombre + precio adicional por unidad).
+   * `unitPrice` YA incluye la suma de extras. */
+  extras?: { id?: ID; name: string; price: number }[];
   /** Nota del cliente para esta línea («sin cebolla»). */
   note?: string;
 }

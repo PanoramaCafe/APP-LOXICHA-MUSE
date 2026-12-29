@@ -26,10 +26,29 @@ export function createSale(db: DB, input: CreateSaleInput): Sale {
       if (!variant) throw new Error(`Elige una variante de ${p.name}.`);
       if (!variant.available)
         throw new Error(`Variante no disponible: ${p.name} · ${variant.name}`);
-      if (round2(item.unitPrice) !== round2(variant.price))
-        throw new Error(`Precio de variante incorrecto: ${p.name} · ${variant.name}`);
     } else if (item.variantId) {
       throw new Error(`La variante no pertenece a ${p.name}.`);
+    }
+    // Extras: solo los de ese producto, disponibles, precio de la lista.
+    const extras = item.extras ?? [];
+    const extraIds = extras.map((e) => e.id);
+    if (new Set(extraIds).size !== extraIds.length) {
+      throw new Error(`Extras duplicados en ${p.name}.`);
+    }
+    let extrasTotal = 0;
+    for (const extra of extras) {
+      const found = (p.extras ?? []).find((e) => e.id === extra.id && e.active);
+      if (!found) throw new Error(`El extra «${extra.name}» no pertenece a ${p.name}.`);
+      if (!found.available) throw new Error(`Extra no disponible: ${p.name} + ${found.name}`);
+      if (round2(extra.price) !== round2(found.price)) {
+        throw new Error(`Precio de extra incorrecto: ${p.name} + ${found.name}`);
+      }
+      extrasTotal = round2(extrasTotal + found.price);
+    }
+    const optionPrice = variants.length > 0
+      ? variants.find((v) => v.id === item.variantId)!.price : p.price;
+    if (round2(item.unitPrice) !== round2(optionPrice + extrasTotal)) {
+      throw new Error(`Precio incorrecto: ${p.name}`);
     }
     if (p.kind === 'producto') {
       const needed = input.items

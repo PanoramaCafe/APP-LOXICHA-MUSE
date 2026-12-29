@@ -197,3 +197,13 @@ para unificar el nombre del registro; la barra inferior sigue diciendo
 - Datos reales: RPC `save_catalog_product`/`import_catalog` y variantes
   en `confirm_sale`/`create_public_request` (migración 010, sin aplicar
   aún a Supabase real); pruebas en `supabase/tests/menu_variants_tests.sql`.
+
+## Actualización 29-dic-2026: extras del menú
+
+`product_extras` (migración 012) cuelga del producto/grupo con RLS
+`products.read/write`; el público solo lee la vista curada
+`marketplace_product_extras`. Las RPC de pedido público, POS
+(`confirm_sale`), pedido interno (`create_internal_operation`), editor
+(`save_catalog_product`) e importador (`import_catalog`) validan extras
+en servidor y guardan snapshot en `operation_items.extras`. Detalle en
+`docs/MENU_AGRUPADO_EXTRAS.md`.

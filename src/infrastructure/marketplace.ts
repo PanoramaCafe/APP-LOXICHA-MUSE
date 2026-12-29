@@ -85,6 +85,17 @@ export interface MarketVariant {
   sortOrder: number;
 }
 
+/** Extra marcable de un grupo: precio ADICIONAL por unidad (+$15). */
+export interface MarketExtra {
+  id: string;
+  productId: string;
+  storeId: string;
+  name: string;
+  price: number;
+  available: boolean;
+  sortOrder: number;
+}
+
 export interface MarketProduct {
   id: string;
   storeId: string;
@@ -97,7 +108,10 @@ export interface MarketProduct {
   imageUrl: string | null;
   /** false = se muestra atenuado «No disponible» y no se puede pedir. */
   available: boolean;
+  /** Opciones del grupo (variantes con precio final propio). */
   variants: MarketVariant[];
+  /** Extras marcables con precio adicional por unidad. */
+  extras: MarketExtra[];
 }
 
 /** Precio «desde» público: menor variante disponible, o el precio base. */
@@ -261,22 +275,35 @@ export function canRequestFromStore(store: MarketStore): boolean {
 
 export interface CartLine {
   productId: string;
-  /** Variante elegida; null/ausente solo en productos sin variantes. */
+  /** Opción elegida del grupo; null/ausente solo en productos sin opciones. */
   variantId?: string | null;
+  /** Extras marcados (ids); aplican a CADA unidad de la línea. */
+  extraIds?: string[];
   quantity: number;
-  /** Nota para el negocio («sin cebolla»), máximo 200 caracteres. */
+  /** Comentario para el negocio («sin cebolla»), máximo 200 caracteres. */
   note?: string;
 }
+
+export const MAX_CART_EXTRAS = 10;
+
+/** Extras normalizados: ids únicos, ordenados, máximo 10. */
+export const normalizeExtraIds = (extraIds?: string[] | null): string[] =>
+  [...new Set((extraIds ?? []).filter((id) => typeof id === 'string' && id))]
+    .sort().slice(0, MAX_CART_EXTRAS);
+
+/** Identidad de una línea: grupo + opción + conjunto de extras. */
+export const cartLineKey = (line: CartLine): string =>
+  `${line.productId}|${line.variantId ?? ''}|${normalizeExtraIds(line.extraIds).join(',')}`;
 
 export const MAX_NOTE_LENGTH = 200;
 
 /** Nota de una línea del carrito (recortada a lo que acepta la RPC). */
 export function setCartNote(
   cart: CartLine[], productId: string, note: string,
-  variantId?: string | null,
+  variantId?: string | null, extraIds?: string[],
 ): CartLine[] {
   const clean = note.slice(0, MAX_NOTE_LENGTH);
-  return cart.map((l) => (sameLine(l, productId, variantId)
+  return cart.map((l) => (sameLine(l, productId, variantId, extraIds)
     ? { ...l, note: clean } : l));
 }
 
@@ -307,6 +334,8 @@ export function parseStoredCart(raw: string | null): StoredCart | null {
       .map((l) => ({
         productId: l.productId,
         variantId: typeof l.variantId === 'string' ? l.variantId : null,
+        extraIds: normalizeExtraIds(
+          Array.isArray(l.extraIds) ? l.extraIds : []),
         quantity: Math.min(l.quantity, MAX_CART_QUANTITY),
         note: typeof l.note === 'string'
           ? l.note.slice(0, MAX_NOTE_LENGTH) : undefined,
@@ -351,8 +380,13 @@ export function cartConflict(
     ? stored : null;
 }
 
-const sameLine = (l: CartLine, productId: string, variantId?: string | null) =>
-  l.productId === productId && (l.variantId ?? null) === (variantId ?? null);
+const sameLine = (
+  l: CartLine, productId: string, variantId?: string | null,
+  extraIds?: string[],
+) => l.productId === productId
+  && (l.variantId ?? null) === (variantId ?? null)
+  && normalizeExtraIds(l.extraIds).join(',')
+    === normalizeExtraIds(extraIds).join(',');
 
 export const MAX_CART_LINES = 30;
 export const MAX_CART_QUANTITY = 99;
@@ -360,49 +394,158 @@ export const MAX_REQUEST_TOTAL = 50000;
 
 export function addToCart(
   cart: CartLine[], productId: string, variantId?: string | null,
+  extraIds?: string[], note?: string,
 ): CartLine[] {
-  const existing = cart.find((l) => sameLine(l, productId, variantId));
+  const existing = cart.find((l) => sameLine(l, productId, variantId, extraIds));
   if (existing) {
-    return setCartQuantity(cart, productId, existing.quantity + 1, variantId);
+    const next = setCartQuantity(
+      cart, productId, existing.quantity + 1, variantId, extraIds);
+    // El comentario más reciente del grupo manda en esa línea.
+    return note?.trim()
+      ? setCartNote(next, productId, note, variantId, extraIds) : next;
   }
   if (cart.length >= MAX_CART_LINES) return cart;
-  return [...cart, { productId, variantId: variantId ?? null, quantity: 1 }];
+  return [...cart, {
+    productId, variantId: variantId ?? null,
+    extraIds: normalizeExtraIds(extraIds), quantity: 1,
+    ...(note?.trim() ? { note: note.slice(0, MAX_NOTE_LENGTH) } : {}),
+  }];
 }
 
 /** Cantidad 0 o menor quita la línea; se acota a 99 como en la RPC. */
 export function setCartQuantity(
   cart: CartLine[], productId: string, quantity: number,
-  variantId?: string | null,
+  variantId?: string | null, extraIds?: string[], note?: string,
 ): CartLine[] {
   const qty = Math.trunc(quantity);
   if (!Number.isFinite(qty) || qty <= 0) {
-    return cart.filter((l) => !sameLine(l, productId, variantId));
+    return cart.filter((l) => !sameLine(l, productId, variantId, extraIds));
   }
   const capped = Math.min(qty, MAX_CART_QUANTITY);
-  if (!cart.some((l) => sameLine(l, productId, variantId))) {
+  if (!cart.some((l) => sameLine(l, productId, variantId, extraIds))) {
     return cart.length >= MAX_CART_LINES
       ? cart
-      : [...cart, { productId, variantId: variantId ?? null, quantity: capped }];
+      : [...cart, {
+        productId, variantId: variantId ?? null,
+        extraIds: normalizeExtraIds(extraIds), quantity: capped,
+        ...(note?.trim() ? { note: note.slice(0, MAX_NOTE_LENGTH) } : {}),
+      }];
   }
-  return cart.map((l) => (sameLine(l, productId, variantId)
-    ? { ...l, variantId: l.variantId ?? null, quantity: capped } : l));
+  const next = cart.map((l) => (sameLine(l, productId, variantId, extraIds)
+    ? {
+      ...l, variantId: l.variantId ?? null,
+      extraIds: normalizeExtraIds(l.extraIds), quantity: capped,
+    } : l));
+  return note?.trim()
+    ? setCartNote(next, productId, note, variantId, extraIds) : next;
+}
+
+/** Cantidad en carrito de una opción con un conjunto de extras (stepper). */
+export function cartQuantityOf(
+  cart: CartLine[], productId: string, variantId?: string | null,
+  extraIds?: string[],
+): number {
+  return cart.find((l) => sameLine(l, productId, variantId, extraIds))
+    ?.quantity ?? 0;
+}
+
+/** Unidades totales de un grupo en el carrito (badge de la tarjeta). */
+export const cartGroupQuantity = (cart: CartLine[], productId: string): number =>
+  cart.filter((l) => l.productId === productId)
+    .reduce((acc, l) => acc + l.quantity, 0);
+
+/**
+ * Marca/desmarca un extra en una línea existente (hoja del carrito).
+ * Si al cambiar extras la línea choca con otra igual, se fusionan
+ * sumando cantidades (tope 99) y se conserva el comentario no vacío.
+ */
+export function toggleCartLineExtra(
+  cart: CartLine[], lineKey: string, extraId: string,
+): CartLine[] {
+  const index = cart.findIndex((l) => cartLineKey(l) === lineKey);
+  if (index < 0) return cart;
+  const line = cart[index];
+  const current = normalizeExtraIds(line.extraIds);
+  const nextExtras = current.includes(extraId)
+    ? current.filter((id) => id !== extraId)
+    : normalizeExtraIds([...current, extraId]);
+  const changed: CartLine = { ...line, extraIds: nextExtras };
+  const rest = cart.filter((_, i) => i !== index);
+  const clash = rest.findIndex((l) => cartLineKey(l) === cartLineKey(changed));
+  if (clash < 0) {
+    return cart.map((l, i) => (i === index ? changed : l));
+  }
+  return rest.map((l, i) => (i === clash ? {
+    ...l,
+    quantity: Math.min(MAX_CART_QUANTITY, l.quantity + changed.quantity),
+    note: l.note?.trim() ? l.note : changed.note,
+  } : l));
 }
 
 export const cartCount = (cart: CartLine[]): number =>
   cart.reduce((acc, l) => acc + l.quantity, 0);
 
+export interface CartLineDetail {
+  line: CartLine;
+  product: MarketProduct;
+  variant: MarketVariant | undefined;
+  extras: MarketExtra[];
+  /** Precio de la opción sin extras. */
+  optionPrice: number;
+  /** Suma de extras por unidad. */
+  extrasPrice: number;
+  /** Precio por unidad ya con extras. */
+  unitPrice: number;
+  lineTotal: number;
+  /** «Tortas · tasajo con quesillo + chorizo extra» */
+  label: string;
+}
+
+/** Detalle de una línea contra el catálogo publicado (null si ya no existe). */
+export function cartLineDetail(
+  line: CartLine, products: MarketProduct[],
+): CartLineDetail | null {
+  const product = products.find((p) => p.id === line.productId);
+  if (!product) return null;
+  const variant = line.variantId
+    ? product.variants.find((v) => v.id === line.variantId) : undefined;
+  const extras = normalizeExtraIds(line.extraIds)
+    .map((id) => product.extras.find((e) => e.id === id))
+    .filter((e): e is MarketExtra => !!e);
+  const optionPrice = variant ? variant.price : product.price;
+  const extrasPrice = Math.round(
+    extras.reduce((acc, e) => acc + e.price, 0) * 100) / 100;
+  const unitPrice = Math.round((optionPrice + extrasPrice) * 100) / 100;
+  return {
+    line, product, variant, extras, optionPrice, extrasPrice, unitPrice,
+    lineTotal: Math.round(unitPrice * line.quantity * 100) / 100,
+    label: [
+      product.name,
+      variant?.name ?? '',
+      extras.length > 0 ? `+ ${extras.map((e) => e.name).join(', + ')}` : '',
+    ].filter(Boolean).join(' · '),
+  };
+}
+
+export const cartLineDetails = (
+  cart: CartLine[], products: MarketProduct[],
+): CartLineDetail[] => cart
+  .map((line) => cartLineDetail(line, products))
+  .filter((d): d is CartLineDetail => !!d);
+
 /** Total con precios del catálogo publicado; la RPC recalcula desde la base. */
 export function cartTotal(cart: CartLine[], products: MarketProduct[]): number {
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const total = cart.reduce((acc, l) => {
-    const product = byId.get(l.productId);
-    if (!product) return acc;
-    const variant = l.variantId
-      ? product.variants.find((v) => v.id === l.variantId) : undefined;
-    return acc + (variant ? variant.price : product.price) * l.quantity;
-  }, 0);
+  const total = cartLineDetails(cart, products)
+    .reduce((acc, d) => acc + d.lineTotal, 0);
   return Math.round(total * 100) / 100;
 }
+
+/** Subtotal de un grupo en el carrito (total de la selección desplegada). */
+export const cartGroupTotal = (
+  cart: CartLine[], products: MarketProduct[], productId: string,
+): number => Math.round(cartLineDetails(
+  cart.filter((l) => l.productId === productId), products,
+).reduce((acc, d) => acc + d.lineTotal, 0) * 100) / 100;
 
 /** Teléfono México a 10 dígitos (acepta +52 / 521), igual que la RPC. */
 export function normalizePhone10(phone: string): string {
@@ -453,11 +596,18 @@ export function validatePublicRequest(input: PublicRequestInput): string[] {
     if (p.variants.length > 0) {
       const v = l.variantId
         ? p.variants.find((x) => x.id === l.variantId) : undefined;
-      return !v || !v.available;
-    }
-    return !!l.variantId;
+      if (!v || !v.available) return true;
+    } else if (l.variantId) return true;
+    // Extras: solo los de ESE grupo y disponibles (la RPC revalida en BD).
+    const extraIds = l.extraIds ?? [];
+    if (extraIds.length > MAX_CART_EXTRAS
+        || new Set(extraIds).size !== extraIds.length) return true;
+    return extraIds.some((id) => {
+      const extra = p.extras.find((e) => e.id === id);
+      return !extra || !extra.available;
+    });
   })) {
-    errors.push('Un producto o variante ya no está disponible. Actualiza tu carrito.');
+    errors.push('Un producto, opción o extra ya no está disponible. Actualiza tu carrito.');
   }
   if (input.cart.some((l) => (l.note ?? '').length > MAX_NOTE_LENGTH)) {
     errors.push('La nota de cada producto puede tener hasta 200 caracteres.');
@@ -524,6 +674,8 @@ export interface PublicRequestResult {
 export interface PublicRequestStatusItem {
   name: string;
   variantName?: string;
+  /** Extras snapshot de la línea (nombre + precio adicional por unidad). */
+  extras?: { name: string; price: number }[];
   note?: string;
   quantity: number;
   unitPrice: number;
@@ -575,6 +727,9 @@ export function buildPublicRequestPayload(input: {
     p_items: input.cart.map((l) => ({
       product_id: l.productId,
       ...(l.variantId ? { variant_id: l.variantId } : {}),
+      // Solo ids de extras: el precio adicional lo pone la base de datos.
+      ...(normalizeExtraIds(l.extraIds).length > 0
+        ? { extra_ids: normalizeExtraIds(l.extraIds) } : {}),
       quantity: l.quantity,
       ...((l.note ?? '').trim()
         ? { note: (l.note ?? '').trim().replace(/\s+/g, ' ') } : {}),
@@ -643,9 +798,14 @@ export function mapPublicRequestStatus(row: Row): PublicRequestStatus {
       const r = (item ?? {}) as Row;
       const quantity = num(r.quantity);
       const unitPrice = num(r.unit_price);
+      const extras = Array.isArray(r.extras) ? r.extras : [];
       return {
         name: str(r.name),
         variantName: str(r.variant_name) || undefined,
+        extras: extras.map((extra) => {
+          const e = (extra ?? {}) as Row;
+          return { name: str(e.name), price: num(e.price) };
+        }).filter((e) => e.name),
         note: str(r.note) || undefined,
         quantity,
         unitPrice,
@@ -816,9 +976,11 @@ export function initialCartForProduct(
 ): CartLine[] {
   if (!productId || !canRequestFromStore(catalog.store)) return [];
   const product = catalog.products.find((p) => p.id === productId);
-  // Con variantes no se agrega solo: la persona elige presentación/precio.
+  // Con opciones o extras no se agrega solo: la tarjeta del grupo se
+  // despliega y la persona elige opción, extras y cantidad con steppers.
   return product && product.available && product.variants.length === 0
-    ? [{ productId, variantId: null, quantity: 1 }]
+      && product.extras.length === 0
+    ? [{ productId, variantId: null, extraIds: [], quantity: 1 }]
     : [];
 }
 
@@ -879,7 +1041,38 @@ export function mapMarketProduct(row: Row): MarketProduct {
     // Vista anterior a la migración 010 no traía la columna: disponible.
     available: row.is_available !== false,
     variants: [],
+    extras: [],
   };
+}
+
+export function mapMarketExtra(row: Row): MarketExtra {
+  return {
+    id: str(row.id),
+    productId: str(row.product_id),
+    storeId: str(row.store_id),
+    name: str(row.name),
+    price: num(row.price),
+    available: row.is_available !== false,
+    sortOrder: num(row.sort_order),
+  };
+}
+
+/** Pega los extras públicos a su grupo (ordenados). */
+export function attachExtras(
+  products: MarketProduct[], extras: MarketExtra[],
+): MarketProduct[] {
+  const byProduct = new Map<string, MarketExtra[]>();
+  for (const e of extras) {
+    const list = byProduct.get(e.productId) ?? [];
+    list.push(e);
+    byProduct.set(e.productId, list);
+  }
+  return products.map((p) => ({
+    ...p,
+    extras: (byProduct.get(p.id) ?? [])
+      .sort((a, b) => a.sortOrder - b.sortOrder
+        || a.name.localeCompare(b.name, 'es')),
+  }));
 }
 
 export function mapMarketVariant(row: Row): MarketVariant {
@@ -956,11 +1149,12 @@ export interface FoodMarketplaceData {
  */
 export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
   const client = requireClient();
-  const [stores, products, categories, variants] = await Promise.all([
+  const [stores, products, categories, variants, extras] = await Promise.all([
     fetchMarketStores(),
     client.from('marketplace_products').select('*').order('name'),
     client.from('marketplace_categories').select('*').order('sort_order').order('name'),
     client.from('marketplace_product_variants').select('*').order('sort_order'),
+    client.from('marketplace_product_extras').select('*').order('sort_order'),
   ]);
   if (products.error) throw products.error;
   if (categories.error) throw categories.error;
@@ -969,13 +1163,17 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
   const marketVariants = variants.error
     ? []
     : (variants.data ?? []).map((row) => mapMarketVariant(row as Row));
+  // Sin la migración 012 la vista de extras aún no existe: sin extras.
+  const marketExtras = extras.error
+    ? []
+    : (extras.data ?? []).map((row) => mapMarketExtra(row as Row));
   return {
     stores,
     foodProducts: buildFoodProducts(
       stores,
-      attachVariants(
+      attachExtras(attachVariants(
         (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
-        marketVariants),
+        marketVariants), marketExtras),
       (categories.data ?? []).map((row) => {
         const r = row as Row;
         return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order) };
@@ -995,13 +1193,15 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
   if (!storeRows?.length) return null;
   const store = mapMarketStore(storeRows[0] as Row);
 
-  const [branches, categories, products, promotions, variants] = await Promise.all([
+  const [branches, categories, products, promotions, variants, extras] = await Promise.all([
     client.from('marketplace_branches').select('*').eq('store_id', store.id).order('name'),
     client.from('marketplace_categories').select('*').eq('store_id', store.id)
       .order('sort_order').order('name'),
     client.from('marketplace_products').select('*').eq('store_id', store.id).order('name'),
     client.from('marketplace_promotions').select('*').eq('store_id', store.id).order('name'),
     client.from('marketplace_product_variants').select('*')
+      .eq('store_id', store.id).order('sort_order'),
+    client.from('marketplace_product_extras').select('*')
       .eq('store_id', store.id).order('sort_order'),
   ]);
   for (const result of [branches, categories, products, promotions]) {
@@ -1011,6 +1211,9 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
   const marketVariants = variants.error
     ? []
     : (variants.data ?? []).map((row) => mapMarketVariant(row as Row));
+  const marketExtras = extras.error
+    ? []
+    : (extras.data ?? []).map((row) => mapMarketExtra(row as Row));
   return {
     store,
     branches: (branches.data ?? []).map((row) => {
@@ -1021,9 +1224,9 @@ export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | 
       const r = row as Row;
       return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order) };
     }),
-    products: attachVariants(
+    products: attachExtras(attachVariants(
       (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
-      marketVariants),
+      marketVariants), marketExtras),
     promotions: (promotions.data ?? []).map((row) => mapMarketPromotion(row as Row)),
   };
 }
@@ -1145,21 +1348,21 @@ const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
     categoryId: 'demo-panorama-cat-bebidas', name: 'Café americano (ejemplo)',
     description: 'Producto de demostración, no es el menú real.',
     kind: 'producto', price: 35, unit: 'pieza', imageUrl: null,
-    available: true, variants: [],
+    available: true, variants: [], extras: [],
   },
   {
     id: 'demo-panorama-chocolate', storeId: 'demo-panorama',
     categoryId: 'demo-panorama-cat-bebidas', name: 'Chocolate caliente (ejemplo)',
     description: 'Producto de demostración, no es el menú real.',
     kind: 'producto', price: 45, unit: 'pieza', imageUrl: null,
-    available: true, variants: [],
+    available: true, variants: [], extras: [],
   },
   {
     id: 'demo-panorama-tlayuda', storeId: 'demo-panorama',
     categoryId: 'demo-panorama-cat-antojitos', name: 'Tlayuda (ejemplo)',
     description: 'Producto de demostración, no es el menú real.',
     kind: 'producto', price: 80, unit: 'pieza', imageUrl: null,
-    available: true, variants: [],
+    available: true, variants: [], extras: [],
   },
   {
     id: 'demo-panorama-alitas', storeId: 'demo-panorama',
@@ -1172,13 +1375,34 @@ const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
       { id: 'demo-alitas-7', productId: 'demo-panorama-alitas', storeId: 'demo-panorama', name: '7 piezas', price: 125, available: true, sortOrder: 1 },
       { id: 'demo-alitas-10', productId: 'demo-panorama-alitas', storeId: 'demo-panorama', name: '10 piezas', price: 175, available: false, sortOrder: 2 },
     ],
+    extras: [],
+  },
+  {
+    id: 'demo-panorama-tortas', storeId: 'demo-panorama',
+    categoryId: 'demo-panorama-cat-antojitos', name: 'Tortas (ejemplo)',
+    description: 'Grupo de ejemplo: elige opción, extras y cantidad. No es el menú real.',
+    kind: 'producto', price: 40, unit: 'pieza', imageUrl: null,
+    available: true,
+    variants: [
+      { id: 'demo-torta-jamon', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'jamón', price: 40, available: true, sortOrder: 0 },
+      { id: 'demo-torta-jamon-quesillo', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'jamón con quesillo', price: 45, available: true, sortOrder: 1 },
+      { id: 'demo-torta-quesillo', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'quesillo', price: 50, available: true, sortOrder: 2 },
+      { id: 'demo-torta-chorizo', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'chorizo', price: 50, available: true, sortOrder: 3 },
+      { id: 'demo-torta-choriqueso', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'choriqueso', price: 55, available: true, sortOrder: 4 },
+      { id: 'demo-torta-tasajo', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'tasajo', price: 50, available: true, sortOrder: 5 },
+      { id: 'demo-torta-tasajo-quesillo', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'tasajo con quesillo', price: 55, available: true, sortOrder: 6 },
+    ],
+    extras: [
+      { id: 'demo-torta-x-chorizo', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'chorizo extra', price: 15, available: true, sortOrder: 0 },
+      { id: 'demo-torta-x-queso', productId: 'demo-panorama-tortas', storeId: 'demo-panorama', name: 'queso extra', price: 10, available: true, sortOrder: 1 },
+    ],
   },
   {
     id: 'demo-panorama-agotado', storeId: 'demo-panorama',
     categoryId: 'demo-panorama-cat-antojitos', name: 'Pan dulce (ejemplo)',
     description: 'Ejemplo de producto no disponible: se ve atenuado.',
     kind: 'producto', price: 25, unit: 'pieza', imageUrl: null,
-    available: false, variants: [],
+    available: false, variants: [], extras: [],
   },
 ];
 
@@ -1209,13 +1433,13 @@ export function demoMarketCatalog(slug: string): MarketCatalog | null {
       id: `${store.id}-p1`, storeId: store.id, categoryId: categories[0].id,
       name: 'Producto de ejemplo', description: 'Así se verá un producto real con su precio.',
       kind: 'producto', price: 45, unit: 'pieza', imageUrl: null,
-      available: true, variants: [],
+      available: true, variants: [], extras: [],
     },
     {
       id: `${store.id}-p2`, storeId: store.id, categoryId: categories[1].id,
       name: 'Otro producto de ejemplo', description: 'Datos de demostración, no es una tienda real.',
       kind: 'producto', price: 30, unit: 'pieza', imageUrl: null,
-      available: true, variants: [],
+      available: true, variants: [], extras: [],
     },
   ];
   return { store, branches: [], categories, products, promotions: [] };

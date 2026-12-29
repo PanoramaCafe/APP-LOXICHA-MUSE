@@ -188,3 +188,12 @@ migración 011 a Supabase real, verificar con cuentas reales y republicar
 Límites que se mantienen sin fingir: sin pasarela de pago, sin push con el
 panel cerrado, zonas en texto sin mapas/rutas/repartidores y modificadores
 cobrables en el Bloque D.
+
+## Actualización 29-dic-2026: menú agrupado, extras y cocina
+
+Ver `docs/MENU_AGRUPADO_EXTRAS.md`. Resumen: grupos desplegables con
+opciones (steppers), extras +$X por unidad y comentarios; carrito como
+hoja inferior desplegable; causa raíz del bug de cocina (módulo
+`gastronomia` no activado en tiendas de comida del plan básico) corregida
+en la migración 012 con backfill, alarma que lleva directo al pedido y
+detalle completo con llamar/WhatsApp y siguiente estado claro.

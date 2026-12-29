@@ -510,3 +510,15 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 - Pruebas: `tests/orderFlow.test.ts` (15 nuevas; total 91/91) y
   `supabase/tests/order_flow_tests.sql`; `install.sql` regenerado (001–011).
   Sin push, sin aplicar a Supabase real, sin datos reales.
+
+## 29-dic-2026 — Menú agrupado con extras, carrito desplegable y cocina
+
+- Grupos desplegables con opciones (steppers), extras +$X editables en
+  panel y CSV ampliado sin romper el formato anterior (migración 012,
+  sin aplicar por el constructor).
+- Carrito público como hoja inferior desplegable.
+- Causa raíz bug cocina: módulo `gastronomia` no activado en tiendas de
+  comida del plan básico; backfill + tiendas nuevas + alarma directa al
+  pedido + detalle completo con llamar/WhatsApp y siguiente estado.
+- CSV agrupado de Panorama Café y script idempotente de desactivación de
+  originales. Detalle: `docs/MENU_AGRUPADO_EXTRAS.md`.

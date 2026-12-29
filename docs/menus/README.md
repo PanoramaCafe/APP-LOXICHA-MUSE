@@ -31,3 +31,27 @@
 
 No cargar por SQL directo: el importador de la UI usa la RPC
 `import_catalog` con el permiso del dueño y deja auditoría.
+
+### Reagrupado con opciones y extras (29-dic-2026, tras migración 012)
+
+- `panorama-cafe-2026-agrupado.csv` — mismo menú real reagrupado en
+  grupos desplegables (Tortas, Hamburguesas, Café, Frappés…) con
+  opciones de precio propio y extras +$X (hamburguesas +$15, tortas
+  chorizo +$15 / queso +$10, crepas fruta +$15 / helado +$10, helados
+  topping +$15 / extra +$10, café/tisana frío +$5). Precios reales
+  conservados (torta de quesillo $40).
+- `reagrupar-panorama-desactivar-originales.sql` — paso 2 idempotente.
+
+Procedimiento exacto (agente principal):
+
+1. Aplicar `20261229001200_menu_extras.sql` y republicar la app.
+2. Panel Panorama Café → Menú → Importar CSV… →
+   `panorama-cafe-2026-agrupado.csv`; revisar vista previa (grupos,
+   opciones y extras nuevos) y confirmar. Importar no borra nada.
+3. Verificar en tienda pública que Tortas despliega opciones/extras y
+   que un pedido controlado se ve en Cocina con detalle y botones.
+4. Ejecutar el SQL de desactivación (revisar slug real): desactiva los
+   productos sueltos originales solo si su grupo ya existe; no borra
+   historial y se puede reejecutar.
+5. Confirmar con Jordy el precio de quesillo ($40 real vs $50 de su
+   ejemplo) y extras de Tortas.

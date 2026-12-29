@@ -110,6 +110,10 @@ export function mapStorePanelToDb(
       unitPrice: num(i.unit_price),
       variantId: i.variant_id ?? undefined,
       variantName: i.variant_name ?? undefined,
+      extras: Array.isArray(i.extras)
+        ? i.extras.filter((e) => e && e.name)
+          .map((e) => ({ id: e.id, name: e.name, price: num(e.price) }))
+        : undefined,
       note: i.notes || undefined,
     }));
 
@@ -275,6 +279,16 @@ export function mapStorePanelToDb(
           price: Math.round((num(p.price) + num(v.price_delta)) * 100) / 100,
           available: v.is_available ?? true, active: v.is_active,
           sortOrder: v.sort_order ?? 0,
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder
+          || a.name.localeCompare(b.name, 'es')),
+      extras: (data.productExtras ?? [])
+        .filter((e) => e.product_id === p.id)
+        .map((e) => ({
+          id: e.id, tenantId: store.id, productId: p.id, name: e.name,
+          price: num(e.price),
+          available: e.is_available ?? true, active: e.is_active,
+          sortOrder: e.sort_order ?? 0,
         }))
         .sort((a, b) => a.sortOrder - b.sortOrder
           || a.name.localeCompare(b.name, 'es')),

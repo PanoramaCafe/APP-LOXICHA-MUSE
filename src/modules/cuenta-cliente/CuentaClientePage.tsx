@@ -367,7 +367,7 @@ function AccountHome({ userId, email, metadataName }: {
                   <ul className="cuenta-items">
                     {req.items.map((item, i) => (
                       <li key={`${item.name}-${i}`}>
-                        {item.quantity} × {item.name}{item.variantName ? ` · ${item.variantName}` : ''}{item.note ? ` (nota: ${item.note})` : ''} — {money(item.quantity * item.unitPrice)}
+                        {item.quantity} × {item.name}{item.variantName ? ` · ${item.variantName}` : ''}{(item.extras ?? []).length > 0 ? ` + ${(item.extras ?? []).map((e) => e.name).join(', + ')}` : ''}{item.note ? ` (nota: ${item.note})` : ''} — {money(item.quantity * item.unitPrice)}
                       </li>
                     ))}
                   </ul>

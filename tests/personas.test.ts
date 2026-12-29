@@ -127,7 +127,7 @@ describe('cuenta de cliente (lógica UI)', () => {
       items: [{ name: 'Café', quantity: 2, unit_price: 40 }],
     });
     expect(req.total).toBe(80);
-    expect(req.items).toEqual([{ name: 'Café', quantity: 2, unitPrice: 40 }]);
+    expect(req.items).toEqual([{ name: 'Café', extras: [], quantity: 2, unitPrice: 40 }]);
     expect(requestStatusLabel('en_ejecucion')).toBe('En preparación');
     expect(paymentStatusLabel('pendiente')).toContain('se paga al recibir tu pedido');
   });

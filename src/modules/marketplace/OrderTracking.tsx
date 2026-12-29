@@ -95,7 +95,10 @@ export function OrderStatusCard({ tracking, demo = false, onCancel, cancelling =
               <span>
                 {item.quantity} × {item.name}
                 {item.variantName ? ` · ${item.variantName}` : ''}
-                {item.note ? <small>Nota: {item.note}</small> : null}
+                {(item.extras ?? []).length > 0
+                  ? ` + ${(item.extras ?? []).map((e) => e.name).join(', + ')}`
+                  : ''}
+                {item.note ? <small>Comentario: {item.note}</small> : null}
               </span>
               <strong>{money(item.lineTotal)}</strong>
             </li>

@@ -27,8 +27,8 @@ export interface PedidosAlarmProps {
   demoOrders?: AlarmOrder[];
   onAcknowledgeDemo?: (operationId: string) => void;
   onSimulateDemo?: () => void;
-  /** Abre la bandeja de pedidos (aceptar/rechazar ahí atiende la alarma). */
-  onOpenOrders: () => void;
+  /** Abre la bandeja directo en ese pedido (detalle + botones de estado). */
+  onOpenOrders: (operationId: string) => void;
 }
 
 function beep(ctx: AudioContext): void {
@@ -254,8 +254,9 @@ export function PedidosAlarm({
                     {busyId === order.id
                       ? 'Registrando…' : 'Ya lo estoy atendiendo'}
                   </button>
-                  <button type="button" onClick={onOpenOrders}>
-                    Ver pedidos
+                  <button type="button" className="primary"
+                    onClick={() => onOpenOrders(order.id)}>
+                    Ver este pedido
                   </button>
                 </span>
               </li>

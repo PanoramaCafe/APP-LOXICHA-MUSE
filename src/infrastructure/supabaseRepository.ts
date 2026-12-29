@@ -14,7 +14,7 @@ export function supabaseAdapterStatus(): SupabaseAdapterStatus {
 
 /** Mapeo módulo del panel → tablas del esquema nuevo. */
 export const MODULE_TABLE_MAP: Record<string, string[]> = {
-  productos: ['categories', 'products', 'product_variants'],
+  productos: ['categories', 'products', 'product_variants', 'product_extras'],
   inventario: ['inventory_stock', 'inventory_movements'],
   ventas: ['operations', 'operation_items', 'payments'],
   gastronomia: ['operations', 'operation_items', 'restaurant_tables'],
@@ -66,6 +66,12 @@ export interface ProductVariantRow {
   /** Migración 010; ausentes antes de aplicarla (se asumen disponible/0). */
   is_available?: boolean; sort_order?: number;
 }
+export interface ProductExtraRow {
+  id: string; store_id: string; product_id: string; name: string;
+  price: number; is_active: boolean;
+  /** Migración 012; ausentes antes de aplicarla. */
+  is_available?: boolean; sort_order?: number;
+}
 export interface InventoryStockRow {
   store_id: string; branch_id: string; product_id: string; quantity: number;
 }
@@ -108,6 +114,8 @@ export interface OperationItemRow {
   variant_id?: string | null; variant_name?: string | null;
   /** Nota del cliente por línea (migración 011). */
   notes?: string;
+  /** Snapshot de extras (migración 012): [{id, name, price}] por unidad. */
+  extras?: { id?: string; name: string; price: number }[] | null;
 }
 export interface PaymentRow {
   id: string; store_id: string; operation_id: string; method: string;
@@ -176,6 +184,9 @@ export interface ConfirmSaleResult {
 }
 export interface SaleItemInput {
   product_id: string; quantity: number; variant_id?: string | null;
+  /** Solo ids: el precio adicional lo pone la base (migración 012). */
+  extra_ids?: string[];
+  note?: string;
 }
 
 function client() {
@@ -260,6 +271,20 @@ export async function listProductVariants(storeId: string): Promise<ProductVaria
     .eq('store_id', storeId).order('name'));
 }
 
+export async function listProductExtras(storeId: string): Promise<ProductExtraRow[]> {
+  return unwrap(await client().from('product_extras').select('*')
+    .eq('store_id', storeId).order('sort_order').order('name'));
+}
+
+export async function upsertProductExtra(
+  extra: Partial<ProductExtraRow> & {
+    store_id: string; product_id: string; name: string;
+  },
+): Promise<ProductExtraRow> {
+  return unwrap(await client().from('product_extras')
+    .upsert(extra).select('*').single());
+}
+
 export async function upsertProductVariant(
   variant: Partial<ProductVariantRow> & {
     store_id: string; product_id: string; name: string;
@@ -278,12 +303,32 @@ export async function saveCatalogProduct(input: {
   storeId: string;
   product: Record<string, unknown>;
   variants: { id?: string | null; name: string; price: number; available: boolean }[];
+  extras?: { id?: string | null; name: string; price: number; available: boolean }[];
 }): Promise<string> {
-  return unwrap(await client().rpc('save_catalog_product', {
+  const extras = input.extras ?? [];
+  const result = await client().rpc('save_catalog_product', {
     p_store_id: input.storeId,
     p_product: input.product,
     p_variants: input.variants,
-  }));
+    p_extras: extras,
+  });
+  if (!result.error) return result.data as string;
+  // Servidor sin migración 012: sin extras se guarda con la RPC anterior;
+  // con extras se explica en vez de perderlos en silencio.
+  const missing = /does not exist|schema cache|could not find/i
+    .test(result.error.message);
+  if (missing && extras.length === 0) {
+    return unwrap(await client().rpc('save_catalog_product', {
+      p_store_id: input.storeId,
+      p_product: input.product,
+      p_variants: input.variants,
+    }));
+  }
+  if (missing) {
+    throw new Error('Los extras aún no están activados en el servidor '
+      + '(falta aplicar la migración 012). No se guardó nada.');
+  }
+  throw new Error(friendlySupabaseError(result.error.message));
 }
 
 /**
@@ -337,11 +382,40 @@ export async function listSuppliers(storeId: string): Promise<SupplierRow[]> {
 }
 
 export async function listOperations(
-  storeId: string, limit = 100,
+  storeId: string, limit = 200,
 ): Promise<OperationRow[]> {
   return unwrap(await client().from('operations').select('*')
     .eq('store_id', storeId).order('created_at', { ascending: false })
     .limit(limit));
+}
+
+/**
+ * Operaciones del panel con garantía de cocina: además de las recientes,
+ * TODOS los pedidos en curso (solicitada→lista) y los sin atender entran
+ * aunque haya muchas ventas POS recientes. Antes, con el límite de 100
+ * operaciones mezcladas (ventas incluidas), un pedido nuevo podía quedar
+ * fuera de la bandeja mientras la alarma (consulta aparte) sí lo veía.
+ */
+export async function listPanelOperations(
+  storeId: string,
+): Promise<OperationRow[]> {
+  const [recent, active, unacknowledged] = await Promise.all([
+    listOperations(storeId, 200),
+    (async (): Promise<OperationRow[]> => unwrap(
+      await client().from('operations').select('*')
+        .eq('store_id', storeId)
+        .eq('operation_type', 'pedido')
+        .in('status', ['solicitada', 'confirmada', 'en_ejecucion', 'lista'])
+        .order('created_at', { ascending: true })
+        .limit(200)))(),
+    listUnacknowledgedOrders(storeId).catch(() => [] as OperationRow[]),
+  ]);
+  const byId = new Map<string, OperationRow>();
+  for (const op of [...active, ...unacknowledged, ...recent]) {
+    if (!byId.has(op.id)) byId.set(op.id, op);
+  }
+  return [...byId.values()]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
 /** Venta POS atómica e idempotente (RPC confirm_sale). */
@@ -463,6 +537,25 @@ export async function listOperationItems(storeId: string): Promise<OperationItem
     .eq('store_id', storeId));
 }
 
+/**
+ * Artículos SOLO de las operaciones cargadas (en bloques): antes se pedía
+ * toda la tabla sin orden ni límite y PostgREST cortaba en 1000 filas, así
+ * que un pedido nuevo podía verse «Sin artículos» en cocina.
+ */
+export async function listOperationItemsFor(
+  storeId: string, operationIds: string[],
+): Promise<OperationItemRow[]> {
+  const rows: OperationItemRow[] = [];
+  for (let i = 0; i < operationIds.length; i += 100) {
+    const chunk = operationIds.slice(i, i + 100);
+    const part = unwrap(await client().from('operation_items').select('*')
+      .eq('store_id', storeId).in('operation_id', chunk)
+      .order('created_at')) as OperationItemRow[];
+    rows.push(...part);
+  }
+  return rows;
+}
+
 export async function listPayments(storeId: string): Promise<PaymentRow[]> {
   return unwrap(await client().from('payments').select('*')
     .eq('store_id', storeId).order('created_at', { ascending: false }));
@@ -524,12 +617,39 @@ export async function listSubscription(storeId: string): Promise<SubscriptionRow
   return rows[0] ?? null;
 }
 
-/** Pedido de gastronomía: operación + artículos (RLS operations.write). */
+/**
+ * Pedido interno de gastronomía. Con la migración 012 va por la RPC
+ * create_internal_operation: precios de opción/extras desde la base
+ * (el cliente solo manda ids y cantidades). Sin 012 y sin extras se
+ * conserva la inserción anterior por RLS; con extras se explica.
+ */
 export async function createOperation(input: {
   storeId: string; branchId: string; channel: string; customerName: string;
   customerId?: string; tableId?: string; userId: string;
-  items: { product_id: string; product_name: string; quantity: number; unit_price: number; variant_id?: string | null; variant_name?: string | null }[];
+  items: { product_id: string; product_name: string; quantity: number; unit_price: number; variant_id?: string | null; variant_name?: string | null; extra_ids?: string[]; note?: string }[];
 }): Promise<OperationRow> {
+  const rpc = await client().rpc('create_internal_operation', {
+    p_store_id: input.storeId,
+    p_branch_id: input.branchId,
+    p_channel: input.channel,
+    p_customer_name: input.customerName,
+    p_table_id: input.tableId ?? null,
+    p_items: input.items.map((i) => ({
+      product_id: i.product_id,
+      variant_id: i.variant_id ?? null,
+      extra_ids: i.extra_ids ?? [],
+      quantity: i.quantity,
+      note: i.note ?? '',
+    })),
+  });
+  if (!rpc.error) return rpc.data as OperationRow;
+  const missing = /does not exist|schema cache|could not find/i
+    .test(rpc.error.message);
+  if (!missing) throw new Error(friendlySupabaseError(rpc.error.message));
+  if (input.items.some((i) => (i.extra_ids ?? []).length > 0)) {
+    throw new Error('Los extras aún no están activados en el servidor '
+      + '(falta aplicar la migración 012). No se creó el pedido.');
+  }
   const subtotal = Math.round(input.items
     .reduce((a, i) => a + i.quantity * i.unit_price, 0) * 100) / 100;
   const op = unwrap(await client().from('operations').insert({
@@ -666,6 +786,8 @@ export interface StorePanelData {
    * aplicada, personasAvailable=false y el panel lo explica sin fingir. */
   /** Variantes del catálogo (migración 010); [] si no se pudieron leer. */
   productVariants?: ProductVariantRow[];
+  /** Extras del catálogo (migración 012); [] si no se pudieron leer. */
+  productExtras?: ProductExtraRow[];
   invitations?: InvitationRow[];
   memberDirectory?: MemberDirectoryRow[];
   personasAvailable?: boolean;
@@ -695,15 +817,17 @@ export const supabasePanelRepository: SupabasePanelRepository = {
   status: supabaseAdapterStatus(),
   async loadStorePanel(storeId: string): Promise<StorePanelData> {
     client(); // error claro si no está configurado
+    const operations = await listPanelOperations(storeId);
     const [store, branches, categories, products, inventory, customers,
-      suppliers, operations, cashSessions, members, modules, operationItems,
+      suppliers, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
       memberPermissions, restaurantTables, subscription] = await Promise.all([
       getStore(storeId), listBranches(storeId), listCategories(storeId),
       listProducts(storeId), listInventory(storeId), listCustomers(storeId),
-      listSuppliers(storeId), listOperations(storeId),
+      listSuppliers(storeId),
       listCashSessions(storeId), listMembers(storeId),
-      listStoreModules(storeId), listOperationItems(storeId),
+      listStoreModules(storeId),
+      listOperationItemsFor(storeId, operations.map((o) => o.id)),
       listPayments(storeId), listInventoryMovements(storeId),
       listCashMovements(storeId), listLoyaltyCards(storeId),
       listAuditLog(storeId), listMemberPermissions(storeId),
@@ -717,6 +841,12 @@ export const supabasePanelRepository: SupabasePanelRepository = {
       productVariants = await listProductVariants(storeId);
     } catch {
       productVariants = []; // sin variantes legibles: no se inventan
+    }
+    let productExtras: ProductExtraRow[];
+    try {
+      productExtras = await listProductExtras(storeId);
+    } catch {
+      productExtras = []; // sin migración 012: sin extras, nada se inventa
     }
     let invitations: InvitationRow[] = [];
     let memberDirectory: MemberDirectoryRow[] = [];
@@ -732,6 +862,7 @@ export const supabasePanelRepository: SupabasePanelRepository = {
       suppliers, operations, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
       memberPermissions, restaurantTables, subscription,
-      productVariants, invitations, memberDirectory, personasAvailable };
+      productVariants, productExtras, invitations, memberDirectory,
+      personasAvailable };
   },
 };

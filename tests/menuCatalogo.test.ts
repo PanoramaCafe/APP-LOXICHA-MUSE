@@ -28,12 +28,12 @@ const PRODUCTS: Product[] = [
       { id: 'v5', tenantId: 't1', productId: 'p-alitas', name: '5 piezas', price: 100, available: true, active: true, sortOrder: 0 },
       { id: 'v7', tenantId: 't1', productId: 'p-alitas', name: '7 piezas', price: 125, available: true, active: true, sortOrder: 1 },
       { id: 'v10', tenantId: 't1', productId: 'p-alitas', name: '10 piezas', price: 175, available: false, active: true, sortOrder: 2 },
-    ],
+    ], extras: [],
   },
   {
     id: 'p-cafe', tenantId: 't1', categoryId: 'cat-2', name: 'Café americano',
     description: '', kind: 'producto', sku: '', price: 35, cost: 0, stock: 0,
-    minStock: 0, unit: 'pieza', available: false, active: true, variants: [],
+    minStock: 0, unit: 'pieza', available: false, active: true, variants: [], extras: [],
   },
 ];
 
@@ -191,12 +191,12 @@ const MARKET_PRODUCTS: MarketProduct[] = [
       { id: 'v5', productId: 'p-alitas', storeId: 's1', name: '5 piezas', price: 100, available: true, sortOrder: 0 },
       { id: 'v7', productId: 'p-alitas', storeId: 's1', name: '7 piezas', price: 125, available: true, sortOrder: 1 },
       { id: 'v10', productId: 'p-alitas', storeId: 's1', name: '10 piezas', price: 175, available: false, sortOrder: 2 },
-    ],
+    ], extras: [],
   },
   {
     id: 'p-pan', storeId: 's1', categoryId: null, name: 'Pan dulce',
     description: '', kind: 'producto', price: 25, unit: 'pieza',
-    imageUrl: null, available: false, variants: [],
+    imageUrl: null, available: false, variants: [], extras: [],
   },
 ];
 
@@ -208,7 +208,7 @@ describe('carrito público con variantes', () => {
     expect(cart).toHaveLength(2);
     expect(cartTotal(cart, MARKET_PRODUCTS)).toBe(100 + 250);
     cart = setCartQuantity(cart, 'p-alitas', 0, 'v5');
-    expect(cart).toEqual([{ productId: 'p-alitas', variantId: 'v7', quantity: 2 }]);
+    expect(cart).toEqual([{ productId: 'p-alitas', variantId: 'v7', extraIds: [], quantity: 2 }]);
     expect(marketFromPrice(MARKET_PRODUCTS[0])).toBe(100);
   });
   it('payload lleva variant_id y nunca precios', () => {

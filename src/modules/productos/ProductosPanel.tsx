@@ -11,18 +11,20 @@ import { Icon } from '../../shared/icons';
 import { money } from '../../shared/panel';
 import { catalogItemLabel, catalogLabel, isFoodSector } from '../../shared/catalogLabels';
 import {
-  activeVariants, applyImportPlanDemo, CSV_TEMPLATE, exportCatalogCsv,
-  fromPrice, hasVariants, importSummaryText, normalizeName, parseImportCsv,
-  planImport, type ImportPlan, type ParsedImport,
+  activeExtras, activeVariants, applyImportPlanDemo, CSV_TEMPLATE,
+  exportCatalogCsv, fromPrice, hasVariants, importSummaryText,
+  normalizeName, parseImportCsv, planImport,
+  type ImportPlan, type ParsedImport,
 } from './catalogo';
 import {
   adjustInventoryRemote, importCatalog, saveCatalogProduct, upsertCategory,
-  upsertProduct, upsertProductVariant,
+  upsertProduct, upsertProductExtra, upsertProductVariant,
 } from './services';
 import { useMemo, useRef, useState } from 'react';
 import './productos.css';
 
 interface VariantRow { id?: string; name: string; price: string; available: boolean }
+interface ExtraRow { id?: string; name: string; price: string; available: boolean }
 
 const downloadCsv = (filename: string, content: string) => {
   const blob = new Blob([`\uFEFF${content}`], { type: 'text/csv;charset=utf-8' });
@@ -61,6 +63,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
   const [editing, setEditing] = useState<Product | null>(null);
   const [creating, setCreating] = useState(false);
   const [variantRows, setVariantRows] = useState<VariantRow[]>([]);
+  const [extraRows, setExtraRows] = useState<ExtraRow[]>([]);
   const [importState, setImportState] = useState<{
     fileName: string; parsed: ParsedImport; plan: ImportPlan;
   } | null>(null);
@@ -71,7 +74,8 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
     return products.filter((p) =>
       (!categoryId || p.categoryId === categoryId)
       && (!q || normalizeName(`${p.name} ${p.description} ${
-        activeVariants(p).map((v) => v.name).join(' ')}`).includes(q)));
+        activeVariants(p).map((v) => v.name).join(' ')} ${
+        activeExtras(p).map((e) => e.name).join(' ')}`).includes(q)));
   }, [products, search, categoryId]);
   const grouped = useMemo(() => {
     const groups = categories.filter((c) => c.active).map((c) => ({
@@ -97,9 +101,16 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
         id: v.id, name: v.name, price: String(v.price), available: v.available,
       }))
       : []);
+    setExtraRows(product
+      ? activeExtras(product).map((e) => ({
+        id: e.id, name: e.name, price: String(e.price), available: e.available,
+      }))
+      : []);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const closeEditor = () => { setEditing(null); setCreating(false); setVariantRows([]); };
+  const closeEditor = () => {
+    setEditing(null); setCreating(false); setVariantRows([]); setExtraRows([]);
+  };
 
   const toggleProduct = (p: Product) => {
     if (ctx.runRemote) {
@@ -145,6 +156,30 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
     })) ctx.notify(`«${p.name} · ${variant.name}» actualizado (demo).`);
   };
 
+  const toggleExtra = (p: Product, extraId: string) => {
+    const extra = (p.extras ?? []).find((e) => e.id === extraId)!;
+    if (ctx.runRemote) {
+      void ctx.runRemote(
+        () => upsertProductExtra({
+          id: extra.id, store_id: tenant.id, product_id: p.id,
+          name: extra.name, price: extra.price,
+          is_available: !extra.available,
+        }),
+        extra.available
+          ? `Extra «${extra.name}» de «${p.name}» quedó no disponible.`
+          : `Extra «${extra.name}» de «${p.name}» quedó disponible.`,
+      );
+      return;
+    }
+    if (ctx.mutate((d) => {
+      const x = d.products.find((y) => y.id === p.id)!
+        .extras.find((e) => e.id === extraId)!;
+      x.available = !x.available;
+      audit(d, tenant.id, ctx.userId, 'extra.disponibilidad',
+        `${p.name} + ${extra.name} (demo)`);
+    })) ctx.notify(`Extra «${extra.name}» actualizado (demo).`);
+  };
+
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -155,7 +190,16 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
       return ctx.notify('Cada variante necesita nombre y precio final válido (ej. «7 piezas», 125).');
     }
     if (new Set(variants.map((v) => normalizeName(v.name))).size !== variants.length) {
-      return ctx.notify('Hay variantes con el mismo nombre; déjales nombres distintos.');
+      return ctx.notify('Hay opciones con el mismo nombre; déjales nombres distintos.');
+    }
+    const extras = extraRows
+      .map((e) => ({ ...e, name: e.name.trim(), priceNum: Number(e.price) }))
+      .filter((e) => e.name !== '' || e.price !== '');
+    if (extras.some((e) => !e.name || !Number.isFinite(e.priceNum) || e.priceNum < 0)) {
+      return ctx.notify('Cada extra necesita nombre y precio adicional válido (ej. «chorizo extra», 15).');
+    }
+    if (new Set(extras.map((e) => normalizeName(e.name))).size !== extras.length) {
+      return ctx.notify('Hay extras con el mismo nombre; déjales nombres distintos.');
     }
     const data = {
       name: String(f.get('name') ?? '').trim(),
@@ -201,6 +245,10 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             id: v.id ?? null, name: v.name, price: v.priceNum,
             available: v.available,
           })),
+          extras: extras.map((e) => ({
+            id: e.id ?? null, name: e.name, price: e.priceNum,
+            available: e.available,
+          })),
         });
         const delta = data.stock - (editing?.stock ?? 0);
         if (data.kind === 'producto' && delta !== 0) {
@@ -230,6 +278,11 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
         productId: editing?.id ?? '', name: v.name, price: v.priceNum,
         available: v.available, active: true, sortOrder: i,
       }));
+      const extraList = extras.map((e, i) => ({
+        id: e.id ?? uid(), tenantId: tenant.id,
+        productId: editing?.id ?? '', name: e.name, price: e.priceNum,
+        available: e.available, active: true, sortOrder: i,
+      }));
       if (editing) {
         const target = d.products.find((p) => p.id === editing.id)!;
         Object.assign(target, {
@@ -238,6 +291,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           stock: data.stock, minStock: data.minStock, unit: data.unit,
           imageUrl: data.imageUrl || undefined, available: data.available,
           variants: variantList.map((v) => ({ ...v, productId: editing.id })),
+          extras: extraList.map((e) => ({ ...e, productId: editing.id })),
         });
         audit(d, tenant.id, ctx.userId, 'producto.editar', `${data.name} (demo)`);
       } else {
@@ -250,6 +304,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           imageUrl: data.imageUrl || undefined, available: data.available,
           active: true,
           variants: variantList.map((v) => ({ ...v, productId: id })),
+          extras: extraList.map((e) => ({ ...e, productId: id })),
         });
         audit(d, tenant.id, ctx.userId, 'producto.crear', `${data.name} (demo)`);
       }
@@ -281,6 +336,10 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             variants: entry.variants.map((v) => ({
               id: v.variantId, name: v.name, price: v.price,
               available: v.available,
+            })),
+            extras: entry.extras.map((e) => ({
+              id: e.extraId, name: e.name, price: e.price,
+              available: e.available,
             })),
           })),
         }),
@@ -388,7 +447,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           {importState.plan.products.length > 0 && (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Categoría</th><th>Producto</th><th>Precio</th><th>Variantes</th><th>Qué pasará</th></tr></thead>
+                <thead><tr><th>Categoría</th><th>Producto/grupo</th><th>Precio</th><th>Opciones</th><th>Extras</th><th>Qué pasará</th></tr></thead>
                 <tbody>
                   {importState.plan.products.slice(0, 30).map((entry) => (
                     <tr key={`${entry.category}-${entry.product}`}>
@@ -396,6 +455,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                       <td>{entry.product}</td>
                       <td>{money(entry.price, tenant.currency)}{entry.available ? '' : ' · no disponible'}</td>
                       <td>{entry.variants.map((v) => `${v.name} ${money(v.price, tenant.currency)}`).join(' · ') || '—'}</td>
+                      <td>{entry.extras.map((e) => `${e.name} +${money(e.price, tenant.currency)}`).join(' · ') || '—'}</td>
                       <td>{entry.productId ? 'Actualizar' : 'Crear'}</td>
                     </tr>
                   ))}
@@ -422,7 +482,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           <h3>{editing ? `Editar: ${editing.name}` : `Nuevo ${catalogItemLabel(tenant.sector)}`}</h3>
           <label>Nombre
             <input name="name" required maxLength={160} defaultValue={editing?.name}
-              placeholder={food ? 'Ej. Alitas, Hamburguesa Clásica…' : 'Ej. Cuaderno cosido 100 hojas…'} />
+              placeholder={food ? 'Ej. Tortas, Alitas, Hamburguesas…' : 'Ej. Cuaderno cosido 100 hojas…'} />
           </label>
           <label>Descripción corta
             <input name="description" defaultValue={editing?.description}
@@ -439,7 +499,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             <input name="newCategory" maxLength={120}
               placeholder="Ej. Hamburguesas (si la escribes, se usa esta)" />
           </label>
-          <label>Precio{variantRows.length > 0 ? ' base (referencia; se vende por variante)' : ''} ({tenant.currency})
+          <label>Precio{variantRows.length > 0 ? ' base del grupo (referencia; se vende por opción)' : ''} ({tenant.currency})
             <input name="price" type="number" min="0" step="0.01" inputMode="decimal"
               required defaultValue={editing?.price} />
           </label>
@@ -453,16 +513,17 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
           </label>
 
           <fieldset className="variant-editor">
-            <legend>Variantes con precio propio (opcional)</legend>
+            <legend>Opciones del grupo con precio propio (opcional)</legend>
             <p className="field-help">
-              Ej. Alitas: «5 piezas» $100, «7 piezas» $125, «10 piezas» $175.
-              Escribe el precio final de cada una. Con variantes, el cliente
-              siempre elige una y el listado muestra «desde» el menor precio.
+              El producto es el grupo que ve el cliente (ej. «Tortas») y cada
+              opción lleva su precio final: «quesillo» $50, «tasajo con
+              quesillo» $55. El cliente despliega el grupo y elige cantidad
+              por opción con − / +. Sin opciones, es un producto simple.
             </p>
             {variantRows.map((row, i) => (
               <div className="variant-row" key={row.id ?? `nueva-${i}`}>
-                <label>Variante
-                  <input value={row.name} maxLength={120} placeholder="Ej. 7 piezas"
+                <label>Opción
+                  <input value={row.name} maxLength={120} placeholder="Ej. tasajo con quesillo"
                     onChange={(e) => setVariantRows((rows) => rows.map(
                       (r, j) => (j === i ? { ...r, name: e.target.value } : r)))} />
                 </label>
@@ -473,11 +534,11 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                       (r, j) => (j === i ? { ...r, price: e.target.value } : r)))} />
                 </label>
                 <AvailabilitySwitch available={row.available}
-                  label={`Variante ${row.name || i + 1}`}
+                  label={`Opción ${row.name || i + 1}`}
                   onToggle={() => setVariantRows((rows) => rows.map(
                     (r, j) => (j === i ? { ...r, available: !r.available } : r)))} />
                 <button type="button" className="danger"
-                  aria-label={`Quitar variante ${row.name || i + 1}`}
+                  aria-label={`Quitar opción ${row.name || i + 1}`}
                   onClick={() => setVariantRows((rows) => rows.filter((_, j) => j !== i))}>
                   Quitar
                 </button>
@@ -485,7 +546,44 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             ))}
             <button type="button"
               onClick={() => setVariantRows((rows) => [...rows, { name: '', price: '', available: true }])}>
-              + Agregar variante
+              + Agregar opción
+            </button>
+          </fieldset>
+
+          <fieldset className="variant-editor">
+            <legend>Extras con precio adicional (opcional)</legend>
+            <p className="field-help">
+              Ej. «chorizo extra» +$15, «queso extra» +$10. El cliente los
+              marca/desmarca y se cobran una vez por cada unidad pedida.
+              El precio siempre lo pone esta lista, nunca el cliente.
+            </p>
+            {extraRows.map((row, i) => (
+              <div className="variant-row" key={row.id ?? `extra-nuevo-${i}`}>
+                <label>Extra
+                  <input value={row.name} maxLength={120} placeholder="Ej. chorizo extra"
+                    onChange={(e) => setExtraRows((rows) => rows.map(
+                      (r, j) => (j === i ? { ...r, name: e.target.value } : r)))} />
+                </label>
+                <label>Precio adicional
+                  <input type="number" min="0" step="0.01" inputMode="decimal"
+                    value={row.price} placeholder="15"
+                    onChange={(e) => setExtraRows((rows) => rows.map(
+                      (r, j) => (j === i ? { ...r, price: e.target.value } : r)))} />
+                </label>
+                <AvailabilitySwitch available={row.available}
+                  label={`Extra ${row.name || i + 1}`}
+                  onToggle={() => setExtraRows((rows) => rows.map(
+                    (r, j) => (j === i ? { ...r, available: !r.available } : r)))} />
+                <button type="button" className="danger"
+                  aria-label={`Quitar extra ${row.name || i + 1}`}
+                  onClick={() => setExtraRows((rows) => rows.filter((_, j) => j !== i))}>
+                  Quitar
+                </button>
+              </div>
+            ))}
+            <button type="button"
+              onClick={() => setExtraRows((rows) => [...rows, { name: '', price: '', available: true }])}>
+              + Agregar extra
             </button>
           </fieldset>
 
@@ -570,6 +668,18 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                         <AvailabilitySwitch available={v.available}
                           label={`${p.name}, ${v.name}`} disabled={!canEdit}
                           onToggle={() => toggleVariant(p, v.id)} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {activeExtras(p).length > 0 && (
+                  <ul className="catalog-variants catalog-extras">
+                    {activeExtras(p).map((e) => (
+                      <li key={e.id} className={e.available ? '' : 'unavailable'}>
+                        <span>+ {e.name} · <strong>+{money(e.price, tenant.currency)}</strong></span>
+                        <AvailabilitySwitch available={e.available}
+                          label={`Extra ${e.name} de ${p.name}`} disabled={!canEdit}
+                          onToggle={() => toggleExtra(p, e.id)} />
                       </li>
                     ))}
                   </ul>

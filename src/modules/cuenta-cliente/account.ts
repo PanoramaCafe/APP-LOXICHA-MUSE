@@ -27,6 +27,7 @@ export interface FavoriteStore {
 export interface MyRequestItem {
   name: string;
   variantName?: string;
+  extras?: { name: string; price: number }[];
   note?: string;
   quantity: number;
   unitPrice: number;
@@ -153,6 +154,11 @@ export function mapMyRequest(row: Row): MyRequest {
       return {
         name: str(r.name),
         variantName: str(r.variant_name) || undefined,
+        extras: (Array.isArray(r.extras) ? r.extras : [])
+          .map((extra) => {
+            const e = (extra ?? {}) as Row;
+            return { name: str(e.name), price: num(e.price) };
+          }).filter((e) => e.name),
         note: str(r.note) || undefined,
         quantity: num(r.quantity),
         unitPrice: num(r.unit_price),

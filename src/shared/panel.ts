@@ -30,6 +30,9 @@ export interface PanelContext {
   onNavigate?: (tab: PanelTabKey) => void;
   /** Recarga silenciosa de datos reales (bandeja de pedidos); null en demo. */
   refreshRemote?: (() => Promise<void>) | null;
+  /** Pedido a enfocar en la bandeja (desde la alarma): se resalta y se
+   * desplaza hasta él para ver su detalle y botones de estado. */
+  focusOperationId?: string | null;
 }
 
 /**

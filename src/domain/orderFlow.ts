@@ -177,3 +177,48 @@ export const businessWhatsAppMessage = (
 export const customerWhatsAppMessage = (
   storeName: string, folio: string,
 ): string => `Hola ${storeName}, tengo una duda sobre mi pedido ${folio}.`;
+
+/**
+ * Siguiente paso claro del negocio según estado y entrega (botón principal
+ * de la bandeja/cocina). null = sin siguiente paso operativo (terminal).
+ * Rechazar/cancelar con motivo son acciones secundarias aparte.
+ */
+export function nextOrderAction(
+  status: string,
+  fulfillment?: FulfillmentType | null,
+): { to: string; label: string } | null {
+  switch (status) {
+    case 'solicitada': return { to: 'confirmada', label: 'Aceptar pedido' };
+    case 'confirmada': return { to: 'en_ejecucion', label: 'Empezar preparación' };
+    case 'en_ejecucion':
+      return { to: 'lista', label: `Marcar listo · ${readyLabel(fulfillment)}` };
+    case 'lista': return { to: 'finalizada', label: 'Entregado' };
+    default: return null;
+  }
+}
+
+/** ¿Se puede rechazar (solo al recibir) o cancelar con motivo? */
+export const canRejectOrder = (status: string): boolean =>
+  status === 'solicitada';
+export const canCancelOrder = (status: string): boolean =>
+  ['solicitada', 'confirmada', 'en_ejecucion', 'lista'].includes(status);
+
+/** ¿Se puede registrar el cobro en este estado? (eje de pago separado) */
+export const canRegisterPayment = (
+  status: string, paymentStatus: string,
+): boolean => paymentStatus === 'pendiente'
+  && ['confirmada', 'en_ejecucion', 'lista', 'finalizada'].includes(status);
+
+/** Etiqueta de una línea: «Tortas · tasajo con quesillo + chorizo extra». */
+export function orderLineLabel(item: {
+  name: string;
+  variantName?: string;
+  extras?: { name: string }[];
+}): string {
+  const extras = (item.extras ?? []).map((e) => e.name).filter(Boolean);
+  return [
+    item.name,
+    item.variantName ?? '',
+    extras.length > 0 ? `+ ${extras.join(', + ')}` : '',
+  ].filter(Boolean).join(' · ');
+}

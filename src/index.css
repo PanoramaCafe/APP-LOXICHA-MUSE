@@ -103,3 +103,19 @@ a:hover { color: var(--cafe-900); }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Extras marcables en el selector del POS (menú agrupado). */
+.pos-extras {
+  border: 1px solid var(--border, #ddd);
+  border-radius: 12px;
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+}
+.pos-extras label {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-height: 44px;
+}

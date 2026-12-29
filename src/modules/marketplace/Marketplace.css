@@ -468,3 +468,87 @@
   background: var(--papel); color: var(--tinta);
 }
 .market-cancel-box .market-danger-btn { margin-top: 0; }
+
+/* Menú agrupado: tarjeta compacta desplegable con opciones y extras */
+.market-group-card { display: block; padding: 0; overflow: hidden; }
+.market-group-head {
+  display: flex; gap: var(--e4); align-items: center; width: 100%;
+  padding: var(--e4); background: none; border: none; cursor: pointer;
+  font: inherit; color: inherit; text-align: left; min-height: var(--toque);
+}
+.market-group-head .market-product-body { flex: 1; }
+.market-group-meta { color: var(--tinta-suave); font-size: var(--texto-sm); font-weight: 600; }
+.market-in-cart-badge { color: var(--verde); font-weight: 800; }
+.market-group-chevron { font-size: 1.25rem; color: var(--cafe-800); flex: none; }
+.market-group-detail {
+  border-top: 1px solid var(--linea-suave);
+  padding: var(--e3) var(--e4) var(--e4);
+  display: flex; flex-direction: column; gap: var(--e3);
+}
+.market-option-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.market-option-row {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: var(--e2); min-height: 52px;
+  border: 1px solid var(--linea); border-radius: var(--radio);
+  padding: 4px 8px 4px 12px;
+}
+.market-option-row.unavailable { opacity: 0.6; }
+.market-option-info { display: flex; gap: var(--e2); align-items: baseline; flex-wrap: wrap; min-width: 0; }
+.market-option-info small { color: var(--tinta-tenue); font-weight: 700; }
+.market-option-row .market-stepper { margin-top: 0; flex: none; }
+.market-extras { border: 1px solid var(--linea-suave); border-radius: var(--radio); padding: var(--e3); margin: 0; }
+.market-extras legend { font-weight: 800; padding: 0 var(--e2); }
+.market-extras-help { color: var(--tinta-suave); font-size: var(--texto-sm); margin: 0 0 var(--e2); }
+.market-extra-row {
+  display: flex; align-items: center; gap: var(--e3);
+  min-height: var(--toque); padding: var(--e1) var(--e2); cursor: pointer;
+  border-radius: var(--radio);
+}
+.market-extra-row input { width: 22px; height: 22px; flex: none; }
+.market-extra-row span { flex: 1; }
+.market-extra-row.unavailable { opacity: 0.6; }
+.market-group-comment { display: flex; flex-direction: column; gap: var(--e1); font-weight: 700; }
+.market-group-comment input {
+  min-height: var(--toque); padding: 0 var(--e3); font: inherit; font-weight: 400;
+  border: 1px solid var(--linea); border-radius: var(--radio);
+  background: var(--papel); color: var(--tinta);
+}
+.market-group-total { margin: 0; font-weight: 800; color: var(--verde); }
+.market-line-extras { display: flex; flex-wrap: wrap; gap: var(--e2) var(--e4); margin-top: var(--e2); }
+.market-line-extras label { display: inline-flex; align-items: center; gap: var(--e1); min-height: 36px; }
+.market-line-extras input { width: 20px; height: 20px; }
+
+/* Carrito desplegable: hoja inferior minimizable */
+.market-cart-spacer { height: 84px; }
+.market-cart-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  max-width: 880px; margin: 0 auto;
+  padding: 0 var(--e3) calc(var(--e3) + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+.market-cart-sheet .market-cart-bar {
+  position: static; margin: 0; width: 100%; border: none; cursor: pointer;
+  font: inherit; font-weight: 700; min-height: 56px;
+  pointer-events: auto;
+}
+.market-cart-sheet.open .market-cart-bar {
+  border-radius: var(--radio-lg) var(--radio-lg) 0 0;
+}
+.market-cart-sheet-body {
+  pointer-events: auto;
+  background: var(--papel); border: 1px solid var(--linea-suave);
+  border-top: none; border-radius: 0 0 var(--radio-lg) var(--radio-lg);
+  box-shadow: var(--sombra); padding: var(--e3) var(--e4) var(--e4);
+  max-height: min(62vh, 560px); overflow-y: auto;
+}
+.market-cart-sheet-actions {
+  display: flex; gap: var(--e3); flex-wrap: wrap; margin-top: var(--e3);
+}
+.market-cart-sheet-actions .market-primary-btn { flex: 1; }
+.market-remove-line {
+  border: none; background: none; cursor: pointer; font: inherit;
+  color: var(--rojo, #b3261e); font-weight: 700; min-height: var(--toque);
+}
+@media (prefers-reduced-motion: reduce) {
+  .market-cart-sheet, .market-group-detail { transition: none; }
+}

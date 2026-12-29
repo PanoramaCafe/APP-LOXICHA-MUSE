@@ -43,6 +43,8 @@ interface PanelAppProps {
   /** /demo fuerza el adaptador local aunque haya sesión. */
   forceDemo?: boolean;
   hideNav?: boolean;
+  /** Pedido a enfocar en Pedidos y cocina (desde la alarma). */
+  focusOperationId?: string | null;
 }
 
 /**
@@ -55,7 +57,7 @@ interface PanelAppProps {
 export default function PanelApp({
   initialTab = 'dashboard', embedded = false, storeName, userRole,
   storeId, userId: remoteUserId, userEmail = '', isPlatformAdmin = false,
-  forceDemo = false, hideNav = false,
+  forceDemo = false, hideNav = false, focusOperationId = null,
 }: PanelAppProps) {
   const source = selectPanelDataSource({
     supabaseConfigured: isSupabaseConfigured,
@@ -74,6 +76,8 @@ export default function PanelApp({
   const [tab, setTab] = useState<PanelTabKey>(initialTab);
   const [toast, setToast] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
+  const [demoFocusOperationId, setDemoFocusOperationId] =
+    useState<string | null>(null);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -208,6 +212,7 @@ export default function PanelApp({
     db, userId: user.id, tenant, branchId: branch.id, mutate, notify, canDo,
     source, runRemote: isRemote ? runRemote : null, raw,
     refreshRemote: isRemote ? reload : null,
+    focusOperationId: focusOperationId ?? demoFocusOperationId,
     onNavigate: hideNav ? undefined : (key) => { setTab(key); setMoreOpen(false); window.scrollTo({ top: 0 }); },
   };
 
@@ -216,8 +221,12 @@ export default function PanelApp({
   // y el usuario tiene el permiso. Configuración no requiere activación.
   const visible = PANEL_MODULES.filter((def) =>
     (def.moduleKey === null || moduleOn(def.moduleKey)) && canDo(def.permission));
+  // Sin caída silenciosa a otro módulo: si la persona pidió Pedidos y el
+  // módulo no está activado o falta permiso, se muestra ESA explicación
+  // (antes caía a Resumen y el pedido de la alarma «no se veía»).
   const activeDef: PanelModuleDef =
     visible.find((def) => def.id === tab)
+    ?? panelModuleById(tab)
     ?? visible[0]
     ?? (panelModuleById('configuracion') as PanelModuleDef);
   const activeTab = activeDef.id;
@@ -391,7 +400,10 @@ export default function PanelApp({
                 });
               })) notify('Pedido nuevo simulado (demostración): la alarma debe sonar si activaste el sonido.');
             }}
-            onOpenOrders={() => goTab('gastronomia')}
+            onOpenOrders={(operationId) => {
+              setDemoFocusOperationId(operationId);
+              goTab('gastronomia');
+            }}
           />
         </div>
       )}
@@ -418,7 +430,24 @@ function ModuleGuard({ def, moduleOn, canDo, children }: {
   // Configuración se renderiza siempre (desde ahí se activan módulos y se
   // explica la falta de permiso dentro), igual que antes de modularizar.
   if (def.moduleKey === null) return <>{children}</>;
-  if (!moduleOn(def.moduleKey)) return <section className="card"><h2>Módulo no activado</h2><p>Actívalo en Configuración → Módulos (si tu plan y permisos lo permiten).</p></section>;
+  if (!moduleOn(def.moduleKey)) return (
+    <section className="card" role="alert">
+      <h2>{def.label}: módulo no activado</h2>
+      {def.id === 'gastronomia' ? (
+        <p>
+          Tus pedidos de clientes sí están llegando (por eso suena la
+          alarma), pero el módulo <strong>Pedidos y cocina</strong> no está
+          activado para este establecimiento, así que aquí no se puede ver
+          el detalle ni cambiar estados. Actívalo en{' '}
+          <strong>Configuración → Módulos → Gastronomía</strong> y vuelve a
+          esta pestaña: el pedido aparecerá con su detalle, llamada/
+          WhatsApp y botones de estado. Ningún pedido se perdió.
+        </p>
+      ) : (
+        <p>Actívalo en Configuración → Módulos (si tu plan y permisos lo permiten).</p>
+      )}
+    </section>
+  );
   if (!canDo(def.permission)) return <section className="card"><h2>Sin permiso</h2><p>Tu rol/perfil no incluye <code>{def.permission}</code>. Denegación por defecto.</p></section>;
   return <>{children}</>;
 }

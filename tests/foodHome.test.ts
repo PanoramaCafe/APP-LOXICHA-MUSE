@@ -19,7 +19,7 @@ const store = (patch: Partial<MarketStore>): MarketStore => ({
 const product = (patch: Partial<MarketProduct>): MarketProduct => ({
   id: 'p', storeId: 'cafe', categoryId: null, name: 'Platillo',
   description: '', kind: 'producto', price: 50, unit: 'pieza',
-  imageUrl: null, available: true, variants: [], ...patch,
+  imageUrl: null, available: true, variants: [], extras: [], ...patch,
 });
 
 const STORES: MarketStore[] = [
@@ -104,7 +104,7 @@ describe('primera pantalla: marketplace de comida', () => {
       products: [PRODUCTS[0]], promotions: [],
     };
     expect(initialCartForProduct(open, 'p-cafe'))
-      .toEqual([{ productId: 'p-cafe', variantId: null, quantity: 1 }]);
+      .toEqual([{ productId: 'p-cafe', variantId: null, extraIds: [], quantity: 1 }]);
     expect(initialCartForProduct(open, 'no-existe')).toEqual([]);
     expect(initialCartForProduct(open, null)).toEqual([]);
     const closed = { ...open, store: { ...STORES[0], isOpen: false } };

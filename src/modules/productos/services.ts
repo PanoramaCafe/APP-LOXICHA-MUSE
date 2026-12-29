@@ -9,5 +9,6 @@ export {
   saveCatalogProduct,
   upsertCategory,
   upsertProduct,
+  upsertProductExtra,
   upsertProductVariant,
 } from '../../infrastructure/supabaseRepository';

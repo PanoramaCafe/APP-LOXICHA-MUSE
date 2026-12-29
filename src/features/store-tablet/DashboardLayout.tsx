@@ -56,6 +56,7 @@ export function DashboardLayout({
   const [signingOut, setSigningOut] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [panelReload, setPanelReload] = useState(0);
+  const [focusOperationId, setFocusOperationId] = useState<string | null>(null);
 
   const isOwnerOrAdmin = userRole === "owner" || userRole === "admin";
   const visibleItems = NAV_ITEMS.filter(
@@ -154,7 +155,8 @@ export function DashboardLayout({
           <PedidosAlarm
             mode="real"
             storeId={storeId}
-            onOpenOrders={() => {
+            onOpenOrders={(operationId) => {
+              setFocusOperationId(operationId);
               goTo("gastronomia");
               setPanelReload((n) => n + 1);
             }}
@@ -170,6 +172,7 @@ export function DashboardLayout({
             userRole={userRole}
             isPlatformAdmin={isPlatformAdmin}
             initialTab={activeTab}
+            focusOperationId={focusOperationId}
           />
         </main>
       </div>

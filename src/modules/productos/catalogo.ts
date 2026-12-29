@@ -12,7 +12,7 @@
 //   acentos). Las filas con error se reportan y no se importan; las
 //   válidas se importan en una sola operación (RPC atómica en real).
 
-import type { Category, DB, Product, ProductVariant } from '../../domain/types';
+import type { Category, DB, Product, ProductExtra, ProductVariant } from '../../domain/types';
 import { round2, uid } from '../../domain/types';
 
 export const activeVariants = (p: Product): ProductVariant[] =>
@@ -40,6 +40,13 @@ export function fromPrice(p: Pick<Product, 'price' | 'variants'>): number {
 export const hasVariants = (p: Pick<Product, 'variants'>): boolean =>
   p.variants.some((v) => v.active);
 
+export const activeExtras = (p: Product): ProductExtra[] =>
+  (p.extras ?? []).filter((e) => e.active)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'es'));
+
+export const hasExtras = (p: Pick<Product, 'extras'>): boolean =>
+  (p.extras ?? []).some((e) => e.active);
+
 /** Comparación de nombres insensible a mayúsculas, acentos y espacios. */
 export const normalizeName = (name: string): string =>
   name.trim().toLowerCase().normalize('NFD')
@@ -49,6 +56,7 @@ export const normalizeName = (name: string): string =>
 export const CSV_COLUMNS = [
   'categoria', 'producto', 'descripcion', 'precio', 'disponible',
   'variante', 'precio_variante', 'disponible_variante',
+  'extra', 'precio_extra', 'disponible_extra',
 ] as const;
 
 const csvEscape = (value: string): string =>
@@ -58,8 +66,10 @@ const fmtPrice = (n: number): string =>
   Number.isInteger(n) ? String(n) : n.toFixed(2);
 
 /**
- * Exporta el catálogo: una fila por variante; producto sin variantes, una
- * fila con variante vacía. Solo productos activos (lo desactivado no viaja).
+ * Exporta el catálogo: una fila por opción (variante) y una por extra;
+ * producto sin opciones ni extras, una fila con ambas vacías. Solo
+ * productos activos (lo desactivado no viaja). El CSV anterior (8
+ * columnas) sigue importando: las columnas de extra son opcionales.
  */
 export function exportCatalogCsv(
   categories: Category[], products: Product[],
@@ -75,13 +85,17 @@ export function exportCatalogCsv(
       fmtPrice(p.price), p.available ? 'si' : 'no',
     ];
     const variants = activeVariants(p);
-    if (variants.length === 0) {
-      lines.push([...base, '', '', ''].map(csvEscape).join(','));
-    } else {
-      for (const v of variants) {
-        lines.push([...base, v.name, fmtPrice(v.price), v.available ? 'si' : 'no']
-          .map(csvEscape).join(','));
-      }
+    const extras = activeExtras(p);
+    if (variants.length === 0 && extras.length === 0) {
+      lines.push([...base, '', '', '', '', '', ''].map(csvEscape).join(','));
+    }
+    for (const v of variants) {
+      lines.push([...base, v.name, fmtPrice(v.price),
+        v.available ? 'si' : 'no', '', '', ''].map(csvEscape).join(','));
+    }
+    for (const e of extras) {
+      lines.push([...base, '', '', '', e.name, fmtPrice(e.price),
+        e.available ? 'si' : 'no'].map(csvEscape).join(','));
     }
   }
   return `${lines.join('\r\n')}\r\n`;
@@ -90,11 +104,19 @@ export function exportCatalogCsv(
 /** Plantilla descargable con ejemplos de comida (editables/borrables). */
 export const CSV_TEMPLATE = [
   CSV_COLUMNS.join(','),
-  'Hamburguesas,Hamburguesa Clásica,"150 gr de carne de res, queso y jamón",105,si,,,',
-  'Alitas,Alitas,Con la salsa de tu preferencia,100,si,5 piezas,100,si',
-  'Alitas,Alitas,Con la salsa de tu preferencia,100,si,7 piezas,125,si',
-  'Alitas,Alitas,Con la salsa de tu preferencia,100,si,10 piezas,175,no',
-  'Bebidas,Café americano,,35,si,,,',
+  'Hamburguesas,Hamburguesas,Elige tu hamburguesa,100,si,Clásica,105,si,,,',
+  'Hamburguesas,Hamburguesas,Elige tu hamburguesa,100,si,Hawaiana,115,si,,,',
+  'Hamburguesas,Hamburguesas,Elige tu hamburguesa,100,si,,,,queso extra,15,si',
+  'Hamburguesas,Hamburguesas,Elige tu hamburguesa,100,si,,,,aros de cebolla,15,si',
+  'Tortas,Tortas,Del fogón,40,si,jamón,40,si,,,',
+  'Tortas,Tortas,Del fogón,40,si,quesillo,50,si,,,',
+  'Tortas,Tortas,Del fogón,40,si,tasajo con quesillo,55,si,,,',
+  'Tortas,Tortas,Del fogón,40,si,,,,chorizo extra,15,si',
+  'Tortas,Tortas,Del fogón,40,si,,,,queso extra,10,si',
+  'Alitas,Alitas,Con la salsa de tu preferencia,100,si,5 piezas,100,si,,,',
+  'Alitas,Alitas,Con la salsa de tu preferencia,100,si,7 piezas,125,si,,,',
+  'Alitas,Alitas,Con la salsa de tu preferencia,100,si,10 piezas,175,no,,,',
+  'Bebidas,Café americano,,35,si,,,,,,',
   '',
 ].join('\r\n');
 
@@ -133,6 +155,7 @@ export interface ImportRow {
   category: string; product: string; description: string;
   price: number; available: boolean;
   variant: string; variantPrice: number | null; variantAvailable: boolean;
+  extra: string; extraPrice: number | null; extraAvailable: boolean;
 }
 export interface ImportError { line: number; message: string }
 export interface ParsedImport { rows: ImportRow[]; errors: ImportError[] }
@@ -171,7 +194,8 @@ export function parseImportCsv(text: string): ParsedImport {
         line: 1,
         message: 'Faltan columnas obligatorias. El encabezado debe incluir '
           + 'al menos: categoria, producto, descripcion, precio, disponible, '
-          + 'variante, precio_variante, disponible_variante. Descarga la plantilla.',
+          + 'variante, precio_variante, disponible_variante (y opcionalmente '
+          + 'extra, precio_extra, disponible_extra). Descarga la plantilla.',
       }],
     };
   }
@@ -186,12 +210,14 @@ export function parseImportCsv(text: string): ParsedImport {
     const product = cell(r, 'producto');
     const category = cell(r, 'categoria') || 'Sin categoría';
     const variant = cell(r, 'variante');
+    const extra = cell(r, 'extra');
     if (!product) {
       errors.push({ line, message: 'El nombre del producto está vacío.' });
       return;
     }
-    if (product.length > 160 || category.length > 120 || variant.length > 120) {
-      errors.push({ line, message: 'Un nombre es demasiado largo (producto máx. 160, categoría y variante máx. 120 caracteres).' });
+    if (product.length > 160 || category.length > 120 || variant.length > 120
+        || extra.length > 120) {
+      errors.push({ line, message: 'Un nombre es demasiado largo (producto máx. 160, categoría, variante y extra máx. 120 caracteres).' });
       return;
     }
     const price = parsePrice(cell(r, 'precio'));
@@ -222,9 +248,27 @@ export function parseImportCsv(text: string): ParsedImport {
       errors.push({ line, message: `«${product}» trae precio_variante sin nombre de variante.` });
       return;
     }
-    const key = `${normalizeName(category)}|${normalizeName(product)}|${normalizeName(variant)}`;
+    let extraPrice: number | null = null;
+    let extraAvailable = true;
+    if (extra) {
+      extraPrice = parsePrice(cell(r, 'precio_extra'));
+      if (extraPrice === null) {
+        errors.push({ line, message: `Precio de extra inválido para «${product} + ${extra}»: escribe su precio adicional, ej. 15.` });
+        return;
+      }
+      const ea = parseAvailable(cell(r, 'disponible_extra'));
+      if (ea === null) {
+        errors.push({ line, message: `Disponible de extra inválido para «${product} + ${extra}»: escribe si o no.` });
+        return;
+      }
+      extraAvailable = ea;
+    } else if (cell(r, 'precio_extra')) {
+      errors.push({ line, message: `«${product}» trae precio_extra sin nombre de extra.` });
+      return;
+    }
+    const key = `${normalizeName(category)}|${normalizeName(product)}|${normalizeName(variant)}|${normalizeName(extra)}`;
     if (seen.has(key)) {
-      errors.push({ line, message: `Duplicado en el archivo: «${product}${variant ? ` · ${variant}` : ''}» ya aparece antes.` });
+      errors.push({ line, message: `Duplicado en el archivo: «${product}${variant ? ` · ${variant}` : ''}${extra ? ` + ${extra}` : ''}» ya aparece antes.` });
       return;
     }
     seen.add(key);
@@ -239,6 +283,7 @@ export function parseImportCsv(text: string): ParsedImport {
     rows.push({
       line, category, product, description: cell(r, 'descripcion'),
       price, available, variant, variantPrice, variantAvailable,
+      extra, extraPrice, extraAvailable,
     });
   });
   return { rows, errors };
@@ -252,10 +297,14 @@ export interface ImportPlanProduct {
   variants: {
     name: string; variantId: string | null; price: number; available: boolean;
   }[];
+  extras: {
+    name: string; extraId: string | null; price: number; available: boolean;
+  }[];
 }
 export interface ImportSummary {
   newProducts: number; updatedProducts: number;
   newVariants: number; updatedVariants: number; newCategories: number;
+  newExtras: number; updatedExtras: number;
   validRows: number; errorRows: number;
 }
 export interface ImportPlan { products: ImportPlanProduct[]; summary: ImportSummary }
@@ -273,7 +322,7 @@ export function planImport(
   const byKey = new Map<string, ImportPlanProduct>();
   const summary: ImportSummary = {
     newProducts: 0, updatedProducts: 0, newVariants: 0,
-    updatedVariants: 0, newCategories: 0,
+    updatedVariants: 0, newCategories: 0, newExtras: 0, updatedExtras: 0,
     validRows: parsed.rows.length, errorRows: parsed.errors.length,
   };
   const newCategoryNames = new Set<string>();
@@ -295,7 +344,7 @@ export function planImport(
         product: existing?.name ?? row.product,
         productId: existing?.id ?? null,
         description: row.description, price: row.price,
-        available: row.available, variants: [],
+        available: row.available, variants: [], extras: [],
       };
       byKey.set(key, entry);
       if (existing) summary.updatedProducts += 1;
@@ -315,15 +364,30 @@ export function planImport(
       if (existingVariant) summary.updatedVariants += 1;
       else summary.newVariants += 1;
     }
+    if (row.extra) {
+      const existingProduct = entry.productId
+        ? products.find((p) => p.id === entry.productId) : undefined;
+      const existingExtra = existingProduct?.extras?.find((e) => e.active
+        && normalizeName(e.name) === normalizeName(row.extra));
+      entry.extras.push({
+        name: existingExtra?.name ?? row.extra,
+        extraId: existingExtra?.id ?? null,
+        price: row.extraPrice ?? 0,
+        available: row.extraAvailable,
+      });
+      if (existingExtra) summary.updatedExtras += 1;
+      else summary.newExtras += 1;
+    }
   }
   summary.newCategories = newCategoryNames.size;
   return { products: [...byKey.values()], summary };
 }
 
 export const importSummaryText = (s: ImportSummary): string =>
-  `Se crearán ${s.newProducts} productos, ${s.newVariants} variantes y `
-  + `${s.newCategories} categorías; se actualizarán ${s.updatedProducts} `
-  + `productos y ${s.updatedVariants} variantes. Nada se borra.`;
+  `Se crearán ${s.newProducts} productos/grupos, ${s.newVariants} opciones, `
+  + `${s.newExtras} extras y ${s.newCategories} categorías; se actualizarán `
+  + `${s.updatedProducts} productos, ${s.updatedVariants} opciones y `
+  + `${s.updatedExtras} extras. Nada se borra.`;
 
 
 /**
@@ -348,7 +412,7 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
         id: uid(), tenantId, categoryId, name: entry.product,
         description: entry.description, kind: 'producto', sku: '',
         price: entry.price, cost: 0, stock: 0, minStock: 0, unit: 'pieza',
-        available: entry.available, active: true, variants: [],
+        available: entry.available, active: true, variants: [], extras: [],
       };
       db.products.push(product);
     } else {
@@ -359,16 +423,32 @@ export function applyImportPlanDemo(db: DB, tenantId: string, plan: ImportPlan):
       product.categoryId = categoryId;
       product.active = true;
     }
+    const target: Product = product;
+    if (!target.extras) target.extras = [];
+    entry.extras.forEach((x, i) => {
+      const existing = x.extraId
+        ? target.extras.find((e) => e.id === x.extraId) : undefined;
+      if (existing) {
+        existing.name = x.name; existing.price = x.price;
+        existing.available = x.available; existing.active = true;
+        existing.sortOrder = i;
+      } else {
+        target.extras.push({
+          id: uid(), tenantId, productId: target.id, name: x.name,
+          price: x.price, available: x.available, active: true, sortOrder: i,
+        });
+      }
+    });
     entry.variants.forEach((v, i) => {
       const existing = v.variantId
-        ? product.variants.find((x) => x.id === v.variantId) : undefined;
+        ? target.variants.find((x) => x.id === v.variantId) : undefined;
       if (existing) {
         existing.name = v.name; existing.price = v.price;
         existing.available = v.available; existing.active = true;
         existing.sortOrder = i;
       } else {
-        product.variants.push({
-          id: uid(), tenantId, productId: product.id, name: v.name,
+        target.variants.push({
+          id: uid(), tenantId, productId: target.id, name: v.name,
           price: v.price, available: v.available, active: true, sortOrder: i,
         });
       }

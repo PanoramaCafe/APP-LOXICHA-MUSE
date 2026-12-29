@@ -23,12 +23,12 @@ const PRODUCTS: MarketProduct[] = [
   {
     id: 'p-cafe', storeId: 'store-1', categoryId: null, name: 'Café',
     description: '', kind: 'producto', price: 45, unit: 'pieza', imageUrl: null,
-    available: true, variants: [],
+    available: true, variants: [], extras: [],
   },
   {
     id: 'p-pan', storeId: 'store-1', categoryId: null, name: 'Pan dulce',
     description: '', kind: 'producto', price: 25.5, unit: 'pieza', imageUrl: null,
-    available: true, variants: [],
+    available: true, variants: [], extras: [],
   },
 ];
 
@@ -49,17 +49,17 @@ describe('carrito de la solicitud pública', () => {
     cart = addToCart(cart, 'p-cafe');
     cart = addToCart(cart, 'p-pan');
     expect(cart).toEqual([
-      { productId: 'p-cafe', variantId: null, quantity: 2 },
-      { productId: 'p-pan', variantId: null, quantity: 1 },
+      { productId: 'p-cafe', variantId: null, extraIds: [], quantity: 2 },
+      { productId: 'p-pan', variantId: null, extraIds: [], quantity: 1 },
     ]);
     expect(cartCount(cart)).toBe(3);
     cart = setCartQuantity(cart, 'p-cafe', 0);
-    expect(cart).toEqual([{ productId: 'p-pan', variantId: null, quantity: 1 }]);
+    expect(cart).toEqual([{ productId: 'p-pan', variantId: null, extraIds: [], quantity: 1 }]);
   });
 
   it('acota la cantidad a 99 y las líneas a 30, como la RPC', () => {
     expect(setCartQuantity([{ productId: 'p-cafe', quantity: 98 }], 'p-cafe', 500))
-      .toEqual([{ productId: 'p-cafe', variantId: null, quantity: 99 }]);
+      .toEqual([{ productId: 'p-cafe', variantId: null, extraIds: [], quantity: 99 }]);
     let cart: CartLine[] = [];
     for (let i = 0; i < 35; i += 1) cart = addToCart(cart, `p-${i}`);
     expect(cart).toHaveLength(30);
@@ -67,7 +67,7 @@ describe('carrito de la solicitud pública', () => {
 
   it('total con precios del catálogo publicado, redondeado a centavos', () => {
     expect(cartTotal(
-      [{ productId: 'p-cafe', variantId: null, quantity: 2 }, { productId: 'p-pan', quantity: 1 }],
+      [{ productId: 'p-cafe', variantId: null, extraIds: [], quantity: 2 }, { productId: 'p-pan', quantity: 1 }],
       PRODUCTS,
     )).toBe(115.5);
     expect(cartTotal([{ productId: 'desconocido', quantity: 3 }], PRODUCTS)).toBe(0);

@@ -4,14 +4,16 @@
 // registrado conectado a caja (efectivo exige caja abierta, igual que POS).
 import type { PanelContext as Ctx } from '../../shared/panel';
 import { audit } from '../../application/services';
-import { TRANSITIONS, payOperation, refundOperation, transitionOperation } from '../../domain/operations';
+import { payOperation, refundOperation, transitionOperation } from '../../domain/operations';
 import {
   nowISO, uid, type DB, type Operation, type OperationStatus,
   type PublicPaymentMethod,
 } from '../../domain/types';
 import {
-  businessStatusLabel, businessWhatsAppMessage, FULFILLMENT_LABELS,
-  readyLabel, telLink, whatsappLink,
+  businessStatusLabel, businessWhatsAppMessage, canCancelOrder,
+  canRegisterPayment, canRejectOrder, customerStatusLabel,
+  FULFILLMENT_LABELS, nextOrderAction, orderLineLabel, telLink,
+  whatsappLink,
 } from '../../domain/orderFlow';
 import { scoped } from '../../infrastructure/repository';
 import { Icon } from '../../shared/icons';
@@ -21,7 +23,7 @@ import {
   payOperationRemote, refundOperationRemote, transitionOperationRemote,
   upsertProduct,
 } from './services';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './pedidos.css';
 
 const PAY_METHOD_LABEL: Record<string, string> = {
@@ -55,7 +57,19 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
   const openCash = db.cashSessions.find((s) =>
     s.tenantId === tenant.id && s.branchId === ctx.branchId
     && s.status === 'abierta');
-  const [cart, setCart] = useState<{ productId: string; variantId?: string; quantity: number }[]>([]);
+  const [cart, setCart] = useState<{
+    productId: string; variantId?: string; extraIds: string[];
+    quantity: number; note: string;
+  }[]>([]);
+  const [extrasByProduct, setExtrasByProduct] =
+    useState<Record<string, string[]>>({});
+  const [noteByProduct, setNoteByProduct] =
+    useState<Record<string, string>>({});
+  const focusRef = useRef<HTMLElement | null>(null);
+  const scrolledFocusRef = useRef<string | null>(null);
+  const focusOperationId = ctx.focusOperationId ?? null;
+  const focusedOp = focusOperationId
+    ? ops.find((o) => o.id === focusOperationId) : undefined;
   const [channel, setChannel] = useState('mesa');
   const [table, setTable] = useState('Mesa 1');
   const [customer, setCustomer] = useState('');
@@ -79,21 +93,53 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
     return () => window.clearInterval(timer);
   }, [refreshRemote]);
 
-  const add = (id: string, variantId?: string) => setCart((c) => {
-    const ex = c.find((x) => x.productId === id && x.variantId === variantId);
-    return ex
-      ? c.map((x) => (x.productId === id && x.variantId === variantId
-        ? { ...x, quantity: x.quantity + 1 } : x))
-      : [...c, { productId: id, variantId, quantity: 1 }];
-  });
+  // Alarma → este pedido: desplazar, resaltar y enfocar su detalle.
+  // Si aún no está en los datos cargados, recargar una vez (la alarma
+  // consulta aparte y puede verlo antes que la bandeja).
+  const focusLoaded = Boolean(focusedOp);
+  useEffect(() => {
+    if (!focusOperationId) return;
+    if (!focusLoaded) {
+      void refreshRemote?.();
+      return;
+    }
+    if (scrolledFocusRef.current === focusOperationId) return;
+    const el = focusRef.current;
+    if (el) {
+      scrolledFocusRef.current = focusOperationId;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.focus({ preventScroll: true });
+    }
+  }, [focusOperationId, focusLoaded, refreshRemote]);
+
+  const add = (id: string, variantId?: string) => {
+    const extraIds = [...(extrasByProduct[id] ?? [])].sort();
+    const note = (noteByProduct[id] ?? '').trim().slice(0, 200);
+    const same = (x: typeof cart[number]) => x.productId === id
+      && x.variantId === variantId
+      && [...x.extraIds].sort().join(',') === extraIds.join(',')
+      && x.note === note;
+    setCart((c) => {
+      const ex = c.find(same);
+      return ex
+        ? c.map((x) => (same(x) ? { ...x, quantity: x.quantity + 1 } : x))
+        : [...c, { productId: id, variantId, extraIds, quantity: 1, note }];
+    });
+  };
   const create = () => {
     const items = cart.map((c) => {
       const p = products.find((x) => x.id === c.productId)!;
       const v = c.variantId ? p.variants.find((x) => x.id === c.variantId) : undefined;
+      const extras = c.extraIds
+        .map((id) => (p.extras ?? []).find((e) => e.id === id && e.active))
+        .filter((e): e is NonNullable<typeof e> => !!e)
+        .map((e) => ({ id: e.id, name: e.name, price: e.price }));
       return {
         productId: p.id, name: p.name, quantity: c.quantity,
-        unitPrice: v ? v.price : p.price,
+        unitPrice: Math.round(((v ? v.price : p.price)
+          + extras.reduce((a, e) => a + e.price, 0)) * 100) / 100,
         variantId: v?.id, variantName: v?.name,
+        extras, extraIds: c.extraIds, note: c.note || undefined,
       };
     });
     if (ctx.runRemote) {
@@ -107,6 +153,7 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
           product_id: i.productId, product_name: i.name,
           quantity: i.quantity, unit_price: i.unitPrice,
           variant_id: i.variantId ?? null, variant_name: i.variantName ?? null,
+          extra_ids: i.extraIds, note: i.note ?? '',
         })),
       }), 'Pedido creado en Supabase (solicitado). Acéptalo para enviarlo a cocina.')
         .then((ok) => { if (ok) setCart([]); });
@@ -259,19 +306,6 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
       : `${op.folio} marcado cobrado (${PAY_METHOD_LABEL[method]}, demostración); sin movimiento de caja.`);
   };
 
-  const actionLabel = (op: Operation, to: OperationStatus): string => {
-    switch (to) {
-      case 'confirmada': return 'Aceptar pedido';
-      case 'en_ejecucion': return 'Empezar preparación';
-      case 'lista': return `Marcar listo · ${readyLabel(op.fulfillmentType)}`;
-      case 'finalizada': return 'Entregado';
-      case 'rechazada': return 'Rechazar con motivo';
-      case 'cancelada': return 'Cancelar con motivo';
-      case 'vencida': return 'Marcar vencido';
-      default: return businessStatusLabel(to, op.fulfillmentType);
-    }
-  };
-
   const ago = (iso: string) => {
     const mins = Math.max(0, Math.round((nowMs - new Date(iso).getTime()) / 60000));
     if (mins < 1) return 'recién creado';
@@ -283,6 +317,7 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
   const renderOperation = (op: Operation) => {
     const urgent = op.channel === 'marketplace'
       && op.status === 'solicitada' && !op.acknowledgedAt;
+    const focused = focusOperationId === op.id;
     const call = telLink(op.customerPhone);
     const whats = whatsappLink(
       op.customerPhone, businessWhatsAppMessage(tenant.name, op.folio));
@@ -290,75 +325,155 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
       ? (db.users.find((u) => u.id === op.acknowledgedBy)?.name
         ?? 'una persona del equipo')
       : null;
-    const canPay = op.paymentStatus === 'pendiente'
-      && ['confirmada', 'en_ejecucion', 'lista', 'finalizada']
-        .includes(op.status);
+    const canPay = canRegisterPayment(op.status, op.paymentStatus);
+    const next = nextOrderAction(op.status, op.fulfillmentType);
+    const deliveryText = op.fulfillmentType
+      ? FULFILLMENT_LABELS[op.fulfillmentType]
+      : op.channel === 'mesa' ? `Mesa · ${op.tableLabel}`
+        : op.tableLabel || op.channel;
     return (
-      <article key={op.id} className={`op${urgent ? ' urgent' : ''}`}>
+      <article key={op.id} id={`pedido-${op.id}`}
+        ref={focused ? (el) => { focusRef.current = el; } : undefined}
+        tabIndex={focused ? -1 : undefined}
+        aria-label={`Pedido ${op.folio} de ${op.customerName || 'cliente'}`}
+        className={`op${urgent ? ' urgent' : ''}${focused ? ' focused' : ''}`}>
         <div className="op-head">
           <strong>
-            {op.folio} · {op.customerName}
-            {op.fulfillmentType
-              ? ` · ${FULFILLMENT_LABELS[op.fulfillmentType]}`
-              : ` · ${op.tableLabel}`}
+            {op.folio} · {op.customerName || 'Cliente'} · {deliveryText}
           </strong>
           <span className="kpi" style={{ fontSize: '1.15rem', margin: 0 }}>
             {money(op.total, tenant.currency)}
           </span>
         </div>
+        {focused && (
+          <p className="op-focused-note" role="status">
+            Este es el pedido de la alarma: aquí está su detalle completo y
+            los botones para atenderlo.
+          </p>
+        )}
         {urgent && (
           <p role="alert"><strong>Pedido nuevo sin atender.</strong>{' '}
-            Acéptalo, recházalo o marca «Ya lo estoy atendiendo» para
-            detener la alarma.</p>
+            Acéptalo, recházalo con motivo o marca «Ya lo estoy atendiendo»
+            para detener la alarma.</p>
         )}
-        <p className="small">
-          {op.items.map((i) =>
-            `${i.name}${i.variantName ? ` · ${i.variantName}` : ''} × ${i.quantity}${i.note ? ` (nota: ${i.note})` : ''}`,
-          ).join(' · ') || 'Sin artículos'}
+        <p className="row wrap" style={{ margin: '8px 0' }}>
+          <span className={`status-pill ${op.status}`}>
+            {businessStatusLabel(op.status, op.fulfillmentType)}
+          </span>
+          <span className="muted small">
+            El cliente ve: «{customerStatusLabel(op.status, op.fulfillmentType)}»
+          </span>
+          <span className={`pay-pill ${op.paymentStatus}`}>
+            {op.paymentStatus === 'pagada' ? 'Pagado'
+              : op.paymentStatus === 'reembolsada' ? 'Reembolsado'
+                : 'Pago pendiente'}
+          </span>
         </p>
-        {op.channel === 'marketplace' && (
-          <>
-            <p className="small">
-              <span className="badge">Pedido de cliente</span>{' '}
-              {op.customerName}
-              {op.customerPhone ? ` · ${op.customerPhone}` : ''}
-              {op.requestedPaymentMethod && (
-                <> · Pagará: <strong>{PAY_METHOD_LABEL[op.requestedPaymentMethod]}</strong></>
-              )}
-              {op.fulfillmentType === 'domicilio' && op.deliveryAddress && (
-                <><br />Dirección: <strong>{op.deliveryAddress}</strong>
-                  {op.deliveryReferences
-                    ? ` · Referencias: ${op.deliveryReferences}` : ''}</>
-              )}
-              {op.fulfillmentType === 'comer_dentro' && (
-                <><br />Mesa: <strong>{op.tableLabel || 'por asignar al aceptar'}</strong></>
-              )}
-              <br />
-              <span className="muted">
-                Sin cobro en la app: el pago se registra aquí cuando cobres
-                al entregar. Efectivo exige caja abierta y genera
-                movimiento de caja.
-              </span>
-            </p>
-            {(call || whats) && (
-              <p className="op-contact-actions">
-                {call && <a href={call}>Llamar al cliente</a>}
-                {whats && (
-                  <a href={whats} target="_blank" rel="noreferrer">
-                    WhatsApp al cliente
-                  </a>
-                )}
-              </p>
-            )}
-          </>
+        <h4 className="op-detail-title">Qué pidió</h4>
+        {op.items.length > 0 ? (
+          <ul className="op-items">
+            {op.items.map((i, idx) => (
+              <li key={`${i.productId}-${i.variantId ?? ''}-${idx}`}>
+                <span>
+                  <strong>{i.quantity} × {orderLineLabel(i)}</strong>
+                  {(i.extras ?? []).length > 0 && (
+                    <small>
+                      {' '}({(i.extras ?? []).map((e) =>
+                        `${e.name} +${money(e.price, tenant.currency)}`)
+                        .join(' · ')})
+                    </small>
+                  )}
+                  {i.note && <small className="op-item-note">
+                    Comentario: {i.note}
+                  </small>}
+                </span>
+                <span>
+                  {money(i.unitPrice, tenant.currency)} c/u ·{' '}
+                  <strong>{money(i.quantity * i.unitPrice, tenant.currency)}</strong>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="small" role="alert">
+            Este pedido llegó sin artículos visibles. Recarga la bandeja;
+            si sigue así, contacta al cliente antes de aceptarlo.
+          </p>
         )}
-        {(op.subtotal !== undefined || (op.deliveryFee ?? 0) > 0) && (
+        <dl className="op-detail-grid">
+          <div><dt>Cliente</dt><dd>{op.customerName || 'Sin nombre'}</dd></div>
+          <div>
+            <dt>Teléfono</dt>
+            <dd>{op.customerPhone || 'Sin teléfono registrado'}</dd>
+          </div>
+          <div><dt>Entrega</dt><dd>{deliveryText}</dd></div>
+          {op.fulfillmentType === 'domicilio' && (
+            <div>
+              <dt>Dirección</dt>
+              <dd>
+                {op.deliveryAddress || 'Sin dirección'}
+                {op.deliveryReferences
+                  ? ` · Referencias: ${op.deliveryReferences}` : ''}
+              </dd>
+            </div>
+          )}
+          {op.fulfillmentType === 'comer_dentro' && (
+            <div>
+              <dt>Mesa</dt>
+              <dd>{op.tableLabel || 'Por asignar al aceptar'}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Pago</dt>
+            <dd>
+              {op.requestedPaymentMethod
+                ? PAY_METHOD_LABEL[op.requestedPaymentMethod]
+                : 'Por definir'}
+              {' · '}
+              {op.paymentStatus === 'pagada' ? 'cobrado'
+                : op.paymentStatus === 'reembolsada' ? 'reembolsado'
+                  : 'pendiente de cobro'}
+            </dd>
+          </div>
+          <div><dt>Folio</dt><dd>{op.folio}</dd></div>
+          <div>
+            <dt>Hora</dt>
+            <dd>{fmtDate(op.createdAt)} ({ago(op.createdAt)})</dd>
+          </div>
+          <div>
+            <dt>Subtotal</dt>
+            <dd>{money(op.subtotal ?? op.total, tenant.currency)}</dd>
+          </div>
+          {(op.deliveryFee ?? 0) > 0 && (
+            <div>
+              <dt>Envío</dt>
+              <dd>{money(op.deliveryFee ?? 0, tenant.currency)}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Total</dt>
+            <dd><strong>{money(op.total, tenant.currency)}</strong></dd>
+          </div>
+        </dl>
+        {op.channel === 'marketplace' && (
           <p className="small muted">
-            Subtotal {money(op.subtotal ?? op.total, tenant.currency)}
-            {(op.deliveryFee ?? 0) > 0
-              ? ` · Envío ${money(op.deliveryFee ?? 0, tenant.currency)}`
-              : ''}
-            {' · '}Total {money(op.total, tenant.currency)}
+            Pedido de cliente en línea. Sin cobro en la app: registra el
+            cobro aquí cuando cobres al entregar. Efectivo exige caja
+            abierta y genera movimiento de caja.
+          </p>
+        )}
+        {(call || whats) ? (
+          <p className="op-contact-actions">
+            {call && <a href={call}>Llamar al cliente</a>}
+            {whats && (
+              <a href={whats} target="_blank" rel="noreferrer">
+                WhatsApp al cliente
+              </a>
+            )}
+          </p>
+        ) : op.channel === 'marketplace' && (
+          <p className="small muted">
+            Sin teléfono válido para llamar o mandar WhatsApp.
           </p>
         )}
         {op.statusReason && (
@@ -369,42 +484,56 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
             Atendido por {acknowledgedByName} · {fmtDate(op.acknowledgedAt)}
           </p>
         )}
-        <p className="muted small">Pedido {ago(op.createdAt)} · {fmtDate(op.createdAt)}</p>
-        <p className="row wrap" style={{ margin: '8px 0' }}>
-          <span className={`status-pill ${op.status}`}>
-            {businessStatusLabel(op.status, op.fulfillmentType)}
-          </span>
-          <span className={`pay-pill ${op.paymentStatus}`}>
-            {op.paymentStatus === 'pagada' ? 'Pagado'
-              : op.paymentStatus === 'reembolsada' ? 'Reembolsado'
-                : 'Pago pendiente'}
-          </span>
-        </p>
-        <div className="row wrap">
+        <div className="row wrap op-actions">
           {urgent && (
-            <button type="button" className="primary"
+            <button type="button"
               disabled={!ctx.canDo('operaciones.editar')}
               onClick={() => acknowledge(op)}>
               Ya lo estoy atendiendo
             </button>
           )}
-          {TRANSITIONS[op.status]
-            .filter((to) => to !== 'vencida' || op.channel !== 'marketplace')
-            .map((to) => (
-              <button key={to} type="button"
-                className={to === 'cancelada' || to === 'rechazada' ? 'danger' : ''}
-                disabled={!ctx.canDo('operaciones.editar')}
-                onClick={() => {
-                  if (to === 'rechazada' || to === 'cancelada') {
-                    setPendingReason({ opId: op.id, to });
-                    setReason('');
-                    return;
-                  }
-                  transition(op, to);
-                }}>
-                {actionLabel(op, to)}
-              </button>
-            ))}
+          {next && (
+            <button type="button" className="primary op-next-action"
+              disabled={!ctx.canDo('operaciones.editar')}
+              onClick={() => transition(op, next.to as OperationStatus)}>
+              {next.label}
+            </button>
+          )}
+          {canRejectOrder(op.status) && (
+            <button type="button" className="danger"
+              disabled={!ctx.canDo('operaciones.editar')}
+              onClick={() => {
+                setPendingReason({ opId: op.id, to: 'rechazada' });
+                setReason('');
+              }}>
+              Rechazar con motivo
+            </button>
+          )}
+          {canCancelOrder(op.status) && op.status !== 'solicitada' && (
+            <button type="button" className="danger"
+              disabled={!ctx.canDo('operaciones.editar')}
+              onClick={() => {
+                setPendingReason({ opId: op.id, to: 'cancelada' });
+                setReason('');
+              }}>
+              Cancelar con motivo
+            </button>
+          )}
+          {op.status === 'solicitada' && op.channel !== 'marketplace' && (
+            <button type="button" className="danger"
+              disabled={!ctx.canDo('operaciones.editar')}
+              onClick={() => {
+                setPendingReason({ opId: op.id, to: 'cancelada' });
+                setReason('');
+              }}>
+              Cancelar con motivo
+            </button>
+          )}
+          {!ctx.canDo('operaciones.editar') && next && (
+            <span className="muted small">
+              Tu perfil puede ver el pedido, pero no cambiar su estado.
+            </span>
+          )}
           {op.paymentStatus === 'pagada' && (
             <button type="button" disabled={!ctx.canDo('operaciones.editar')}
               onClick={() => ctx.runRemote
@@ -504,6 +633,13 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
             ? ` · ${incoming.length} nuevo${incoming.length === 1 ? '' : 's'} sin atender`
             : ''}
         </h3>
+        {focusOperationId && !focusedOp && (
+          <p className="notice warn" role="status">
+            Cargando el pedido de la alarma… Si no aparece en unos segundos,
+            toca «Actualizar datos» o revisa tu conexión: el pedido existe
+            en el servidor y la alarma lo seguirá mostrando hasta atenderlo.
+          </p>
+        )}
         {sortedOps.map(renderOperation)}
         {ops.length === 0 && (
           <div className="empty-state">
@@ -517,13 +653,20 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
         <label>Canal<select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="mesa">Mesa / en establecimiento</option><option value="para_llevar">Para llevar</option><option value="mostrador">Mostrador</option></select></label>
         {channel === 'mesa' && <label>Mesa<select value={table} onChange={(e) => setTable(e.target.value)}>{[1, 2, 3, 4, 5, 6].map((n) => <option key={n}>Mesa {n}</option>)}</select></label>}
         <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre (opcional)" /></label>
-        {cart.map((c) => {
+        {cart.map((c, idx) => {
           const p = products.find((x) => x.id === c.productId);
           const v = c.variantId ? p?.variants.find((x) => x.id === c.variantId) : undefined;
+          const extras = (p?.extras ?? []).filter((e) => c.extraIds.includes(e.id));
+          const unit = (v ? v.price : (p?.price ?? 0))
+            + extras.reduce((a, e) => a + e.price, 0);
           return (
-            <p key={`${c.productId}-${c.variantId ?? ''}`}>
-              {p?.name}{v ? ` · ${v.name}` : ''} × {c.quantity}
-              {p ? ` — ${money((v ? v.price : p.price) * c.quantity, tenant.currency)}` : ''}
+            <p key={`${c.productId}-${c.variantId ?? ''}-${c.extraIds.join(',')}-${idx}`}>
+              {p?.name}{v ? ` · ${v.name}` : ''}
+              {extras.length > 0
+                ? ` + ${extras.map((e) => e.name).join(', + ')}` : ''}
+              {' '}× {c.quantity}
+              {c.note ? ` (comentario: ${c.note})` : ''}
+              {p ? ` — ${money(unit * c.quantity, tenant.currency)}` : ''}
             </p>
           );
         })}
@@ -564,6 +707,42 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
                           {v.available ? '' : ' · No disponible'}
                         </button>
                       ))}
+                    </div>
+                  )}
+                  {(p.extras ?? []).some((e) => e.active) && (
+                    <div className="op-menu-extras">
+                      <span className="muted small">
+                        Extras para la próxima unidad de {p.name}:
+                      </span>
+                      {(p.extras ?? []).filter((e) => e.active).map((e) => (
+                        <label key={e.id} className="check">
+                          <input
+                            type="checkbox"
+                            checked={(extrasByProduct[p.id] ?? []).includes(e.id)}
+                            disabled={!e.available || !ctx.canDo('operaciones.editar')}
+                            onChange={() => setExtrasByProduct((current) => {
+                              const list = current[p.id] ?? [];
+                              return {
+                                ...current,
+                                [p.id]: list.includes(e.id)
+                                  ? list.filter((id) => id !== e.id)
+                                  : [...list, e.id],
+                              };
+                            })}
+                          />
+                          {e.name} +{money(e.price, tenant.currency)}
+                          {e.available ? '' : ' · No disponible'}
+                        </label>
+                      ))}
+                      <input
+                        type="text" maxLength={200}
+                        aria-label={`Comentario para ${p.name}`}
+                        placeholder={`Comentario para ${p.name} (opcional)`}
+                        value={noteByProduct[p.id] ?? ''}
+                        onChange={(ev) => setNoteByProduct((current) => ({
+                          ...current, [p.id]: ev.target.value,
+                        }))}
+                      />
                     </div>
                   )}
                 </div>

@@ -34,12 +34,12 @@ const PRODUCTS: MarketProduct[] = [
   {
     id: 'p-cafe', storeId: 'store-1', categoryId: null, name: 'Café',
     description: '', kind: 'producto', price: 45, unit: 'pieza',
-    imageUrl: null, available: true, variants: [],
+    imageUrl: null, available: true, variants: [], extras: [],
   },
   {
     id: 'p-tlayuda', storeId: 'store-1', categoryId: null, name: 'Tlayuda',
     description: '', kind: 'producto', price: 95, unit: 'pieza',
-    imageUrl: null, available: true, variants: [],
+    imageUrl: null, available: true, variants: [], extras: [],
   },
 ];
 

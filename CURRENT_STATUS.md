@@ -1220,3 +1220,13 @@ no se tocó (si está cerrada, sigue cerrada; sin datos reales cargados).
 - Siguiente paso: aplicar 011 a MUSE APP, verificar RLS/RPC con cuentas
   reales, republicar, configurar la entrega de Panorama Café y probar el
   recorrido completo real.
+
+## Actualización 29-dic-2026 (constructor, sin aplicar/republicar)
+
+Menú agrupado con opciones y extras, carrito desplegable y corrección
+del bug Cocina/Pedidos construidos localmente con migración
+`20261229001200_menu_extras.sql` **sin aplicar**. Siguiente paso del
+agente principal: aplicar 012, republicar, importar
+`docs/menus/panorama-cafe-2026-agrupado.csv`, verificar Tortas/cocina y
+ejecutar el script de desactivación de originales. Detalle y límites:
+`docs/MENU_AGRUPADO_EXTRAS.md`.

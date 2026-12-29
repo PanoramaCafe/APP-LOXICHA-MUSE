@@ -53,6 +53,9 @@ function FoodProductCard({ item, demo }: { item: MarketFoodProduct; demo: boolea
         <span className="market-store-meta">
           {store.name} · {sectorLabel(store.sector)}{place ? ` · ${place}` : ''}
           {categoryName ? ` · ${categoryName}` : ''}
+          {product.variants.length > 0
+            ? ` · ${product.variants.length} opciones` : ''}
+          {product.extras.length > 0 ? ' · con extras' : ''}
         </span>
         <div className="food-product-actions">
           <span className="market-price">
@@ -66,10 +69,13 @@ function FoodProductCard({ item, demo }: { item: MarketFoodProduct; demo: boolea
             className="food-add-btn"
             to={`/marketplace/${store.slug}?producto=${encodeURIComponent(product.id)}`}
             aria-label={canOrder
-              ? `Ver y agregar ${product.name} en ${store.name}`
+              ? `Ver opciones y agregar ${product.name} en ${store.name}`
               : `Ver ${product.name} en ${store.name}`}
           >
-            {canOrder ? 'Ver y agregar' : 'Ver en la tienda'}
+            {canOrder
+              ? (product.variants.length > 0 || product.extras.length > 0
+                ? 'Ver opciones y agregar' : 'Ver y agregar')
+              : 'Ver en la tienda'}
           </Link>
         </div>
         {demo && <span className="market-demo-badge">Demostración · producto de ejemplo</span>}

@@ -8,8 +8,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
-  activePromotions, addToCart, canRequestFromStore, cartConflict,
-  cartCount, cartTotal, customerStatusLabel, deliveryFeeFor,
+  activePromotions, canRequestFromStore, cartConflict,
+  cartCount, cartGroupQuantity, cartGroupTotal, cartLineDetails,
+  cartLineKey, cartQuantityOf, cartTotal, customerStatusLabel,
+  deliveryFeeFor, normalizeExtraIds, toggleCartLineExtra,
   demoMarketCatalog, DEMO_MARKET_STORES, fetchMarketCatalog,
   fetchMarketStores, filterMarketStores, FULFILLMENT_LABELS,
   FULFILLMENT_SHORT_LABELS, initialCartForProduct, loadStoredCart,
@@ -18,7 +20,7 @@ import {
   sectorGroup, PAYMENT_METHOD_LABELS, sectorLabel, setCartNote,
   setCartQuantity, submitPublicRequest, validatePublicRequest,
   type CartLine, type FulfillmentType, type MarketCatalog,
-  type MarketProduct, type MarketStore, type PublicPaymentMethod,
+  type MarketStore, type PublicPaymentMethod,
   type PublicRequestResult, type PublicRequestStatus, type StoredCart,
 } from './services';
 import { OrderStatusCard, OrderTracking } from './OrderTracking';
@@ -42,7 +44,7 @@ function friendlyRequestError(error: unknown): string {
   if (/fetch|network|failed/i.test(message)) {
     return 'No se pudo conectar. Revisa tu conexión y vuelve a intentarlo: si el pedido sí llegó, el reintento no lo duplica.';
   }
-  if (/cerrada|no acepta|ya no está disponible|teléfono|nombre|método|cantidad|máximo|varios pedidos|muchos pedidos|variante|Agrega|total del pedido|clave de envío|no está disponible|sucursal|entrega|dirección|mínimo|nota|mesa|referencias/i.test(message)) {
+  if (/cerrada|no acepta|ya no está disponible|teléfono|nombre|método|cantidad|máximo|varios pedidos|muchos pedidos|variante|opción|extra|Agrega|total del pedido|clave de envío|no está disponible|sucursal|entrega|dirección|mínimo|nota|mesa|referencias/i.test(message)) {
     return message;
   }
   return 'No se pudo enviar el pedido. Inténtalo de nuevo; tu carrito se conservó.';
@@ -306,37 +308,31 @@ export function MarketplaceStorePage() {
   return <MarketplaceStoreInner key={slug} slug={slug} />;
 }
 
+/** Stepper «− 0 +» de una opción: al picar + se acumula en el carrito. */
 function QuantityStepper({
-  label, quantity, onChange,
+  label, quantity, onChange, disabled = false,
 }: {
   label: string;
   quantity: number;
   onChange: (quantity: number) => void;
+  disabled?: boolean;
 }) {
-  if (quantity === 0) {
-    return (
-      <button
-        type="button" className="market-add-btn"
-        onClick={() => onChange(1)}
-        aria-label={`Agregar ${label} al pedido`}
-      >
-        Agregar
-      </button>
-    );
-  }
   return (
     <span className="market-stepper" role="group" aria-label={`Cantidad de ${label}`}>
       <button
         type="button" onClick={() => onChange(quantity - 1)}
+        disabled={disabled || quantity <= 0}
         aria-label={`Quitar uno de ${label}`}
       >
         −
       </button>
-      <strong aria-live="polite">{quantity}</strong>
+      <strong aria-live="polite" aria-label={`${quantity} de ${label}`}>
+        {quantity}
+      </strong>
       <button
         type="button" onClick={() => onChange(quantity + 1)}
-        disabled={quantity >= 99}
-        aria-label={`Agregar uno más de ${label}`}
+        disabled={disabled || quantity >= 99}
+        aria-label={`Agregar uno de ${label}`}
       >
         +
       </button>
@@ -372,8 +368,17 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
       ? initialStoredCart.lines : null));
   const [pendingAdd, setPendingAdd] = useState<{
     productId: string; variantId?: string | null; quantity: number;
-    label: string;
+    label: string; extraIds?: string[]; note?: string;
   } | null>(null);
+  // Grupo desplegado (tarjeta compacta) y selección de extras/comentario
+  // por grupo: los extras marcados se aplican a cada unidad que se agrega
+  // con +; en la hoja del carrito se pueden cambiar por línea.
+  const [expandedProductId, setExpandedProductId] =
+    useState<string | null>(requestedProductId);
+  const [groupSelection, setGroupSelection] = useState<
+    Record<string, { extraIds: string[]; comment: string }>
+  >({});
+  const [cartOpen, setCartOpen] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [selectedMethod, setSelectedMethod] = useState<PublicPaymentMethod | ''>('');
@@ -492,20 +497,16 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
     && store.paymentMethods.includes(selectedMethod)
     ? selectedMethod
     : store.paymentMethods[0];
-  const quantityOf = (productId: string, variantId?: string | null): number =>
-    cart.find((l) => l.productId === productId
-      && (l.variantId ?? null) === (variantId ?? null))?.quantity ?? 0;
-  const cartLines = cart
-    .map((line) => {
-      const product = catalog.products.find((p) => p.id === line.productId);
-      const variant = product && line.variantId
-        ? product.variants.find((v) => v.id === line.variantId) : undefined;
-      return { line, product, variant };
-    })
-    .filter((x): x is {
-      line: CartLine; product: MarketProduct;
-      variant: MarketProduct['variants'][number] | undefined;
-    } => !!x.product);
+  const cartLines = cartLineDetails(cart, catalog.products);
+  const selectionOf = (productId: string) =>
+    groupSelection[productId] ?? { extraIds: [], comment: '' };
+  const setSelection = (
+    productId: string,
+    patch: Partial<{ extraIds: string[]; comment: string }>,
+  ) => setGroupSelection((current) => ({
+    ...current,
+    [productId]: { ...selectionOf(productId), ...patch },
+  }));
   const offered = offeredFulfillments(store);
   const fulfillment: FulfillmentType = selectedFulfillment
     && offered.includes(selectedFulfillment)
@@ -520,23 +521,22 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   const changeQuantity = (
     productId: string, variantId: string | null | undefined,
     quantity: number, label: string,
+    extraIds: string[] = [], note = '',
   ) => {
     if (otherCart && cart.length === 0 && quantity > 0) {
-      setPendingAdd({ productId, variantId, quantity, label });
+      setPendingAdd({ productId, variantId, quantity, label, extraIds, note });
       return;
     }
-    setCart((current) => (quantity === 1
-      && !current.some((l) => l.productId === productId
-        && (l.variantId ?? null) === (variantId ?? null))
-      ? addToCart(current, productId, variantId)
-      : setCartQuantity(current, productId, quantity, variantId)));
+    setCart((current) => setCartQuantity(
+      current, productId, quantity, variantId, extraIds, note));
   };
 
   const confirmReplaceCart = () => {
     if (!pendingAdd) return;
     setOtherCart(null);
     setCartState(setCartQuantity(
-      [], pendingAdd.productId, pendingAdd.quantity, pendingAdd.variantId));
+      [], pendingAdd.productId, pendingAdd.quantity, pendingAdd.variantId,
+      pendingAdd.extraIds ?? [], pendingAdd.note ?? ''));
     setPendingAdd(null);
   };
 
@@ -569,15 +569,14 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         contactWhatsapp: store.contactWhatsapp,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        items: cartLines.map(({ line, product, variant }) => ({
-          name: product.name,
-          variantName: variant?.name,
-          note: line.note || undefined,
-          quantity: line.quantity,
-          unitPrice: variant ? variant.price : product.price,
-          lineTotal: Math.round(
-            line.quantity * (variant ? variant.price : product.price) * 100,
-          ) / 100,
+        items: cartLines.map((detail) => ({
+          name: detail.product.name,
+          variantName: detail.variant?.name,
+          extras: detail.extras.map((e) => ({ name: e.name, price: e.price })),
+          note: detail.line.note || undefined,
+          quantity: detail.line.quantity,
+          unitPrice: detail.unitPrice,
+          lineTotal: detail.lineTotal,
         })),
       };
       setConfirmation({
@@ -764,7 +763,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
           <div className="market-contact-actions">
             {(pendingAdd || (requestedProduct && canOrder
               && requestedProduct.available
-              && requestedProduct.variants.length === 0)) && (
+              && requestedProduct.variants.length === 0
+              && requestedProduct.extras.length === 0)) && (
               <button type="button" className="market-primary-btn"
                 onClick={() => {
                   if (pendingAdd) { confirmReplaceCart(); return; }
@@ -772,7 +772,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                     setOtherCart(null);
                     setCartState([{
                       productId: requestedProduct.id,
-                      variantId: null, quantity: 1,
+                      variantId: null, extraIds: [], quantity: 1,
                     }]);
                   }
                 }}>
@@ -817,63 +817,161 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
           <p>Esta tienda todavía no publica su {catalogLabel(store.sector).toLowerCase()}. Visítala en su local para conocer sus productos.</p>
         </section>
       ) : (
-        <section className="market-products" aria-label="Productos">
-          {products.map((product) => (
-            <article key={product.id}
-              className={`market-product-card${product.available ? '' : ' unavailable'}`}>
-              {product.imageUrl ? (
-                <img className="market-product-art" src={product.imageUrl} alt="" loading="lazy" />
-              ) : (
-                <span className="market-product-art initial" aria-hidden="true">
-                  {product.name.trim().charAt(0).toUpperCase()}
-                </span>
-              )}
-              <span className="market-product-body">
-                <strong>{product.name}</strong>
-                {product.description && <small>{product.description}</small>}
-                <span className="market-price">
-                  {product.variants.length > 0
-                    ? `desde ${money(marketFromPrice(product))}`
-                    : money(product.price)}
-                  {product.variants.length === 0 && product.unit && product.unit !== 'pieza'
-                    ? <small> / {product.unit}</small> : null}
-                </span>
-                {!product.available && (
-                  <span className="market-unavailable-badge">No disponible</span>
-                )}
-                {product.available && product.variants.length > 0 && (
-                  <span className="market-variants">
-                    {product.variants.map((variant) => (
-                      <span key={variant.id}
-                        className={`market-variant-row${variant.available ? '' : ' unavailable'}`}>
-                        <span className="market-variant-info">
-                          {variant.name} · <strong>{money(variant.price)}</strong>
-                          {!variant.available && <small> No disponible</small>}
+        <section className="market-products" aria-label="Menú por grupos">
+          {products.map((product) => {
+            const expanded = expandedProductId === product.id;
+            const selection = selectionOf(product.id);
+            const inCart = cartGroupQuantity(cart, product.id);
+            const groupTotal = cartGroupTotal(cart, catalog.products, product.id);
+            const options = product.variants.length > 0
+              ? product.variants.map((v) => ({
+                id: v.id as string | null, name: v.name,
+                price: v.price, available: v.available,
+              }))
+              : [{
+                id: null as string | null, name: product.name,
+                price: product.price, available: product.available,
+              }];
+            return (
+              <article key={product.id} id={`grupo-${product.id}`}
+                className={`market-product-card market-group-card${product.available ? '' : ' unavailable'}${expanded ? ' expanded' : ''}`}>
+                <button
+                  type="button" className="market-group-head"
+                  aria-expanded={expanded}
+                  aria-controls={`grupo-detalle-${product.id}`}
+                  onClick={() => setExpandedProductId(
+                    expanded ? null : product.id)}
+                >
+                  {product.imageUrl ? (
+                    <img className="market-product-art" src={product.imageUrl} alt="" loading="lazy" />
+                  ) : (
+                    <span className="market-product-art initial" aria-hidden="true">
+                      {product.name.trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="market-product-body">
+                    <strong>{product.name}</strong>
+                    {product.description && <small>{product.description}</small>}
+                    <span className="market-price">
+                      {product.variants.length > 0
+                        ? `desde ${money(marketFromPrice(product))}`
+                        : money(product.price)}
+                      {product.variants.length === 0 && product.unit && product.unit !== 'pieza'
+                        ? <small> / {product.unit}</small> : null}
+                    </span>
+                    <span className="market-group-meta">
+                      {product.variants.length > 0
+                        ? `${product.variants.length} opciones`
+                        : '1 opción'}
+                      {product.extras.length > 0
+                        ? ` · extras desde +${money(Math.min(...product.extras.map((e) => e.price)))}`
+                        : ''}
+                      {!product.available && (
+                        <span className="market-unavailable-badge"> No disponible</span>
+                      )}
+                      {inCart > 0 && (
+                        <span className="market-in-cart-badge">
+                          {' '}· {inCart} en tu pedido · {money(groupTotal)}
                         </span>
-                        {canOrder && variant.available && (
-                          <QuantityStepper
-                            label={`${product.name}, ${variant.name}`}
-                            quantity={quantityOf(product.id, variant.id)}
-                            onChange={(qty) => changeQuantity(
-                            product.id, variant.id, qty,
-                            `${product.name} · ${variant.name}`)}
-                          />
-                        )}
-                      </span>
-                    ))}
+                      )}
+                    </span>
                   </span>
+                  <span className="market-group-chevron" aria-hidden="true">
+                    {expanded ? '▴' : '▾'}
+                  </span>
+                </button>
+                {expanded && (
+                  <div className="market-group-detail"
+                    id={`grupo-detalle-${product.id}`}>
+                    {!canOrder && (
+                      <p className="market-note">
+                        Puedes ver opciones y precios; los pedidos se envían
+                        cuando la tienda acepte pedidos en línea.
+                      </p>
+                    )}
+                    <ul className="market-option-list">
+                      {options.map((option) => {
+                        const qty = cartQuantityOf(
+                          cart, product.id, option.id, selection.extraIds);
+                        const label = product.variants.length > 0
+                          ? `${product.name} · ${option.name}` : product.name;
+                        return (
+                          <li key={option.id ?? 'simple'}
+                            className={`market-option-row${option.available ? '' : ' unavailable'}`}>
+                            <span className="market-option-info">
+                              <span>{option.name}</span>
+                              <strong>{money(option.price)}</strong>
+                              {!option.available && <small>No disponible</small>}
+                            </span>
+                            {canOrder && (
+                              <QuantityStepper
+                                label={label}
+                                quantity={qty}
+                                disabled={!product.available || !option.available}
+                                onChange={(next) => changeQuantity(
+                                  product.id, option.id, next, label,
+                                  selection.extraIds, selection.comment)}
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {product.extras.length > 0 && (
+                      <fieldset className="market-extras">
+                        <legend>Extras (precio adicional por unidad)</legend>
+                        <p className="market-extras-help">
+                          Marca los extras y luego toca + en la opción: se
+                          aplican a cada unidad que agregues. En tu carrito
+                          puedes cambiarlos por línea.
+                        </p>
+                        {product.extras.map((extra) => {
+                          const checked = selection.extraIds.includes(extra.id);
+                          return (
+                            <label key={extra.id}
+                              className={`market-extra-row${extra.available ? '' : ' unavailable'}`}>
+                              <input
+                                type="checkbox" checked={checked}
+                                disabled={!canOrder || !extra.available}
+                                onChange={() => setSelection(product.id, {
+                                  extraIds: normalizeExtraIds(checked
+                                    ? selection.extraIds.filter(
+                                      (id) => id !== extra.id)
+                                    : [...selection.extraIds, extra.id]),
+                                })}
+                              />
+                              <span>{extra.name}</span>
+                              <strong>+{money(extra.price)}</strong>
+                              {!extra.available && <small>No disponible</small>}
+                            </label>
+                          );
+                        })}
+                      </fieldset>
+                    )}
+                    {canOrder && product.available && (
+                      <label className="market-group-comment">
+                        Comentarios para {product.name} (opcional)
+                        <input
+                          type="text" value={selection.comment} maxLength={200}
+                          placeholder="Ej. sin cebolla, bien dorada…"
+                          onChange={(e) => setSelection(product.id, {
+                            comment: e.target.value,
+                          })}
+                        />
+                      </label>
+                    )}
+                    {inCart > 0 && (
+                      <p className="market-group-total" role="status">
+                        En tu pedido: {inCart}{' '}
+                        {inCart === 1 ? 'unidad' : 'unidades'} de{' '}
+                        {product.name} · {money(groupTotal)}
+                      </p>
+                    )}
+                  </div>
                 )}
-                {canOrder && product.available && product.variants.length === 0 && (
-                  <QuantityStepper
-                    label={product.name}
-                    quantity={quantityOf(product.id)}
-                    onChange={(qty) => changeQuantity(
-                      product.id, null, qty, product.name)}
-                  />
-                )}
-              </span>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </section>
       )}
 
@@ -894,36 +992,62 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
           ) : (
             <>
               <ul className="market-cart-lines">
-                {cartLines.map(({ line, product, variant }) => {
-                  const unitPrice = variant ? variant.price : product.price;
-                  const lineLabel = variant
-                    ? `${product.name} · ${variant.name}` : product.name;
+                {cartLines.map((detail) => {
+                  const { line, product } = detail;
                   return (
-                    <li key={`${line.productId}-${line.variantId ?? ''}`}>
+                    <li key={cartLineKey(line)}>
                       <span className="market-cart-line-body">
-                        <strong>{lineLabel}</strong>
-                        <small>{money(unitPrice)} c/u</small>
+                        <strong>{detail.label}</strong>
+                        <small>
+                          {money(detail.optionPrice)}
+                          {detail.extrasPrice > 0
+                            ? ` + extras ${money(detail.extrasPrice)}` : ''}
+                          {' = '}{money(detail.unitPrice)} c/u
+                        </small>
+                        {product.extras.length > 0 && (
+                          <span className="market-line-extras">
+                            {product.extras.map((extra) => (
+                              <label key={extra.id}>
+                                <input
+                                  type="checkbox"
+                                  checked={normalizeExtraIds(line.extraIds)
+                                    .includes(extra.id)}
+                                  disabled={!extra.available
+                                    && !normalizeExtraIds(line.extraIds)
+                                      .includes(extra.id)}
+                                  onChange={() => setCart((current) =>
+                                    toggleCartLineExtra(
+                                      current, cartLineKey(line), extra.id))}
+                                />
+                                {extra.name} +{money(extra.price)}
+                                {!extra.available ? ' (no disponible)' : ''}
+                              </label>
+                            ))}
+                          </span>
+                        )}
                         <label className="market-line-note">
                           <span className="sr-only">
-                            Nota para {lineLabel}
+                            Comentario para {detail.label}
                           </span>
                           <input
                             type="text" value={line.note ?? ''}
                             maxLength={200}
-                            placeholder="Nota: sin cebolla, término medio…"
+                            placeholder="Comentario: sin cebolla, término medio…"
                             onChange={(e) => setCart((current) =>
                               setCartNote(current, product.id,
-                                e.target.value, line.variantId))}
+                                e.target.value, line.variantId,
+                                line.extraIds ?? []))}
                           />
                         </label>
                       </span>
                       <QuantityStepper
-                        label={lineLabel}
+                        label={detail.label}
                         quantity={line.quantity}
                         onChange={(qty) => setCart((current) =>
-                          setCartQuantity(current, product.id, qty, line.variantId))}
+                          setCartQuantity(current, product.id, qty,
+                            line.variantId, line.extraIds ?? []))}
                       />
-                      <strong>{money(unitPrice * line.quantity)}</strong>
+                      <strong>{money(detail.lineTotal)}</strong>
                     </li>
                   );
                 })}
@@ -1182,10 +1306,94 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
       </section>
 
       {canOrder && !confirmation && cartCount(cart) > 0 && (
-        <a className="market-cart-bar" href="#pedido">
-          <span>{cartCount(cart)} {cartCount(cart) === 1 ? 'producto' : 'productos'}</span>
-          <strong>Ver pedido · {money(total)}</strong>
-        </a>
+        <>
+          <div className="market-cart-spacer" aria-hidden="true" />
+          <section
+            className={`market-cart-sheet${cartOpen ? ' open' : ''}`}
+            aria-label="Carrito de tu pedido"
+            onKeyDown={(e) => { if (e.key === 'Escape') setCartOpen(false); }}
+          >
+            <button
+              type="button" className="market-cart-bar"
+              aria-expanded={cartOpen}
+              aria-controls="market-cart-sheet-body"
+              onClick={() => setCartOpen(!cartOpen)}
+            >
+              <span>
+                {cartOpen ? 'Minimizar carrito' : 'Ver carrito'} ·{' '}
+                {cartCount(cart)}{' '}
+                {cartCount(cart) === 1 ? 'producto' : 'productos'}
+              </span>
+              <strong>{money(subtotal)}</strong>
+              <span aria-hidden="true">{cartOpen ? '▾' : '▴'}</span>
+            </button>
+            {cartOpen && (
+              <div className="market-cart-sheet-body"
+                id="market-cart-sheet-body">
+                <ul className="market-cart-lines">
+                  {cartLines.map((detail) => {
+                    const { line, product } = detail;
+                    return (
+                      <li key={cartLineKey(line)}>
+                        <span className="market-cart-line-body">
+                          <strong>{detail.label}</strong>
+                          <small>{money(detail.unitPrice)} c/u</small>
+                          {line.note?.trim() && (
+                            <small>Comentario: {line.note}</small>
+                          )}
+                        </span>
+                        <QuantityStepper
+                          label={detail.label}
+                          quantity={line.quantity}
+                          onChange={(qty) => setCart((current) =>
+                            setCartQuantity(current, product.id, qty,
+                              line.variantId, line.extraIds ?? []))}
+                        />
+                        <strong>{money(detail.lineTotal)}</strong>
+                        <button
+                          type="button" className="market-remove-line"
+                          aria-label={`Quitar ${detail.label} del carrito`}
+                          onClick={() => setCart((current) =>
+                            setCartQuantity(current, product.id, 0,
+                              line.variantId, line.extraIds ?? []))}
+                        >
+                          Quitar
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <dl className="market-confirmation-data market-order-summary">
+                  <div>
+                    <dt>Subtotal</dt><dd>{money(subtotal)}</dd>
+                  </div>
+                  <div>
+                    <dt>Envío</dt>
+                    <dd>{fulfillment === 'domicilio'
+                      ? money(fee) : 'Sin costo / por elegir'}</dd>
+                  </div>
+                  <div className="market-summary-total">
+                    <dt>Total</dt><dd>{money(total)}</dd>
+                  </div>
+                </dl>
+                <div className="market-cart-sheet-actions">
+                  <button
+                    type="button" className="market-secondary-btn"
+                    onClick={() => setCartOpen(false)}
+                  >
+                    Seguir viendo el menú
+                  </button>
+                  <a
+                    className="market-primary-btn" href="#pedido"
+                    onClick={() => setCartOpen(false)}
+                  >
+                    Terminar pedido · {money(total)}
+                  </a>
+                </div>
+              </div>
+            )}
+          </section>
+        </>
       )}
     </main>
   );
