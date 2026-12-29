@@ -959,3 +959,4 @@ reales (owner/admin/staff/platform admin/anónimo).
 - Las 5 migraciones del esquema nuevo se aplicaron automáticamente vía Management API con el token guardado en Secure Vault. Verificación: **32 tablas públicas, 61 políticas RLS**.
 - URL pública: https://dgqghpudosrnvamvwets.supabase.co — la clave pública quedó en `.env.local` local (fuera de Git).
 - Pendiente: crear el primer usuario (confirmación por correo activa), dar de alta Panorama Café y pruebas por rol con cuentas reales. El intento de registro de prueba por API expiró por tiempo de espera; no se confirmó si ese usuario de prueba se creó.
+- Primer usuario creado por Jordy y confirmado en Auth. Se dio de alta **Panorama Café** (`panorama-cafe`) con Jordy como owner, sucursal Principal, suscripción trial y 5 módulos activos, usando la RPC `create_store_with_owner`.
