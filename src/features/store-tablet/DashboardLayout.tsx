@@ -3,13 +3,15 @@ import { useState } from "react";
 import PanelApp, { type PanelTabKey } from "../../presentation/PanelApp";
 import { Icon } from "../../shared/icons";
 import { panelModuleById } from "../../modules/registry";
-import type { PanelModuleDef } from "../../shared/panel";
+import { moduleLabel, moduleShortLabel, type PanelModuleDef } from "../../shared/panel";
 
 export type PanelTab = PanelTabKey;
 
 interface DashboardLayoutProps {
   storeId: string;
   storeName: string;
+  /** Giro de la tienda: decide «Menú» vs «Catálogo» en la navegación. */
+  storeSector?: string;
   accentColor?: string | null;
   userId: string;
   userEmail: string;
@@ -41,6 +43,7 @@ const ROLE_LABEL: Record<DashboardLayoutProps["userRole"], string> = {
 export function DashboardLayout({
   storeId,
   storeName,
+  storeSector = "",
   accentColor,
   userId,
   userEmail,
@@ -112,7 +115,7 @@ export function DashboardLayout({
               onClick={() => goTo(item.id)}
             >
               <span className="nav-ico"><Icon name={item.icon} size={20} /></span>
-              {item.label}
+              {moduleLabel(item, storeSector)}
             </button>
           ))}
         </nav>
@@ -127,7 +130,7 @@ export function DashboardLayout({
         <header className="dashboard-header">
           <div>
             <span className="dashboard-header-caption">{storeName}</span>
-            <h1>{activeItem?.label ?? "Panel"}</h1>
+            <h1>{activeItem ? moduleLabel(activeItem, storeSector) : "Panel"}</h1>
           </div>
           <div className="dashboard-account">
             <div className="dashboard-account-info">
@@ -171,7 +174,7 @@ export function DashboardLayout({
             onClick={() => goTo(item.id)}
           >
             <Icon name={item.icon} size={22} />
-            {item.shortLabel}
+            {moduleShortLabel(item, storeSector)}
           </button>
         ))}
         <button
@@ -207,7 +210,7 @@ export function DashboardLayout({
                   onClick={() => goTo(item.id)}
                 >
                   <Icon name={item.icon} size={20} />
-                  {item.label}
+                  {moduleLabel(item, storeSector)}
                 </button>
               ))}
             </div>

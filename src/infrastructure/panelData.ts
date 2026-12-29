@@ -242,7 +242,18 @@ export function mapStorePanelToDb(
       unit: p.unit,
       available: p.is_available,
       active: p.is_active,
-      variants: '',
+      imageUrl: p.image_url ?? undefined,
+      // Precio final = base + delta guardado (la UI nunca ve el delta).
+      variants: (data.productVariants ?? [])
+        .filter((v) => v.product_id === p.id)
+        .map((v) => ({
+          id: v.id, tenantId: store.id, productId: p.id, name: v.name,
+          price: Math.round((num(p.price) + num(v.price_delta)) * 100) / 100,
+          available: v.is_available ?? true, active: v.is_active,
+          sortOrder: v.sort_order ?? 0,
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder
+          || a.name.localeCompare(b.name, 'es')),
     })),
     customers: data.customers.map((c) => ({
       id: c.id, tenantId: store.id, name: c.name, phone: c.phone ?? '',

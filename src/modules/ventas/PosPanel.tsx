@@ -17,7 +17,8 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
   const products = scoped(db, user, tenant.id, db.products).filter((p) => p.active && p.available);
   const customers = scoped(db, user, tenant.id, db.customers).filter((c) => c.active);
   const sales = scoped(db, user, tenant.id, db.sales);
-  const [cart, setCart] = useState<{ productId: string; quantity: number }[]>([]);
+  const [cart, setCart] = useState<{ productId: string; variantId?: string; quantity: number }[]>([]);
+  const [choosing, setChoosing] = useState<string | null>(null); // producto esperando variante
   const [discount, setDiscount] = useState(0);
   const [method, setMethod] = useState<Sale['paymentMethod']>('efectivo');
   const [customerId, setCustomerId] = useState('');
@@ -28,10 +29,31 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
   const visibleProducts = products.filter((x) =>
     (!categoryId || x.categoryId === categoryId)
     && x.name.toLocaleLowerCase('es-MX').includes(search.trim().toLocaleLowerCase('es-MX')));
-  const items = cart.map((c) => { const p = products.find((x) => x.id === c.productId)!; return { productId: p.id, name: p.name, quantity: c.quantity, unitPrice: p.price }; });
+  const items = cart.map((c) => {
+    const p = products.find((x) => x.id === c.productId)!;
+    const v = c.variantId ? p.variants.find((x) => x.id === c.variantId) : undefined;
+    return {
+      productId: p.id, name: p.name, quantity: c.quantity,
+      unitPrice: v ? v.price : p.price,
+      variantId: v?.id, variantName: v?.name,
+    };
+  });
   const subtotal = items.reduce((a, i) => a + i.quantity * i.unitPrice, 0);
   const total = Math.max(0, subtotal - discount) * (1 + tenant.taxRate);
-  const add = (id: string) => setCart((c) => { const ex = c.find((x) => x.productId === id); return ex ? c.map((x) => x.productId === id ? { ...x, quantity: x.quantity + 1 } : x) : [...c, { productId: id, quantity: 1 }]; });
+  const add = (id: string, variantId?: string) => setCart((c) => {
+    const ex = c.find((x) => x.productId === id && x.variantId === variantId);
+    return ex
+      ? c.map((x) => (x.productId === id && x.variantId === variantId
+        ? { ...x, quantity: x.quantity + 1 } : x))
+      : [...c, { productId: id, variantId, quantity: 1 }];
+  });
+  const tapProduct = (id: string) => {
+    const p = products.find((x) => x.id === id)!;
+    if (p.variants.some((v) => v.active)) setChoosing(id);
+    else add(id);
+  };
+  const choosingProduct = choosing
+    ? products.find((x) => x.id === choosing) : undefined;
   const confirm = () => {
     if (ctx.runRemote) {
       const run = ctx.runRemote;
@@ -41,7 +63,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
         const ok = await run(async () => {
           result = await confirmSale({
             storeId: tenant.id, branchId: ctx.branchId,
-            items: cartItems.map((i) => ({ product_id: i.productId, quantity: i.quantity })),
+            items: cartItems.map((i) => ({ product_id: i.productId, variant_id: i.variantId ?? null, quantity: i.quantity })),
             discount, paymentMethod: method,
             idempotencyKey: uid(), customerId: customerId || undefined,
           });
@@ -87,11 +109,18 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
           )}
           {visibleProducts.length > 0 ? (
             <div className="product-grid">{visibleProducts.map((x) => {
-              const inCart = cart.find((c) => c.productId === x.id)?.quantity ?? 0;
+              const inCart = cart.filter((c) => c.productId === x.id)
+                .reduce((a, c) => a + c.quantity, 0);
+              const variants = x.variants.filter((v) => v.active);
+              const from = variants.filter((v) => v.available).length > 0
+                ? Math.min(...variants.filter((v) => v.available).map((v) => v.price))
+                : x.price;
               return (
-                <button key={x.id} type="button" className="product-btn" onClick={() => add(x.id)}
+                <button key={x.id} type="button" className="product-btn" onClick={() => tapProduct(x.id)}
                   disabled={!ctx.canDo('ventas.crear')}
-                  aria-label={`Agregar ${x.name}, ${money(x.price, tenant.currency)}`}>
+                  aria-label={variants.length > 0
+                    ? `Elegir variante de ${x.name}, desde ${money(from, tenant.currency)}`
+                    : `Agregar ${x.name}, ${money(x.price, tenant.currency)}`}>
                   {inCart > 0 && <span className="p-in-cart" aria-label={`${inCart} en el carrito`}>{inCart}</span>}
                   <span className="p-visual" aria-hidden="true">{x.name.trim().charAt(0).toLocaleUpperCase('es-MX')}</span>
                   <span className="p-body">
@@ -99,7 +128,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
                     <span className={`p-stock${x.kind === 'producto' && x.stock <= x.minStock ? ' low' : ''}`}>
                       {x.kind === 'producto' ? (x.stock <= 0 ? 'Sin existencias' : `Quedan ${x.stock} ${x.unit}`) : 'Servicio'}
                     </span>
-                    <span className="p-price">{money(x.price, tenant.currency)}</span>
+                    <span className="p-price">{variants.length > 0 ? `desde ${money(from, tenant.currency)}` : money(x.price, tenant.currency)}</span>
                   </span>
                   <span className="p-add" aria-hidden="true">+</span>
                 </button>
@@ -110,24 +139,40 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
               <span className="empty-ico"><Icon name="productos" size={36} /></span>
               <strong>{products.length === 0 ? 'Aún no hay productos para vender' : 'Ningún producto coincide'}</strong>
               <p>{products.length === 0
-                ? 'Agrega tu primer producto en el módulo Productos y aparecerá aquí para venderlo.'
+                ? 'Agrega tu primer producto en Menú / Catálogo y aparecerá aquí para venderlo.'
                 : 'Prueba con otro nombre o elige la categoría "Todo".'}</p>
+            </div>
+          )}
+          {choosingProduct && (
+            <div className="variant-chooser" role="group"
+              aria-label={`Variantes de ${choosingProduct.name}`}>
+              <strong>{choosingProduct.name} — elige variante</strong>
+              <div className="row wrap">
+                {choosingProduct.variants.filter((v) => v.active).map((v) => (
+                  <button key={v.id} type="button" disabled={!v.available}
+                    onClick={() => { add(choosingProduct.id, v.id); setChoosing(null); }}>
+                    {v.name} · {money(v.price, tenant.currency)}
+                    {v.available ? '' : ' · No disponible'}
+                  </button>
+                ))}
+                <button type="button" onClick={() => setChoosing(null)}>Cancelar</button>
+              </div>
             </div>
           )}
         </div>
         <div className="card cart-card" id="pos-cart">
           <h3>Carrito {items.length > 0 && <span className="badge ok">{items.reduce((a, i) => a + i.quantity, 0)} artículos</span>}</h3>
           {items.map((i) => (
-            <div key={i.productId} className="cart-item">
+            <div key={`${i.productId}-${i.variantId ?? ''}`} className="cart-item">
               <div className="ci-info">
-                <div className="ci-name">{i.name}</div>
+                <div className="ci-name">{i.name}{i.variantName ? ` · ${i.variantName}` : ''}</div>
                 <div className="ci-unit">{money(i.unitPrice, tenant.currency)} c/u</div>
               </div>
               <span className="qty-control">
-                <button type="button" aria-label={`Quitar uno de ${i.name}`}
-                  onClick={() => setCart((c) => c.map((x) => x.productId === i.productId ? { ...x, quantity: x.quantity - 1 } : x).filter((x) => x.quantity > 0))}>−</button>
+                <button type="button" aria-label={`Quitar uno de ${i.name}${i.variantName ? ` ${i.variantName}` : ''}`}
+                  onClick={() => setCart((c) => c.map((x) => x.productId === i.productId && x.variantId === i.variantId ? { ...x, quantity: x.quantity - 1 } : x).filter((x) => x.quantity > 0))}>−</button>
                 <span className="qty-value" aria-label={`Cantidad: ${i.quantity}`}>{i.quantity}</span>
-                <button type="button" aria-label={`Agregar uno más de ${i.name}`} onClick={() => add(i.productId)}>+</button>
+                <button type="button" aria-label={`Agregar uno más de ${i.name}${i.variantName ? ` ${i.variantName}` : ''}`} onClick={() => add(i.productId, i.variantId)}>+</button>
               </span>
               <span className="ci-total">{money(i.quantity * i.unitPrice, tenant.currency)}</span>
             </div>
@@ -187,7 +232,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
       {ticket && (
         <div className="card ticket" id="ticket"><h3>Ticket {ticket.folio} — {tenant.name}</h3>
           <p className="small">{fmtDate(ticket.createdAt)} · Pago: {ticket.paymentMethod}</p>
-          {ticket.items.map((i) => <div key={i.productId} className="row spread"><span>{i.name} × {i.quantity}</span><span>{money(i.quantity * i.unitPrice, tenant.currency)}</span></div>)}
+          {ticket.items.map((i) => <div key={`${i.productId}-${i.variantId ?? ''}`} className="row spread"><span>{i.name}{i.variantName ? ` · ${i.variantName}` : ''} × {i.quantity}</span><span>{money(i.quantity * i.unitPrice, tenant.currency)}</span></div>)}
           <p>Subtotal {money(ticket.subtotal, tenant.currency)} · Descuento {money(ticket.discount, tenant.currency)} · Impuesto {money(ticket.tax, tenant.currency)}</p>
           <p><strong>Total {money(ticket.total, tenant.currency)}</strong></p>
           <button onClick={() => window.print()}>Imprimir ticket (navegador)</button>

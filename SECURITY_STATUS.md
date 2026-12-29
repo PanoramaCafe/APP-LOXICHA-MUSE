@@ -766,3 +766,28 @@ La auditoría podrá considerarse cerrada cuando:
   marketplace sigue usable sin cuenta. Probado en Postgres embebido
   (`supabase/tests/personas_tests.sql`); pendiente verificar en el
   proyecto real tras aplicar la migración. Seguridad sigue sin certificar.
+
+## 29-dic-2026 — Menú/Catálogo y variantes (migración 010, sin aplicar aún)
+
+- `anon` sigue sin acceso a tablas base (incluida `product_variants`,
+  probado en SQL embebido). Nueva vista curada
+  `marketplace_product_variants`: solo id, producto, tienda, nombre,
+  precio final, disponibilidad y orden; sin SKU/costo/stock.
+  `marketplace_products` expone además `is_available` e incluye productos
+  activos no disponibles para mostrarlos atenuados; pedirlos lo rechaza
+  la RPC. Sigue sin exponerse costo, stock, SKU ni datos internos.
+- Precios siempre desde la base: solicitud pública y POS aceptan
+  `variant_id` opcional, validan que la variante pertenezca al producto y
+  a la tienda y que producto y variante estén disponibles, y cobran
+  base+delta de BD (precios enviados por el cliente se ignoran, probado).
+  Producto con variantes sin variante elegida se rechaza en ambos flujos.
+- Guardar/importar catálogo exige `products.write` en servidor (RPC
+  `save_catalog_product`/`import_catalog`, security definer con
+  search_path fijo, validación de pertenencia a la tienda y precios);
+  staff sin ese permiso es rechazado (probado). Importar nunca borra.
+  Auditoría: triggers nuevos en categorías/variantes + registro de
+  importación; productos ya auditaban.
+- FK compuesta `(variant_id, store_id)` en `operation_items` impide
+  líneas con variante de otra tienda; snapshot de nombre para historial.
+- Pendiente: aplicar 010 al proyecto real y verificar con cuentas
+  owner/staff/cliente/anon contra PostgREST. Seguridad sigue sin certificar.

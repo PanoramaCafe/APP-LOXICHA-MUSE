@@ -1,107 +1,598 @@
-// Módulo «productos» del panel (extraído de PanelApp.tsx en la
-// modularización del Bloque B, sin cambiar comportamiento).
-// Solo se importa desde el index público del módulo; ver
-// docs/ARQUITECTURA_MODULAR.md.
+// Módulo Menú/Catálogo del panel: lista por categorías con buscador,
+// interruptor Disponible/No disponible por producto y por variante, editor
+// con variantes de precio final propio e importar/exportar CSV.
+// «Menú» para giros de comida y «Catálogo» para otros (shared/catalogLabels).
+// Real: Supabase vía services.ts (RLS + RPC); demo: ctx.mutate etiquetada.
 import type { PanelContext as Ctx } from '../../shared/panel';
 import { audit } from '../../application/services';
 import { uid, type Product } from '../../domain/types';
 import { scoped } from '../../infrastructure/repository';
 import { Icon } from '../../shared/icons';
 import { money } from '../../shared/panel';
-import { adjustInventoryRemote, upsertCategory, upsertProduct } from './services';
-import { useState } from 'react';
+import { catalogItemLabel, catalogLabel, isFoodSector } from '../../shared/catalogLabels';
+import {
+  activeVariants, applyImportPlanDemo, CSV_TEMPLATE, exportCatalogCsv,
+  fromPrice, hasVariants, importSummaryText, normalizeName, parseImportCsv,
+  planImport, type ImportPlan, type ParsedImport,
+} from './catalogo';
+import {
+  adjustInventoryRemote, importCatalog, saveCatalogProduct, upsertCategory,
+  upsertProduct, upsertProductVariant,
+} from './services';
+import { useMemo, useRef, useState } from 'react';
+import './productos.css';
+
+interface VariantRow { id?: string; name: string; price: string; available: boolean }
+
+const downloadCsv = (filename: string, content: string) => {
+  const blob = new Blob([`\uFEFF${content}`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+};
+
+/** Interruptor grande y táctil: siempre dice «Disponible» o «No disponible». */
+export function AvailabilitySwitch({ available, label, disabled, onToggle }: {
+  available: boolean; label: string; disabled?: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button type="button" role="switch" aria-checked={available}
+      aria-label={`${label}: ${available ? 'disponible' : 'no disponible'}. Toca para cambiar.`}
+      className={`avail-switch ${available ? 'on' : 'off'}`}
+      disabled={disabled} onClick={onToggle}>
+      <span className="avail-track" aria-hidden="true"><span className="avail-thumb" /></span>
+      <span className="avail-text">{available ? 'Disponible' : 'No disponible'}</span>
+    </button>
+  );
+}
 
 export function ProductosPanel({ ctx }: { ctx: Ctx }) {
   const { db, tenant } = ctx;
   const user = db.users.find((u) => u.id === ctx.userId)!;
   const products = scoped(db, user, tenant.id, db.products);
   const categories = scoped(db, user, tenant.id, db.categories);
-  const [editing, setEditing] = useState<Product | null>(null);
+  const label = catalogLabel(tenant.sector);
+  const food = isFoodSector(tenant.sector);
   const canEdit = ctx.canDo('productos.editar');
+  const [search, setSearch] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [variantRows, setVariantRows] = useState<VariantRow[]>([]);
+  const [importState, setImportState] = useState<{
+    fileName: string; parsed: ParsedImport; plan: ImportPlan;
+  } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const visible = useMemo(() => {
+    const q = normalizeName(search);
+    return products.filter((p) =>
+      (!categoryId || p.categoryId === categoryId)
+      && (!q || normalizeName(`${p.name} ${p.description} ${
+        activeVariants(p).map((v) => v.name).join(' ')}`).includes(q)));
+  }, [products, search, categoryId]);
+  const grouped = useMemo(() => {
+    const groups = categories.filter((c) => c.active).map((c) => ({
+      category: c,
+      items: visible.filter((p) => p.categoryId === c.id),
+    })).filter((g) => g.items.length > 0);
+    const orphans = visible.filter(
+      (p) => !categories.some((c) => c.id === p.categoryId && c.active));
+    if (orphans.length > 0) {
+      groups.push({
+        category: { id: '', tenantId: tenant.id, name: 'Sin categoría', active: true },
+        items: orphans,
+      });
+    }
+    return groups;
+  }, [visible, categories, tenant.id]);
+
+  const openEditor = (product: Product | null) => {
+    setEditing(product);
+    setCreating(!product);
+    setVariantRows(product
+      ? activeVariants(product).map((v) => ({
+        id: v.id, name: v.name, price: String(v.price), available: v.available,
+      }))
+      : []);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const closeEditor = () => { setEditing(null); setCreating(false); setVariantRows([]); };
+
+  const toggleProduct = (p: Product) => {
+    if (ctx.runRemote) {
+      void ctx.runRemote(
+        () => upsertProduct({
+          id: p.id, store_id: tenant.id, name: p.name,
+          is_available: !p.available,
+        }),
+        p.available
+          ? `«${p.name}» quedó no disponible: ya no se vende ni se pide en línea.`
+          : `«${p.name}» quedó disponible.`,
+      );
+      return;
+    }
+    if (ctx.mutate((d) => {
+      const x = d.products.find((y) => y.id === p.id)!;
+      x.available = !x.available;
+      audit(d, tenant.id, ctx.userId, 'producto.disponibilidad',
+        `${p.name}: ${x.available ? 'disponible' : 'no disponible'} (demo)`);
+    })) ctx.notify(`«${p.name}» ${p.available ? 'no disponible' : 'disponible'} (demo).`);
+  };
+
+  const toggleVariant = (p: Product, variantId: string) => {
+    const variant = p.variants.find((v) => v.id === variantId)!;
+    if (ctx.runRemote) {
+      void ctx.runRemote(
+        () => upsertProductVariant({
+          id: variant.id, store_id: tenant.id, product_id: p.id,
+          name: variant.name, is_available: !variant.available,
+        }),
+        variant.available
+          ? `«${p.name} · ${variant.name}» quedó no disponible.`
+          : `«${p.name} · ${variant.name}» quedó disponible.`,
+      );
+      return;
+    }
+    if (ctx.mutate((d) => {
+      const x = d.products.find((y) => y.id === p.id)!
+        .variants.find((v) => v.id === variantId)!;
+      x.available = !x.available;
+      audit(d, tenant.id, ctx.userId, 'variante.disponibilidad',
+        `${p.name} · ${variant.name} (demo)`);
+    })) ctx.notify(`«${p.name} · ${variant.name}» actualizado (demo).`);
+  };
+
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    const variants = variantRows
+      .map((v) => ({ ...v, name: v.name.trim(), priceNum: Number(v.price) }))
+      .filter((v) => v.name !== '' || v.price !== '');
+    if (variants.some((v) => !v.name || !Number.isFinite(v.priceNum) || v.priceNum < 0)) {
+      return ctx.notify('Cada variante necesita nombre y precio final válido (ej. «7 piezas», 125).');
+    }
+    if (new Set(variants.map((v) => normalizeName(v.name))).size !== variants.length) {
+      return ctx.notify('Hay variantes con el mismo nombre; déjales nombres distintos.');
+    }
     const data = {
-      name: String(f.get('name')), description: String(f.get('description') ?? ''),
-      categoryId: String(f.get('categoryId')), kind: String(f.get('kind')) as Product['kind'],
-      sku: String(f.get('sku') ?? ''), price: Number(f.get('price')), cost: Number(f.get('cost') || 0),
-      stock: Number(f.get('stock') || 0), minStock: Number(f.get('minStock') || 0),
-      unit: String(f.get('unit') || 'pza'), variants: String(f.get('variants') ?? ''),
+      name: String(f.get('name') ?? '').trim(),
+      description: String(f.get('description') ?? '').trim(),
+      categoryId: String(f.get('categoryId') ?? ''),
+      newCategory: String(f.get('newCategory') ?? '').trim(),
+      kind: String(f.get('kind')) as Product['kind'],
+      sku: String(f.get('sku') ?? '').trim(),
+      price: Number(f.get('price')),
+      cost: Number(f.get('cost') || 0),
+      stock: Number(f.get('stock') || 0),
+      minStock: Number(f.get('minStock') || 0),
+      unit: String(f.get('unit') || 'pieza').trim() || 'pieza',
+      imageUrl: String(f.get('imageUrl') ?? '').trim(),
       available: f.get('available') === 'on',
     };
-    if (!data.name || data.price < 0) return ctx.notify('Nombre y precio válido son obligatorios.');
+    if (!data.name || !Number.isFinite(data.price) || data.price < 0) {
+      return ctx.notify('Nombre y precio válido son obligatorios.');
+    }
     if (ctx.runRemote) {
       const run = ctx.runRemote;
       void run(async () => {
-        const saved = await upsertProduct({
-          ...(editing ? { id: editing.id } : {}),
-          store_id: tenant.id, category_id: data.categoryId || null,
-          name: data.name, description: data.description, kind: data.kind,
-          sku: data.sku || null, price: data.price, cost: data.cost,
-          min_stock: data.minStock, unit: data.unit,
-          track_inventory: data.kind === 'producto',
-          is_available: data.available, is_active: editing?.active ?? true,
+        let categoryId = data.categoryId || null;
+        if (data.newCategory) {
+          const existing = categories.find((c) => c.active
+            && normalizeName(c.name) === normalizeName(data.newCategory));
+          categoryId = existing?.id
+            ?? (await upsertCategory({ store_id: tenant.id, name: data.newCategory })).id;
+        }
+        const productId = await saveCatalogProduct({
+          storeId: tenant.id,
+          product: {
+            id: editing?.id ?? null, category_id: categoryId,
+            name: data.name, description: data.description, kind: data.kind,
+            sku: data.sku || null, price: data.price, cost: data.cost,
+            min_stock: data.minStock, unit: data.unit,
+            track_inventory: data.kind === 'producto',
+            is_available: data.available,
+            is_active: editing?.active ?? true,
+            image_url: data.imageUrl || null,
+          },
+          variants: variants.map((v) => ({
+            id: v.id ?? null, name: v.name, price: v.priceNum,
+            available: v.available,
+          })),
         });
         const delta = data.stock - (editing?.stock ?? 0);
         if (data.kind === 'producto' && delta !== 0) {
           await adjustInventoryRemote({
-            storeId: tenant.id, branchId: ctx.branchId, productId: saved.id,
+            storeId: tenant.id, branchId: ctx.branchId, productId,
             quantityDelta: delta,
-            reason: editing ? 'Ajuste desde edición de producto' : 'Existencia inicial',
+            reason: editing ? 'Ajuste desde edición' : 'Existencia inicial',
           });
         }
-      }, 'Producto guardado en Supabase.').then((ok) => {
-        if (ok) { setEditing(null); (e.target as HTMLFormElement).reset(); }
-      });
+      }, `«${data.name}» guardado en tu ${label.toLowerCase()}.`)
+        .then((ok) => { if (ok) closeEditor(); });
       return;
     }
     const ok = ctx.mutate((d) => {
-      if (editing) { Object.assign(d.products.find((p) => p.id === editing.id)!, data); audit(d, tenant.id, ctx.userId, 'producto.editar', data.name); }
-      else { d.products.unshift({ id: uid(), tenantId: tenant.id, active: true, ...data }); audit(d, tenant.id, ctx.userId, 'producto.crear', data.name); }
+      let categoryId = data.categoryId;
+      if (data.newCategory) {
+        const existing = d.categories.find((c) => c.tenantId === tenant.id
+          && c.active && normalizeName(c.name) === normalizeName(data.newCategory));
+        if (existing) categoryId = existing.id;
+        else {
+          const created = { id: uid(), tenantId: tenant.id, name: data.newCategory, active: true };
+          d.categories.push(created); categoryId = created.id;
+        }
+      }
+      const variantList = variants.map((v, i) => ({
+        id: v.id ?? uid(), tenantId: tenant.id,
+        productId: editing?.id ?? '', name: v.name, price: v.priceNum,
+        available: v.available, active: true, sortOrder: i,
+      }));
+      if (editing) {
+        const target = d.products.find((p) => p.id === editing.id)!;
+        Object.assign(target, {
+          name: data.name, description: data.description, categoryId,
+          kind: data.kind, sku: data.sku, price: data.price, cost: data.cost,
+          stock: data.stock, minStock: data.minStock, unit: data.unit,
+          imageUrl: data.imageUrl || undefined, available: data.available,
+          variants: variantList.map((v) => ({ ...v, productId: editing.id })),
+        });
+        audit(d, tenant.id, ctx.userId, 'producto.editar', `${data.name} (demo)`);
+      } else {
+        const id = uid();
+        d.products.unshift({
+          id, tenantId: tenant.id, categoryId, name: data.name,
+          description: data.description, kind: data.kind, sku: data.sku,
+          price: data.price, cost: data.cost, stock: data.stock,
+          minStock: data.minStock, unit: data.unit,
+          imageUrl: data.imageUrl || undefined, available: data.available,
+          active: true,
+          variants: variantList.map((v) => ({ ...v, productId: id })),
+        });
+        audit(d, tenant.id, ctx.userId, 'producto.crear', `${data.name} (demo)`);
+      }
     });
-    if (ok) { setEditing(null); (e.target as HTMLFormElement).reset(); ctx.notify('Producto guardado.'); }
+    if (ok) { closeEditor(); ctx.notify(`«${data.name}» guardado (demo).`); }
   };
+
+  const onImportFile = async (file: File) => {
+    const text = await file.text();
+    const parsed = parseImportCsv(text);
+    setImportState({
+      fileName: file.name, parsed,
+      plan: planImport(parsed, categories, products),
+    });
+  };
+
+  const confirmImport = () => {
+    if (!importState) return;
+    const { plan } = importState;
+    if (ctx.runRemote) {
+      void ctx.runRemote(
+        () => importCatalog({
+          storeId: tenant.id,
+          products: plan.products.map((entry) => ({
+            category_id: entry.categoryId, category_name: entry.category,
+            product_id: entry.productId, name: entry.product,
+            description: entry.description, price: entry.price,
+            available: entry.available,
+            variants: entry.variants.map((v) => ({
+              id: v.variantId, name: v.name, price: v.price,
+              available: v.available,
+            })),
+          })),
+        }),
+        `Importación lista: ${importSummaryText(plan.summary)}`,
+      ).then((ok) => { if (ok) setImportState(null); });
+      return;
+    }
+    if (ctx.mutate((d) => {
+      applyImportPlanDemo(d, tenant.id, plan);
+      audit(d, tenant.id, ctx.userId, 'catalogo.importar',
+        `${importState.fileName} (demo)`);
+    })) {
+      ctx.notify(`Importación lista (demo): ${importSummaryText(plan.summary)}`);
+      setImportState(null);
+    }
+  };
+
+  const editorOpen = creating || editing !== null;
+
   return (
-    <section><h1>Productos y servicios</h1>
-      {canEdit && (
+    <section>
+      <h1>{label}</h1>
+      <p className="page-intro">
+        {food
+          ? 'Tu menú como lo ven tus clientes: platillos por categoría, precios y disponibilidad al momento. Si algo se acabó, apágalo con su interruptor y deja de venderse y pedirse en línea.'
+          : 'Tu catálogo como lo ven tus clientes: productos por categoría, precios y disponibilidad al momento. Si algo se acabó, apágalo con su interruptor y deja de venderse y pedirse en línea.'}
+        {ctx.source === 'demo' && ' Estás en la demostración: los cambios se guardan solo en este navegador.'}
+      </p>
+
+      <div className="card catalog-tools">
+        <div className="pos-search">
+          <span className="search-ico"><Icon name="buscar" size={22} /></span>
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+            placeholder={`Buscar en tu ${label.toLowerCase()}…`}
+            aria-label={`Buscar en tu ${label.toLowerCase()}`} />
+        </div>
+        {categories.filter((c) => c.active).length > 1 && (
+          <div className="category-chips" role="group" aria-label="Filtrar por categoría">
+            <button type="button" className={categoryId === '' ? 'active' : ''}
+              onClick={() => setCategoryId('')}>Todo</button>
+            {categories.filter((c) => c.active).map((c) => (
+              <button key={c.id} type="button"
+                className={categoryId === c.id ? 'active' : ''}
+                onClick={() => setCategoryId(categoryId === c.id ? '' : c.id)}>
+                {c.name}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="row wrap catalog-actions">
+          {canEdit && (
+            <button type="button" className="primary" onClick={() => openEditor(null)}>
+              + Agregar {catalogItemLabel(tenant.sector)}
+            </button>
+          )}
+          <button type="button" onClick={() => downloadCsv(
+            `${label.toLowerCase()}-${tenant.name.toLowerCase().replace(/\s+/g, '-')}.csv`,
+            exportCatalogCsv(categories, products))}>
+            Exportar CSV
+          </button>
+          {canEdit && (
+            <>
+              <button type="button" onClick={() => downloadCsv('plantilla-menu.csv', CSV_TEMPLATE)}>
+                Descargar plantilla
+              </button>
+              <button type="button" onClick={() => fileRef.current?.click()}>
+                Importar CSV…
+              </button>
+              <input ref={fileRef} type="file" accept=".csv,text/csv" hidden
+                aria-label="Archivo CSV para importar"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void onImportFile(file);
+                  e.target.value = '';
+                }} />
+            </>
+          )}
+        </div>
+        {!canEdit && (
+          <p className="notice warn"><Icon name="alerta" size={18} />
+            <span>Tu perfil puede ver el {label.toLowerCase()}, pero no editarlo ni cambiar disponibilidad.</span></p>
+        )}
+      </div>
+
+      {importState && (
+        <div className="card highlight" role="region" aria-label="Vista previa de importación">
+          <h3>Importar «{importState.fileName}» — revisa antes de guardar</h3>
+          <p><strong>{importSummaryText(importState.plan.summary)}</strong></p>
+          <p className="muted small">
+            {importState.plan.summary.validRows} filas válidas
+            {importState.plan.summary.errorRows > 0
+              && ` · ${importState.plan.summary.errorRows} con error (no se importan)`}.
+            {' '}Lo que ya tienes y no viene en el archivo se queda como está: importar nunca borra.
+          </p>
+          {importState.parsed.errors.length > 0 && (
+            <ul className="import-errors">
+              {importState.parsed.errors.slice(0, 20).map((err) => (
+                <li key={`${err.line}-${err.message}`}>Línea {err.line}: {err.message}</li>
+              ))}
+              {importState.parsed.errors.length > 20 && (
+                <li>…y {importState.parsed.errors.length - 20} errores más.</li>
+              )}
+            </ul>
+          )}
+          {importState.plan.products.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Categoría</th><th>Producto</th><th>Precio</th><th>Variantes</th><th>Qué pasará</th></tr></thead>
+                <tbody>
+                  {importState.plan.products.slice(0, 30).map((entry) => (
+                    <tr key={`${entry.category}-${entry.product}`}>
+                      <td>{entry.category}{entry.categoryId ? '' : ' (nueva)'}</td>
+                      <td>{entry.product}</td>
+                      <td>{money(entry.price, tenant.currency)}{entry.available ? '' : ' · no disponible'}</td>
+                      <td>{entry.variants.map((v) => `${v.name} ${money(v.price, tenant.currency)}`).join(' · ') || '—'}</td>
+                      <td>{entry.productId ? 'Actualizar' : 'Crear'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {importState.plan.products.length > 30 && (
+                <p className="table-hint">…y {importState.plan.products.length - 30} productos más.</p>
+              )}
+            </div>
+          )}
+          <div className="row wrap" style={{ marginTop: 12 }}>
+            <button type="button" className="primary"
+              disabled={importState.plan.products.length === 0}
+              onClick={confirmImport}>
+              Confirmar importación
+            </button>
+            <button type="button" onClick={() => setImportState(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+
+      {editorOpen && canEdit && (
         <form className="card form" onSubmit={submit} key={editing?.id ?? 'nuevo'}>
-          <h3>{editing ? `Editar: ${editing.name}` : 'Nuevo producto o servicio'}</h3>
-          <label>Nombre del producto o servicio<input name="name" required defaultValue={editing?.name} placeholder="Ej. Café americano, corte de cabello…" /></label>
-          <label>Descripción<input name="description" defaultValue={editing?.description} /></label>
-          <label>Categoría<select name="categoryId" defaultValue={editing?.categoryId}>{categories.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-          <label>Tipo<select name="kind" defaultValue={editing?.kind ?? 'producto'}><option value="producto">Producto físico</option><option value="servicio">Servicio</option></select></label>
-          <label>Código interno<input name="sku" defaultValue={editing?.sku} /></label>
-          <label>Precio de venta<input name="price" type="number" min="0" step="0.01" inputMode="decimal" required defaultValue={editing?.price} /><span className="field-help">Lo que paga el cliente, en {tenant.currency}.</span></label>
-          <label>Costo<input name="cost" type="number" min="0" step="0.01" defaultValue={editing?.cost ?? 0} /></label>
-          <label>Existencias actuales<input name="stock" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={editing?.stock ?? 0} /></label>
-          <label>Avisar cuando queden<input name="minStock" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={editing?.minStock ?? 0} /><span className="field-help">Stock mínimo: te avisaremos en el resumen cuando baje de esta cantidad.</span></label>
-          <label>Unidad<input name="unit" defaultValue={editing?.unit ?? 'pza'} /></label>
-          <label>Variantes (tallas/colores/presentación)<input name="variants" defaultValue={editing?.variants} /></label>
-          <label className="check"><input name="available" type="checkbox" defaultChecked={editing?.available ?? true} /> Disponible para venta/menú</label>
-          <div className="row"><button className="primary">{editing ? 'Guardar cambios' : 'Agregar'}</button>
-          {editing && <button type="button" onClick={() => setEditing(null)}>Cancelar edición</button>}</div>
+          <h3>{editing ? `Editar: ${editing.name}` : `Nuevo ${catalogItemLabel(tenant.sector)}`}</h3>
+          <label>Nombre
+            <input name="name" required maxLength={160} defaultValue={editing?.name}
+              placeholder={food ? 'Ej. Alitas, Hamburguesa Clásica…' : 'Ej. Cuaderno cosido 100 hojas…'} />
+          </label>
+          <label>Descripción corta
+            <input name="description" defaultValue={editing?.description}
+              placeholder="Lo que verá el cliente" />
+          </label>
+          <label>Categoría
+            <select name="categoryId" defaultValue={editing?.categoryId ?? categories.find((c) => c.active)?.id ?? ''}>
+              {categories.filter((c) => c.active).map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>…o crea una categoría nueva
+            <input name="newCategory" maxLength={120}
+              placeholder="Ej. Hamburguesas (si la escribes, se usa esta)" />
+          </label>
+          <label>Precio{variantRows.length > 0 ? ' base (referencia; se vende por variante)' : ''} ({tenant.currency})
+            <input name="price" type="number" min="0" step="0.01" inputMode="decimal"
+              required defaultValue={editing?.price} />
+          </label>
+          <label>Foto (URL, opcional)
+            <input name="imageUrl" type="url" defaultValue={editing?.imageUrl ?? ''}
+              placeholder="https://… (sin foto se muestra la inicial)" />
+          </label>
+          <label className="check">
+            <input name="available" type="checkbox" defaultChecked={editing?.available ?? true} />
+            Disponible para venta y pedidos en línea
+          </label>
+
+          <fieldset className="variant-editor">
+            <legend>Variantes con precio propio (opcional)</legend>
+            <p className="field-help">
+              Ej. Alitas: «5 piezas» $100, «7 piezas» $125, «10 piezas» $175.
+              Escribe el precio final de cada una. Con variantes, el cliente
+              siempre elige una y el listado muestra «desde» el menor precio.
+            </p>
+            {variantRows.map((row, i) => (
+              <div className="variant-row" key={row.id ?? `nueva-${i}`}>
+                <label>Variante
+                  <input value={row.name} maxLength={120} placeholder="Ej. 7 piezas"
+                    onChange={(e) => setVariantRows((rows) => rows.map(
+                      (r, j) => (j === i ? { ...r, name: e.target.value } : r)))} />
+                </label>
+                <label>Precio final
+                  <input type="number" min="0" step="0.01" inputMode="decimal"
+                    value={row.price} placeholder="125"
+                    onChange={(e) => setVariantRows((rows) => rows.map(
+                      (r, j) => (j === i ? { ...r, price: e.target.value } : r)))} />
+                </label>
+                <AvailabilitySwitch available={row.available}
+                  label={`Variante ${row.name || i + 1}`}
+                  onToggle={() => setVariantRows((rows) => rows.map(
+                    (r, j) => (j === i ? { ...r, available: !r.available } : r)))} />
+                <button type="button" className="danger"
+                  aria-label={`Quitar variante ${row.name || i + 1}`}
+                  onClick={() => setVariantRows((rows) => rows.filter((_, j) => j !== i))}>
+                  Quitar
+                </button>
+              </div>
+            ))}
+            <button type="button"
+              onClick={() => setVariantRows((rows) => [...rows, { name: '', price: '', available: true }])}>
+              + Agregar variante
+            </button>
+          </fieldset>
+
+          <details>
+            <summary>Datos de inventario y costo</summary>
+            <label>Tipo
+              <select name="kind" defaultValue={editing?.kind ?? 'producto'}>
+                <option value="producto">Producto físico</option>
+                <option value="servicio">Servicio</option>
+              </select>
+            </label>
+            <label>Código interno (SKU)<input name="sku" defaultValue={editing?.sku} /></label>
+            <label>Costo<input name="cost" type="number" min="0" step="0.01" defaultValue={editing?.cost ?? 0} /></label>
+            <label>Existencias actuales
+              <input name="stock" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={editing?.stock ?? 0} />
+            </label>
+            <label>Avisar cuando queden
+              <input name="minStock" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={editing?.minStock ?? 0} />
+            </label>
+            <label>Unidad<input name="unit" defaultValue={editing?.unit ?? 'pieza'} /></label>
+          </details>
+
+          <div className="row wrap">
+            <button className="primary">{editing ? 'Guardar cambios' : 'Agregar al ' + label.toLowerCase()}</button>
+            <button type="button" onClick={closeEditor}>Cancelar</button>
+          </div>
         </form>
       )}
-      {canEdit && <CategoryForm ctx={ctx} />}
-      <div className="card table-wrap"><table><thead><tr><th>Nombre</th><th>Tipo</th><th>Precio</th><th>Costo</th><th>Existencias</th><th>Disponible</th><th></th></tr></thead>
-        <tbody>{products.map((p) => (
-          <tr key={p.id} className={p.active ? '' : 'inactive'}>
-            <td>{p.name}<br /><small className="muted">{p.sku} {p.variants}</small></td><td>{p.kind}</td>
-            <td>{money(p.price, tenant.currency)}</td><td>{money(p.cost, tenant.currency)}</td>
-            <td>{p.kind === 'producto' ? `${p.stock} ${p.unit}` : '—'}{p.kind === 'producto' && p.stock <= p.minStock && <span className="alert"> bajo</span>}</td>
-            <td>{p.available ? 'Sí' : 'No'}</td>
-            <td className="row">{canEdit && <><button onClick={() => setEditing(p)}>Editar</button>
-              <button onClick={() => ctx.runRemote
-                ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_active: !p.active }), p.active ? 'Producto desactivado en Supabase.' : 'Producto activado en Supabase.')
-                : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.active = !x.active; audit(d, tenant.id, ctx.userId, x.active ? 'producto.activar' : 'producto.desactivar', p.name); })}>{p.active ? 'Desactivar' : 'Activar'}</button></>}</td>
-          </tr>))}</tbody></table><p className="table-hint">Desliza la tabla hacia los lados para ver todas las columnas.</p>
-        {products.length === 0 && (
-          <div className="empty-state">
-            <span className="empty-ico"><Icon name="productos" size={36} /></span>
-            <strong>Aún no hay productos</strong>
-            <p>Agrega el primero con el formulario de arriba: nombre, precio y existencias. Después aparecerá en el punto de venta y en el menú.</p>
+
+      {grouped.map(({ category, items }) => (
+        <div className="card" key={category.id || 'sin-categoria'}>
+          <h3>{category.name}</h3>
+          <div className="catalog-list">
+            {items.map((p) => (
+              <article key={p.id} className={`catalog-item${p.active ? '' : ' inactive'}${p.available ? '' : ' unavailable'}`}>
+                <div className="catalog-item-main">
+                  {p.imageUrl
+                    ? <img className="catalog-thumb" src={p.imageUrl} alt="" loading="lazy" />
+                    : <span className="catalog-thumb initial" aria-hidden="true">{p.name.trim().charAt(0).toUpperCase()}</span>}
+                  <div className="catalog-item-body">
+                    <strong>{p.name}</strong>
+                    {p.description && <small className="muted">{p.description}</small>}
+                    <span className="catalog-price">
+                      {hasVariants(p)
+                        ? `desde ${money(fromPrice(p), tenant.currency)}`
+                        : money(p.price, tenant.currency)}
+                      {!p.active && <span className="badge bad"> Desactivado</span>}
+                    </span>
+                    {p.kind === 'producto' && (
+                      <small className="muted">
+                        Existencias: {p.stock} {p.unit}
+                        {p.stock <= p.minStock && <span className="alert"> · bajo</span>}
+                      </small>
+                    )}
+                  </div>
+                  <div className="catalog-item-actions">
+                    <AvailabilitySwitch available={p.available} label={p.name}
+                      disabled={!canEdit} onToggle={() => toggleProduct(p)} />
+                    {canEdit && (
+                      <span className="row">
+                        <button type="button" onClick={() => openEditor(p)}>Editar</button>
+                        <button type="button" onClick={() => ctx.runRemote
+                          ? void ctx.runRemote(
+                            () => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_active: !p.active }),
+                            p.active ? `«${p.name}» desactivado: ya no aparece en tu tienda pública.` : `«${p.name}» activado.`)
+                          : ctx.mutate((d) => {
+                            const x = d.products.find((y) => y.id === p.id)!;
+                            x.active = !x.active;
+                            audit(d, tenant.id, ctx.userId, x.active ? 'producto.activar' : 'producto.desactivar', `${p.name} (demo)`);
+                          })}>
+                          {p.active ? 'Desactivar' : 'Activar'}
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {activeVariants(p).length > 0 && (
+                  <ul className="catalog-variants">
+                    {activeVariants(p).map((v) => (
+                      <li key={v.id} className={v.available ? '' : 'unavailable'}>
+                        <span>{v.name} · <strong>{money(v.price, tenant.currency)}</strong></span>
+                        <AvailabilitySwitch available={v.available}
+                          label={`${p.name}, ${v.name}`} disabled={!canEdit}
+                          onToggle={() => toggleVariant(p, v.id)} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+            ))}
           </div>
-        )}</div>
+        </div>
+      ))}
+
+      {visible.length === 0 && (
+        <div className="card empty-state">
+          <span className="empty-ico"><Icon name="productos" size={36} /></span>
+          <strong>{products.length === 0
+            ? `Tu ${label.toLowerCase()} está vacío`
+            : 'Nada coincide con tu búsqueda'}</strong>
+          <p>{products.length === 0
+            ? `Agrega tu primer ${catalogItemLabel(tenant.sector)} o importa tu ${label.toLowerCase()} desde un CSV con la plantilla. Después aparecerá en el punto de venta y en tu tienda pública.`
+            : 'Prueba con otro nombre o elige la categoría «Todo».'}</p>
+        </div>
+      )}
+
+      {canEdit && <CategoryForm ctx={ctx} />}
     </section>
   );
 }
@@ -109,17 +600,25 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
 function CategoryForm({ ctx }: { ctx: Ctx }) {
   return (
     <form className="card form inline" onSubmit={(e) => {
-      e.preventDefault(); const name = String(new FormData(e.currentTarget).get('name'));
+      e.preventDefault();
+      const name = String(new FormData(e.currentTarget).get('name')).trim();
+      if (!name) return;
       if (ctx.runRemote) {
-        void ctx.runRemote(() => upsertCategory({ store_id: ctx.tenant.id, name }), 'Categoría creada en Supabase.')
-          .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
+        void ctx.runRemote(
+          () => upsertCategory({ store_id: ctx.tenant.id, name }),
+          `Categoría «${name}» creada.`,
+        ).then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
         return;
       }
-      if (ctx.mutate((d) => { d.categories.unshift({ id: uid(), tenantId: ctx.tenant.id, name, active: true }); })) {
-        (e.target as HTMLFormElement).reset(); ctx.notify('Categoría creada.');
+      if (ctx.mutate((d) => {
+        d.categories.push({ id: uid(), tenantId: ctx.tenant.id, name, active: true });
+      })) {
+        (e.target as HTMLFormElement).reset();
+        ctx.notify(`Categoría «${name}» creada (demo).`);
       }
     }}>
-      <label>Nueva categoría<input name="name" required /></label><button className="primary">Crear categoría</button>
+      <label>Nueva categoría<input name="name" required maxLength={120} /></label>
+      <button className="primary">Crear categoría</button>
     </form>
   );
 }

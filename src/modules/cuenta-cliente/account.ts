@@ -22,6 +22,7 @@ export interface FavoriteStore {
 
 export interface MyRequestItem {
   name: string;
+  variantName?: string;
   quantity: number;
   unitPrice: number;
 }
@@ -128,6 +129,7 @@ export function mapMyRequest(row: Row): MyRequest {
       const r = (item ?? {}) as Row;
       return {
         name: str(r.name),
+        variantName: str(r.variant_name) || undefined,
         quantity: num(r.quantity),
         unitPrice: num(r.unit_price),
       };

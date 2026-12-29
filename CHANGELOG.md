@@ -470,3 +470,22 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   cargado) con camino para el dueño; demo de comida etiquetada.
 - Pruebas: 60/60, lint 0 errores, build con base `/APP-LOXICHA-MUSE/`
   correcto. Sin push ni republicación (agente principal).
+
+## 29-dic-2026 — Menú/Catálogo: variantes, disponibilidad, importar/exportar
+
+- Módulo «Menú» (comida) / «Catálogo» (otros giros) con lista por
+  categorías, buscador, «desde $X» e interruptor Disponible/No disponible
+  por producto y variante; editor con variantes de precio final propio
+  (delta en BD) y categoría al vuelo.
+- Exportar/plantilla/importar CSV con vista previa, errores por fila y
+  actualización sin duplicar ni borrar (RPC atómica `import_catalog`).
+- Variantes operativas en tienda pública, solicitud pública, POS y
+  pedidos/cocina con precio siempre desde la base y snapshot de variante;
+  producto no disponible atenuado en tienda pública y no pedible.
+- Migración `20261229001000_menu_variants.sql` (sin aplicar a Supabase
+  real) + `install.sql` regenerado + pruebas SQL nuevas.
+- Menú real de Panorama Café transcrito del PDF a
+  `docs/menus/panorama-cafe-2026.csv` (21 categorías, 125 productos,
+  10 variantes) con dudas documentadas; sin cargar a Supabase real.
+- Modificadores/extras quedan para el Bloque D (anotados en
+  descripciones, sin cobro fingido). 76/76 pruebas unitarias.

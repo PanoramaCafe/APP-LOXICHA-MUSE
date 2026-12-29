@@ -809,3 +809,32 @@ falta el **menú real de Panorama Café** (productos y precios cargados por
 el negocio en su panel); mientras tanto se muestra el estado vacío
 honesto. El siguiente bloque de desarrollo sigue siendo **C — Compras,
 gastos y rentabilidad**.
+
+## Actualización 29-dic-2026 — Menú/Catálogo construido en local (sin aplicar)
+
+Construido: módulo Menú/Catálogo por giro, variantes con precio final y
+disponibilidad por interruptor, importar/exportar CSV con vista previa,
+variantes en tienda pública/solicitud/POS/pedidos, migración
+`20261229001000_menu_variants.sql` probada en Postgres embebido y menú
+real de Panorama Café transcrito a `docs/menus/panorama-cafe-2026.csv`
+(21 categorías, 125 productos, 10 variantes; dudas en
+`docs/menus/panorama-cafe-2026-dudas.md`).
+
+**Pendiente del coordinador/agente principal (en orden):**
+1. Aplicar migraciones 009 y 010 a MUSE APP; verificar RPC/RLS/vistas con
+   cuentas reales owner/staff/cliente/anon.
+2. Republicar la app y entregar el link.
+3. Cargar el menú de Panorama Café con el importador de la UI siguiendo
+   `docs/menus/README.md` (cuenta dueña), verificar tienda pública,
+   solicitud con variante y selector del POS.
+4. Confirmar con Jordy las dudas del PDF (copeo de mezcal/vodka).
+
+**Qué queda para el Bloque D (gastronomía avanzada), no fingido aquí:**
+modificadores/extras con cobro real (extras de hamburguesa +$15, fruta/
+helado en crepas +$15/+$10, toppings de helado +$15/+$10, «frío +$5»),
+grupos de opciones obligatorias/opcionales (salsa de alitas, base de
+crepa/waffle, carne sirloin/arrachera) con validación en RPC y snapshot
+en comanda, recetas/ingredientes/costeo, mesas visuales y disponibilidad
+por horario. Hoy todo eso vive como texto en descripciones. El siguiente
+bloque de desarrollo sigue siendo C (compras/gastos/rentabilidad) salvo
+que Jordy priorice D.

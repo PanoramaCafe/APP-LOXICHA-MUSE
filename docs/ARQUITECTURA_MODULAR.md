@@ -15,7 +15,8 @@ src/
   modules/
     registry.ts          Registro central de módulos del panel
     resumen/             Dashboard del panel
-    productos/           Productos/categorías + inventario
+    productos/           Menú/Catálogo (variantes, disponibilidad,
+                         importar/exportar CSV en catalogo.ts) + inventario
     ventas/              POS e historial de ventas
     pedidos/             Pedidos y cocina (incluye solicitudes marketplace)
     clientes/            Clientes del negocio + lealtad/sellos
@@ -28,6 +29,7 @@ src/
     cuenta-cliente/      Cuenta opcional de cliente: favoritos e historial
   shared/
     panel.ts             Contrato PanelContext + definición de módulo
+    catalogLabels.ts     Giro→«Menú»/«Catálogo» y FOOD_SECTORS (único lugar)
     auth.ts              Sesión Supabase Auth (login/registro/salida)
     icons.tsx            Iconos SVG compartidos
     PeopleList.tsx       Lista genérica clientes/proveedores
@@ -184,3 +186,14 @@ para unificar el nombre del registro; la barra inferior sigue diciendo
   verificada aprobada por el propietario; no se finge.
 - Migración `20261229000900_personas.sql` + pruebas
   `supabase/tests/personas_tests.sql` + `tests/personas.test.ts`.
+
+
+## Menú/Catálogo (29-dic-2026)
+
+- `productos/catalogo.ts`: lógica pura (CSV, plan de importación,
+  precio final↔delta, «desde $X») probada en `tests/menuCatalogo.test.ts`.
+- `shared/catalogLabels.ts`: único mapa giro→etiqueta; el registro usa
+  `labelForSector` y marketplace reutiliza `FOOD_SECTORS` desde ahí.
+- Datos reales: RPC `save_catalog_product`/`import_catalog` y variantes
+  en `confirm_sale`/`create_public_request` (migración 010, sin aplicar
+  aún a Supabase real); pruebas en `supabase/tests/menu_variants_tests.sql`.

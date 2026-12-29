@@ -42,6 +42,8 @@ export interface PanelModuleDef {
   label: string;
   /** Nombre corto para la barra inferior móvil. */
   shortLabel: string;
+  /** Nombre según giro de la tienda (Menú/Catálogo); ver catalogLabels. */
+  labelForSector?: (sector: string) => string;
   /** Icono (src/shared/icons.tsx). */
   icon: string;
   /**
@@ -64,3 +66,9 @@ export const money = (n: number, cur = 'MXN'): string =>
 
 export const fmtDate = (iso: string): string =>
   new Date(iso).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
+
+/** Nombre visible de un módulo para el giro de la tienda. */
+export const moduleLabel = (def: PanelModuleDef, sector: string): string =>
+  def.labelForSector?.(sector) ?? def.label;
+export const moduleShortLabel = (def: PanelModuleDef, sector: string): string =>
+  def.labelForSector?.(sector) ?? def.shortLabel;

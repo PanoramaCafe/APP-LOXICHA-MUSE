@@ -21,11 +21,23 @@ export interface Membership {
   branchId?: ID;
 }
 export interface Category { id: ID; tenantId: ID; name: string; active: boolean }
+/**
+ * Variante vendible de un producto (ej. Alitas «7 piezas» $125, cuaderno
+ * «Cuadro»). `price` es el PRECIO FINAL que paga el cliente; en Supabase se
+ * guarda como delta sobre el precio base (price_delta = price - base) y la
+ * conversión vive en src/modules/productos/catalogo.ts. Un producto con
+ * variantes activas se vende/pide siempre eligiendo una variante.
+ */
+export interface ProductVariant {
+  id: ID; tenantId: ID; productId: ID; name: string;
+  price: number; available: boolean; active: boolean; sortOrder: number;
+}
 export interface Product {
   id: ID; tenantId: ID; categoryId: ID; name: string; description: string;
   kind: 'producto' | 'servicio'; sku: string; price: number; cost: number;
   stock: number; minStock: number; unit: string; available: boolean; active: boolean;
-  variants: string; // texto libre: tallas/colores/presentaciones (sector comercio)
+  imageUrl?: string;
+  variants: ProductVariant[];
 }
 export interface Customer { id: ID; tenantId: ID; name: string; phone: string; email: string; notes: string; segment: string; active: boolean }
 export interface Supplier { id: ID; tenantId: ID; name: string; contact: string; phone: string; email: string; terms: string; products: string; active: boolean }
@@ -33,7 +45,11 @@ export interface InventoryMovement {
   id: ID; tenantId: ID; productId: ID; type: 'entrada' | 'salida' | 'ajuste' | 'venta' | 'cancelacion_venta' | 'transferencia';
   quantity: number; stockAfter: number; reason: string; userId: ID; createdAt: string; branchId?: ID;
 }
-export interface SaleItem { productId: ID; name: string; quantity: number; unitPrice: number }
+export interface SaleItem {
+  productId: ID; name: string; quantity: number; unitPrice: number;
+  /** Variante elegida (snapshot del nombre para historial/cocina). */
+  variantId?: ID; variantName?: string;
+}
 export interface Sale {
   id: ID; tenantId: ID; branchId: ID; customerId?: ID; items: SaleItem[];
   subtotal: number; discount: number; tax: number; total: number;

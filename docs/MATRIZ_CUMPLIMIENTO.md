@@ -127,3 +127,22 @@ real MUSE APP.
   Panorama Café, la sección de comida muestra estado vacío honesto.
 - Verificado en local: 60/60 pruebas, lint 0 errores, build con base
   `/APP-LOXICHA-MUSE/`. Pendiente del agente principal: republicar.
+
+## Actualización tras Menú/Catálogo con variantes (29-dic-2026, sin aplicar aún a Supabase real)
+
+- §6.4 Catálogos pasa de parcial a **parcial avanzado**: módulo Menú
+  (comida)/Catálogo (otros giros), variantes con precio final y
+  disponibilidad propias operativas en panel, POS, pedidos y marketplace,
+  importar/exportar CSV con vista previa sin borrar, foto por URL.
+  Siguen faltando código de barras en UI y subida de archivos de imagen.
+- §7.1 Gastronomía y §7.2 Comercio: tamaños/presentaciones ya operan vía
+  variantes; **modificadores/complementos con cobro siguen faltando**
+  (Bloque D: extras, salsas/bases a elegir, toppings), igual que
+  recetas/costeo y mesas visuales.
+- §4 experiencia pública: tienda con «desde $X», selector de variante,
+  no disponible atenuado y solicitud con variante validada en servidor;
+  primera pantalla de comida con «desde $X». Menú real de Panorama Café
+  transcrito a CSV listo para importar (125 productos) tras aplicar la
+  migración 010 y republicar; aún no cargado en producción.
+- Verificado en local: 76/76 pruebas unitarias, SQL embebido
+  (menu_variants + Personas/A/RLS) e `install.sql` regenerado.

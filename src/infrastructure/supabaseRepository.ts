@@ -52,6 +52,13 @@ export interface ProductRow {
   description: string; kind: 'producto' | 'servicio'; sku: string | null;
   price: number; cost: number; unit: string; min_stock: number;
   track_inventory: boolean; is_available: boolean; is_active: boolean;
+  image_url?: string | null;
+}
+export interface ProductVariantRow {
+  id: string; store_id: string; product_id: string; name: string;
+  sku?: string | null; price_delta: number; is_active: boolean;
+  /** Migración 010; ausentes antes de aplicarla (se asumen disponible/0). */
+  is_available?: boolean; sort_order?: number;
 }
 export interface InventoryStockRow {
   store_id: string; branch_id: string; product_id: string; quantity: number;
@@ -85,6 +92,8 @@ export interface OperationItemRow {
   id: string; store_id: string; operation_id: string;
   product_id: string | null; product_name: string; quantity: number;
   unit_price: number; line_total: number;
+  /** Migración 010: variante vendida (id + nombre snapshot). */
+  variant_id?: string | null; variant_name?: string | null;
 }
 export interface PaymentRow {
   id: string; store_id: string; operation_id: string; method: string;
@@ -151,7 +160,9 @@ export interface ConfirmSaleResult {
   operation_id: string; folio: string; total: number;
   idempotent_replay: boolean;
 }
-export interface SaleItemInput { product_id: string; quantity: number }
+export interface SaleItemInput {
+  product_id: string; quantity: number; variant_id?: string | null;
+}
 
 function client() {
   if (!supabase) {
@@ -225,6 +236,52 @@ export async function upsertProduct(
 ): Promise<ProductRow> {
   return unwrap(await client().from('products')
     .upsert(product).select('*').single());
+}
+
+export async function listProductVariants(storeId: string): Promise<ProductVariantRow[]> {
+  return unwrap(await client().from('product_variants').select('*')
+    .eq('store_id', storeId).order('name'));
+}
+
+export async function upsertProductVariant(
+  variant: Partial<ProductVariantRow> & {
+    store_id: string; product_id: string; name: string;
+  },
+): Promise<ProductVariantRow> {
+  return unwrap(await client().from('product_variants')
+    .upsert(variant).select('*').single());
+}
+
+/**
+ * Guarda producto + variantes en una transacción (RPC migración 010):
+ * la UI manda precios FINALES de variante; la base guarda el delta y
+ * desactiva las variantes que ya no vienen. Permiso products.write en BD.
+ */
+export async function saveCatalogProduct(input: {
+  storeId: string;
+  product: Record<string, unknown>;
+  variants: { id?: string | null; name: string; price: number; available: boolean }[];
+}): Promise<string> {
+  return unwrap(await client().rpc('save_catalog_product', {
+    p_store_id: input.storeId,
+    p_product: input.product,
+    p_variants: input.variants,
+  }));
+}
+
+/**
+ * Importación de catálogo atómica (RPC migración 010). El plan ya resolvió
+ * qué existe (ids) contra el catálogo actual; la base revalida permiso,
+ * pertenencia a la tienda y precios. Nunca borra nada ausente del archivo.
+ */
+export async function importCatalog(input: {
+  storeId: string;
+  products: Record<string, unknown>[];
+}): Promise<Record<string, number>> {
+  return unwrap(await client().rpc('import_catalog', {
+    p_store_id: input.storeId,
+    p_products: input.products,
+  }));
 }
 
 export async function listInventory(storeId: string): Promise<InventoryStockRow[]> {
@@ -454,7 +511,7 @@ export async function listSubscription(storeId: string): Promise<SubscriptionRow
 export async function createOperation(input: {
   storeId: string; branchId: string; channel: string; customerName: string;
   customerId?: string; tableId?: string; userId: string;
-  items: { product_id: string; product_name: string; quantity: number; unit_price: number }[];
+  items: { product_id: string; product_name: string; quantity: number; unit_price: number; variant_id?: string | null; variant_name?: string | null }[];
 }): Promise<OperationRow> {
   const subtotal = Math.round(input.items
     .reduce((a, i) => a + i.quantity * i.unit_price, 0) * 100) / 100;
@@ -469,6 +526,7 @@ export async function createOperation(input: {
   unwrap(await client().from('operation_items').insert(input.items.map((i) => ({
     store_id: input.storeId, operation_id: op.id, product_id: i.product_id,
     product_name: i.product_name, quantity: i.quantity,
+    variant_id: i.variant_id ?? null, variant_name: i.variant_name ?? null,
     unit_price: i.unit_price,
     line_total: Math.round(i.quantity * i.unit_price * 100) / 100,
   }))).select('*'));
@@ -556,6 +614,8 @@ export interface StorePanelData {
   subscription: SubscriptionRow | null;
   /** Bloque B (migración 009). Opcionales: si la migración aún no está
    * aplicada, personasAvailable=false y el panel lo explica sin fingir. */
+  /** Variantes del catálogo (migración 010); [] si no se pudieron leer. */
+  productVariants?: ProductVariantRow[];
   invitations?: InvitationRow[];
   memberDirectory?: MemberDirectoryRow[];
   personasAvailable?: boolean;
@@ -602,6 +662,12 @@ export const supabasePanelRepository: SupabasePanelRepository = {
     // Bloque B opcional: si la migración 009 aún no está aplicada en el
     // proyecto, el panel sigue funcionando y Personal lo explica; nunca se
     // sustituye por datos demo.
+    let productVariants: ProductVariantRow[];
+    try {
+      productVariants = await listProductVariants(storeId);
+    } catch {
+      productVariants = []; // sin variantes legibles: no se inventan
+    }
     let invitations: InvitationRow[] = [];
     let memberDirectory: MemberDirectoryRow[] = [];
     let personasAvailable = true;
@@ -616,6 +682,6 @@ export const supabasePanelRepository: SupabasePanelRepository = {
       suppliers, operations, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
       memberPermissions, restaurantTables, subscription,
-      invitations, memberDirectory, personasAvailable };
+      productVariants, invitations, memberDirectory, personasAvailable };
   },
 };

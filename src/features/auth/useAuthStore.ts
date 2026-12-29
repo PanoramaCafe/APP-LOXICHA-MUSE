@@ -12,6 +12,7 @@ export interface StoreMembership {
     slug: string;
     name: string;
     accent_color: string | null;
+    sector: string;
   };
 }
 
@@ -87,7 +88,8 @@ export function useAuthStore(): UseAuthStoreReturn {
             id,
             slug,
             name,
-            accent_color
+            accent_color,
+            sector
           )
         `)
         .eq("user_id", session.user.id);

@@ -44,12 +44,17 @@ export function seedDB(): DB {
       { id: 'cat-papel', tenantId: T2, name: 'Papelería', active: true },
     ],
     products: [
-      { id: 'p-cafe', tenantId: T1, categoryId: 'cat-bebidas', name: 'Café americano (demo)', description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-001', price: 45, cost: 14, stock: 40, minStock: 10, unit: 'pza', available: true, active: true, variants: '' },
-      { id: 'p-capuchino', tenantId: T1, categoryId: 'cat-bebidas', name: 'Capuchino (demo)', description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-002', price: 60, cost: 20, stock: 25, minStock: 8, unit: 'pza', available: true, active: true, variants: '' },
-      { id: 'p-pan', tenantId: T1, categoryId: 'cat-alimentos', name: 'Pan dulce (demo)', description: 'Pieza del día', kind: 'producto', sku: 'ALI-001', price: 25, cost: 10, stock: 6, minStock: 10, unit: 'pza', available: true, active: true, variants: '' },
-      { id: 'p-tlayuda', tenantId: T1, categoryId: 'cat-alimentos', name: 'Tlayuda (demo)', description: 'Preparada al momento', kind: 'producto', sku: 'ALI-002', price: 95, cost: 38, stock: 15, minStock: 5, unit: 'pza', available: true, active: true, variants: '' },
-      { id: 'p-internet', tenantId: T1, categoryId: 'cat-alimentos', name: 'Renta de mesa con internet 1 h (demo)', description: 'Servicio', kind: 'servicio', sku: 'SER-001', price: 30, cost: 0, stock: 0, minStock: 0, unit: 'h', available: true, active: true, variants: '' },
-      { id: 'p-cuaderno', tenantId: T2, categoryId: 'cat-papel', name: 'Cuaderno cosido 100 hojas (demo)', description: '', kind: 'producto', sku: 'PAP-001', price: 38, cost: 22, stock: 60, minStock: 12, unit: 'pza', available: true, active: true, variants: 'Rayas / Cuadro' },
+      { id: 'p-cafe', tenantId: T1, categoryId: 'cat-bebidas', name: 'Café americano (demo)', description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-001', price: 45, cost: 14, stock: 40, minStock: 10, unit: 'pza', available: true, active: true, variants: [] },
+      { id: 'p-capuchino', tenantId: T1, categoryId: 'cat-bebidas', name: 'Capuchino (demo)', description: 'Taza 355 ml', kind: 'producto', sku: 'CAF-002', price: 60, cost: 20, stock: 25, minStock: 8, unit: 'pza', available: true, active: true, variants: [] },
+      { id: 'p-pan', tenantId: T1, categoryId: 'cat-alimentos', name: 'Pan dulce (demo)', description: 'Pieza del día', kind: 'producto', sku: 'ALI-001', price: 25, cost: 10, stock: 6, minStock: 10, unit: 'pza', available: true, active: true, variants: [] },
+      { id: 'p-tlayuda', tenantId: T1, categoryId: 'cat-alimentos', name: 'Tlayuda (demo)', description: 'Preparada al momento', kind: 'producto', sku: 'ALI-002', price: 95, cost: 38, stock: 15, minStock: 5, unit: 'pza', available: true, active: true, variants: [] },
+      { id: 'p-alitas', tenantId: T1, categoryId: 'cat-alimentos', name: 'Alitas (demo)', description: 'Con la salsa de tu preferencia', kind: 'producto', sku: 'ALI-003', price: 100, cost: 45, stock: 20, minStock: 5, unit: 'orden', available: true, active: true, variants: [
+        { id: 'v-alitas-5', tenantId: T1, productId: 'p-alitas', name: '5 piezas', price: 100, available: true, active: true, sortOrder: 0 },
+        { id: 'v-alitas-7', tenantId: T1, productId: 'p-alitas', name: '7 piezas', price: 125, available: true, active: true, sortOrder: 1 },
+        { id: 'v-alitas-10', tenantId: T1, productId: 'p-alitas', name: '10 piezas', price: 175, available: false, active: true, sortOrder: 2 },
+      ] },
+      { id: 'p-internet', tenantId: T1, categoryId: 'cat-alimentos', name: 'Renta de mesa con internet 1 h (demo)', description: 'Servicio', kind: 'servicio', sku: 'SER-001', price: 30, cost: 0, stock: 0, minStock: 0, unit: 'h', available: true, active: true, variants: [] },
+      { id: 'p-cuaderno', tenantId: T2, categoryId: 'cat-papel', name: 'Cuaderno cosido 100 hojas (demo)', description: '', kind: 'producto', sku: 'PAP-001', price: 38, cost: 22, stock: 60, minStock: 12, unit: 'pza', available: true, active: true, variants: [{ id: 'v-cuaderno-rayas', tenantId: T2, productId: 'p-cuaderno', name: 'Rayas', price: 38, available: true, active: true, sortOrder: 0 }, { id: 'v-cuaderno-cuadro', tenantId: T2, productId: 'p-cuaderno', name: 'Cuadro', price: 38, available: true, active: true, sortOrder: 1 }] },
     ],
     customers: [
       { id: 'c-1', tenantId: T1, name: 'Cliente frecuente (demo)', phone: '', email: '', notes: '', segment: 'frecuente', active: true },

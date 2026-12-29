@@ -12,6 +12,7 @@
 // Ojo: esto es navegación/visibilidad en la UI. La seguridad real la
 // imponen RLS + RPC en Supabase; ocultar un módulo no protege datos.
 import type { PanelModuleDef } from '../shared/panel';
+import { catalogLabel } from '../shared/catalogLabels';
 import { DashboardPanel } from './resumen';
 import { InventarioPanel, ProductosPanel } from './productos';
 import { PosPanel } from './ventas';
@@ -25,7 +26,7 @@ import { ConfiguracionPanel, PlanesPanel } from './configuracion';
 
 export const PANEL_MODULES: PanelModuleDef[] = [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Resumen', icon: 'dashboard', moduleKey: 'dashboard', permission: 'dashboard.ver', primary: true, component: DashboardPanel },
-  { id: 'productos', label: 'Productos', shortLabel: 'Productos', icon: 'productos', moduleKey: 'productos', permission: 'productos.ver', component: ProductosPanel },
+  { id: 'productos', label: 'Menú / Catálogo', shortLabel: 'Menú', labelForSector: catalogLabel, icon: 'productos', moduleKey: 'productos', permission: 'productos.ver', component: ProductosPanel },
   { id: 'inventario', label: 'Inventario', shortLabel: 'Inventario', icon: 'inventario', moduleKey: 'inventario', permission: 'inventario.ver', component: InventarioPanel },
   { id: 'ventas', label: 'Ventas / POS', shortLabel: 'Vender', icon: 'ventas', moduleKey: 'ventas', permission: 'ventas.ver', primary: true, component: PosPanel },
   { id: 'gastronomia', label: 'Pedidos y cocina', shortLabel: 'Pedidos', icon: 'gastronomia', moduleKey: 'gastronomia', permission: 'operaciones.ver', primary: true, component: PedidosPanel },

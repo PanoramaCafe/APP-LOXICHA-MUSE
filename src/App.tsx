@@ -34,6 +34,7 @@ function StorePanelPage({
     <DashboardLayout
       storeId={membership.store_id}
       storeName={membership.store.name}
+      storeSector={membership.store.sector ?? ""}
       accentColor={membership.store.accent_color}
       userId={auth.session?.user.id ?? ""}
       userEmail={auth.session?.user.email ?? ""}

@@ -319,7 +319,7 @@ function AccountHome({ userId, email, metadataName }: {
                   <ul className="cuenta-items">
                     {req.items.map((item, i) => (
                       <li key={`${item.name}-${i}`}>
-                        {item.quantity} × {item.name} — {money(item.quantity * item.unitPrice)}
+                        {item.quantity} × {item.name}{item.variantName ? ` · ${item.variantName}` : ''} — {money(item.quantity * item.unitPrice)}
                       </li>
                     ))}
                   </ul>

@@ -357,3 +357,20 @@
 .sector-block small { color: var(--cafe-800); font-weight: 700; }
 .food-all-stores { margin-top: var(--e4); }
 .food-all-stores a { color: var(--cafe-800); font-weight: 700; }
+
+/* Variantes y disponibilidad en la tienda pública */
+.market-product-card.unavailable { opacity: 0.62; }
+.market-unavailable-badge {
+  align-self: flex-start; font-weight: 700; font-size: var(--texto-xs);
+  color: var(--tinta-tenue); border: 1px solid var(--linea);
+  border-radius: var(--radio-pill); padding: 2px 10px; margin-top: 4px;
+}
+.market-variants { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.market-variant-row {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: var(--e2); min-height: 44px;
+  border: 1px solid var(--linea); border-radius: var(--radio);
+  padding: 4px 4px 4px 12px;
+}
+.market-variant-row.unavailable { opacity: 0.6; }
+.market-variant-info small { color: var(--tinta-tenue); font-weight: 700; }

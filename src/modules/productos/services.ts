@@ -1,8 +1,13 @@
-// Frontera de datos del módulo productos/inventario: las escrituras reales
-// pasan por el repositorio Supabase existente (sin duplicar lógica) y las
-// de demo por ctx.mutate. Si cambia una tabla/RPC, se ajusta aquí.
+// Frontera de datos del módulo Menú/Catálogo e inventario: las escrituras
+// reales pasan por el repositorio Supabase existente (RLS products.write) y
+// las RPC save_catalog_product / import_catalog (migración 010); la demo
+// escribe con ctx.mutate, siempre etiquetada. Si cambia una tabla/RPC, se
+// ajusta aquí.
 export {
   adjustInventory as adjustInventoryRemote,
+  importCatalog,
+  saveCatalogProduct,
   upsertCategory,
   upsertProduct,
+  upsertProductVariant,
 } from '../../infrastructure/supabaseRepository';

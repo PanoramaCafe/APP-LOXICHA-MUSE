@@ -18,7 +18,7 @@ import {
 } from '../infrastructure/supabaseRepository';
 import { PANEL_MODULES, panelModuleById } from '../modules/registry';
 import { ConfiguracionPanel } from '../modules/configuracion';
-import type { PanelContext, PanelModuleDef, PanelTabKey } from '../shared/panel';
+import { moduleLabel, moduleShortLabel, type PanelContext, type PanelModuleDef, type PanelTabKey } from '../shared/panel';
 import { Icon } from '../shared/icons';
 import './styles.css';
 
@@ -282,7 +282,7 @@ export default function PanelApp({
               <button key={def.id} type="button" className={activeTab === def.id ? 'active' : ''}
                 aria-current={activeTab === def.id ? 'page' : undefined}
                 onClick={() => goTab(def.id)}>
-                <span className="nav-ico"><Icon name={def.icon} size={18} /></span>{def.label}
+                <span className="nav-ico"><Icon name={def.icon} size={18} /></span>{moduleLabel(def, tenant.sector)}
               </button>
             ))}
           </nav>
@@ -292,8 +292,8 @@ export default function PanelApp({
                 aria-current={activeTab === def.id ? 'page' : undefined}
                 onClick={() => goTab(def.id)}>
                 <Icon name={def.icon} size={22} />
-                {def.shortLabel}
-                <span className="sr-only">{def.label}</span>
+                {moduleShortLabel(def, tenant.sector)}
+                <span className="sr-only">{moduleLabel(def, tenant.sector)}</span>
               </button>
             ))}
             <button type="button"
@@ -314,7 +314,7 @@ export default function PanelApp({
                     <button key={def.id} type="button" className={activeTab === def.id ? 'active' : ''}
                       aria-current={activeTab === def.id ? 'page' : undefined}
                       onClick={() => goTab(def.id)}>
-                      <Icon name={def.icon} size={20} />{def.label}
+                      <Icon name={def.icon} size={20} />{moduleLabel(def, tenant.sector)}
                     </button>
                   ))}
                 </div>

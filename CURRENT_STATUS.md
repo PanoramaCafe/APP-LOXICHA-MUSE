@@ -1125,3 +1125,59 @@ rápida del cliente.
   `/cuenta`, `/demo` → 200. Sin push ni republicación: lo hace el agente
   principal. Siguiente bloque sigue siendo C (compras/gastos/rentabilidad)
   y cargar el menú real de Panorama Café para poblar la primera pantalla.
+
+## Actualización 29-dic-2026 — Menú/Catálogo con variantes e importar/exportar (en local, sin aplicar)
+
+- El módulo de productos ahora se llama **«Menú»** para giros de comida y
+  **«Catálogo»** para otros giros (mapa único en
+  `src/shared/catalogLabels.ts`, reutilizado por registro/navegación,
+  panel y tienda pública; sector normalizado sin acentos/mayúsculas).
+- Lista por categorías con buscador, precio o **«desde $X»**, variantes
+  resumidas e **interruptor grande Disponible/No disponible** por producto
+  y por variante. Producto no disponible: no se vende en POS ni se pide en
+  marketplace; en la tienda pública se muestra atenuado «No disponible»
+  sin poder agregarlo. Variante no disponible: visible, no seleccionable.
+- Editor sencillo (nombre, descripción, categoría existente o nueva al
+  vuelo, precio base, foto URL opcional, disponible, inventario/costo en
+  sección plegable) con **variantes de precio final propio**
+  (ej. Alitas 5/7/10 piezas $100/$125/$175). En BD se guarda el delta
+  (`price_delta = final − base`); un producto con variantes se vende/pide
+  siempre eligiendo variante. Guardado real atómico por RPC
+  `save_catalog_product`; demo local etiquetada.
+- **Exportar CSV** (categoria, producto, descripcion, precio, disponible,
+  variante, precio_variante, disponible_variante; una fila por variante),
+  **plantilla descargable** e **importar CSV** con vista previa (resumen
+  crear/actualizar, errores por fila en español), actualización por
+  categoría+nombre sin acentos/mayúsculas y **sin borrar nunca** lo
+  ausente. Parser con comillas, CRLF, BOM de Excel y separador `;`.
+  Importación real atómica por RPC `import_catalog` (permiso
+  `products.write` + auditoría); filas con error no se importan, las
+  válidas sí (todo-o-nada dentro de la RPC).
+- Variantes en uso real: tienda pública con selector por variante y
+  carrito por variante; solicitud pública con `variant_id` validado en
+  servidor (pertenencia, disponibilidad, precio desde BD, snapshot en
+  `operation_items.variant_id/variant_name`, idempotencia/anti-abuso
+  intactos); POS con selector de variante y `confirm_sale` validando
+  variante/precio desde BD (líneas sin variante intactas); pedidos/cocina
+  e historial muestran la variante. Primera pantalla de comida con
+  «desde $X» y solo productos pedibles.
+- Migración **`20261229001000_menu_variants.sql` sin aplicar a Supabase
+  real**: `product_variants.is_available/sort_order`, FK compuesta de
+  variante en `operation_items`, vistas `marketplace_products` (con
+  `is_available`) y nueva `marketplace_product_variants` (solo columnas
+  públicas, precio final), RPC de guardado/importación y variantes en
+  `confirm_sale`/`create_public_request`. `install.sql` regenerado
+  (10 migraciones). Pendiente del agente principal: aplicar 009+010,
+  verificar con cuentas reales, republicar y cargar el menú.
+- **Menú real de Panorama Café transcrito** del PDF a
+  `docs/menus/panorama-cafe-2026.csv`: 21 categorías, 125 productos,
+  10 variantes; dudas en `docs/menus/panorama-cafe-2026-dudas.md` (copeo
+  de mezcal sin precio y copeo de vodka ambiguo, excluidos) y procedimiento
+  de carga en `docs/menus/README.md`. **No se cargó nada a Supabase real.**
+- Modificadores/extras (extras +$15, salsa a elegir, toppings, «frío +$5»)
+  **no se cobran en la app todavía**: quedan anotados en descripciones y
+  son alcance del **Bloque D** (ver NEXT_TASK). No se fingieron.
+- Verificaciones en local: 76/76 pruebas unitarias, lint y build
+  `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` (ver reporte de la sesión), SQL en
+  Postgres embebido con `supabase/tests/menu_variants_tests.sql` en verde
+  junto a Personas/A/RLS, también `--install-sql`.

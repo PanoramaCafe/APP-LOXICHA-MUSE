@@ -12,7 +12,7 @@ import {
   demoMarketCatalog, DEMO_MARKET_STORES, fetchMarketCatalog,
   fetchMarketStores, fetchPublicRequestStatus, filterMarketStores,
   initialCartForProduct, marketMunicipalities, marketSectors,
-  PAYMENT_METHOD_DESCRIPTIONS, sectorGroup,
+  marketFromPrice, PAYMENT_METHOD_DESCRIPTIONS, sectorGroup,
   PAYMENT_METHOD_LABELS, sectorLabel, setCartQuantity, submitPublicRequest,
   validatePublicRequest, type CartLine, type MarketCatalog,
   type MarketProduct, type MarketStore, type PublicPaymentMethod,
@@ -25,6 +25,7 @@ import {
   type FavoritesState,
 } from '../cuenta-cliente';
 import { friendlyError, money } from './format';
+import { catalogLabel } from '../../shared/catalogLabels';
 import './Marketplace.css';
 
 /** Errores de la RPC: ya vienen en español y accionables; se conservan. */
@@ -308,9 +309,9 @@ export function MarketplaceStorePage() {
 }
 
 function QuantityStepper({
-  product, quantity, onChange,
+  label, quantity, onChange,
 }: {
-  product: MarketProduct;
+  label: string;
   quantity: number;
   onChange: (quantity: number) => void;
 }) {
@@ -319,17 +320,17 @@ function QuantityStepper({
       <button
         type="button" className="market-add-btn"
         onClick={() => onChange(1)}
-        aria-label={`Agregar ${product.name} a la solicitud`}
+        aria-label={`Agregar ${label} a la solicitud`}
       >
         Agregar
       </button>
     );
   }
   return (
-    <span className="market-stepper" role="group" aria-label={`Cantidad de ${product.name}`}>
+    <span className="market-stepper" role="group" aria-label={`Cantidad de ${label}`}>
       <button
         type="button" onClick={() => onChange(quantity - 1)}
-        aria-label={`Quitar uno de ${product.name}`}
+        aria-label={`Quitar uno de ${label}`}
       >
         −
       </button>
@@ -337,7 +338,7 @@ function QuantityStepper({
       <button
         type="button" onClick={() => onChange(quantity + 1)}
         disabled={quantity >= 99}
-        aria-label={`Agregar uno más de ${product.name}`}
+        aria-label={`Agregar uno más de ${label}`}
       >
         +
       </button>
@@ -467,14 +468,20 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
     && store.paymentMethods.includes(selectedMethod)
     ? selectedMethod
     : store.paymentMethods[0];
-  const quantityOf = (productId: string): number =>
-    cart.find((l) => l.productId === productId)?.quantity ?? 0;
+  const quantityOf = (productId: string, variantId?: string | null): number =>
+    cart.find((l) => l.productId === productId
+      && (l.variantId ?? null) === (variantId ?? null))?.quantity ?? 0;
   const cartLines = cart
-    .map((line) => ({
-      line,
-      product: catalog.products.find((p) => p.id === line.productId),
-    }))
-    .filter((x): x is { line: CartLine; product: MarketProduct } => !!x.product);
+    .map((line) => {
+      const product = catalog.products.find((p) => p.id === line.productId);
+      const variant = product && line.variantId
+        ? product.variants.find((v) => v.id === line.variantId) : undefined;
+      return { line, product, variant };
+    })
+    .filter((x): x is {
+      line: CartLine; product: MarketProduct;
+      variant: MarketProduct['variants'][number] | undefined;
+    } => !!x.product);
   const total = cartTotal(cart, catalog.products);
 
   const checkTracking = async (code: string) => {
@@ -639,7 +646,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         </p>
       )}
 
-      <h2 className="market-section-title">Catálogo</h2>
+      <h2 className="market-section-title">{catalogLabel(store.sector)}</h2>
       {catalog.categories.length > 0 && (
         <div className="market-chips" role="group" aria-label="Filtrar por categoría">
           <button type="button" className={!category ? 'active' : ''} onClick={() => setCategory(null)}>
@@ -660,12 +667,13 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
       {products.length === 0 ? (
         <section className="market-state">
           <h2>Aún no hay productos publicados</h2>
-          <p>Esta tienda todavía no publica su catálogo. Visítala en su local para conocer sus productos.</p>
+          <p>Esta tienda todavía no publica su {catalogLabel(store.sector).toLowerCase()}. Visítala en su local para conocer sus productos.</p>
         </section>
       ) : (
         <section className="market-products" aria-label="Productos">
           {products.map((product) => (
-            <article key={product.id} className="market-product-card">
+            <article key={product.id}
+              className={`market-product-card${product.available ? '' : ' unavailable'}`}>
               {product.imageUrl ? (
                 <img className="market-product-art" src={product.imageUrl} alt="" loading="lazy" />
               ) : (
@@ -677,12 +685,41 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
                 <strong>{product.name}</strong>
                 {product.description && <small>{product.description}</small>}
                 <span className="market-price">
-                  {money(product.price)}
-                  {product.unit && product.unit !== 'pieza' ? <small> / {product.unit}</small> : null}
+                  {product.variants.length > 0
+                    ? `desde ${money(marketFromPrice(product))}`
+                    : money(product.price)}
+                  {product.variants.length === 0 && product.unit && product.unit !== 'pieza'
+                    ? <small> / {product.unit}</small> : null}
                 </span>
-                {canOrder && (
+                {!product.available && (
+                  <span className="market-unavailable-badge">No disponible</span>
+                )}
+                {product.available && product.variants.length > 0 && (
+                  <span className="market-variants">
+                    {product.variants.map((variant) => (
+                      <span key={variant.id}
+                        className={`market-variant-row${variant.available ? '' : ' unavailable'}`}>
+                        <span className="market-variant-info">
+                          {variant.name} · <strong>{money(variant.price)}</strong>
+                          {!variant.available && <small> No disponible</small>}
+                        </span>
+                        {canOrder && variant.available && (
+                          <QuantityStepper
+                            label={`${product.name}, ${variant.name}`}
+                            quantity={quantityOf(product.id, variant.id)}
+                            onChange={(qty) => setCart((current) => (qty === 1
+                              && quantityOf(product.id, variant.id) === 0
+                              ? addToCart(current, product.id, variant.id)
+                              : setCartQuantity(current, product.id, qty, variant.id)))}
+                          />
+                        )}
+                      </span>
+                    ))}
+                  </span>
+                )}
+                {canOrder && product.available && product.variants.length === 0 && (
                   <QuantityStepper
-                    product={product}
+                    label={product.name}
                     quantity={quantityOf(product.id)}
                     onChange={(qty) => setCart((current) => (qty === 1
                       && quantityOf(product.id) === 0
@@ -713,21 +750,26 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
           ) : (
             <>
               <ul className="market-cart-lines">
-                {cartLines.map(({ line, product }) => (
-                  <li key={line.productId}>
-                    <span className="market-cart-line-body">
-                      <strong>{product.name}</strong>
-                      <small>{money(product.price)} c/u</small>
-                    </span>
-                    <QuantityStepper
-                      product={product}
-                      quantity={line.quantity}
-                      onChange={(qty) => setCart((current) =>
-                        setCartQuantity(current, product.id, qty))}
-                    />
-                    <strong>{money(product.price * line.quantity)}</strong>
-                  </li>
-                ))}
+                {cartLines.map(({ line, product, variant }) => {
+                  const unitPrice = variant ? variant.price : product.price;
+                  const lineLabel = variant
+                    ? `${product.name} · ${variant.name}` : product.name;
+                  return (
+                    <li key={`${line.productId}-${line.variantId ?? ''}`}>
+                      <span className="market-cart-line-body">
+                        <strong>{lineLabel}</strong>
+                        <small>{money(unitPrice)} c/u</small>
+                      </span>
+                      <QuantityStepper
+                        label={lineLabel}
+                        quantity={line.quantity}
+                        onChange={(qty) => setCart((current) =>
+                          setCartQuantity(current, product.id, qty, line.variantId))}
+                      />
+                      <strong>{money(unitPrice * line.quantity)}</strong>
+                    </li>
+                  );
+                })}
               </ul>
               <p className="market-cart-total">
                 <span>Total a pagar en el negocio</span>

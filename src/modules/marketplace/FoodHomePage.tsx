@@ -10,7 +10,7 @@ import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   businessAccessLink, canRequestFromStore, demoFoodMarketplace,
   fetchFoodMarketplace, filterFoodProducts, filterMarketStores,
-  foodCategories, isFoodSector, SECTOR_GROUPS, sectorLabel,
+  foodCategories, isFoodSector, marketFromPrice, SECTOR_GROUPS, sectorLabel,
   sortMarketStores, storesInGroup,
   type FoodMarketplaceData, type MarketFoodProduct,
 } from './services';
@@ -56,8 +56,11 @@ function FoodProductCard({ item, demo }: { item: MarketFoodProduct; demo: boolea
         </span>
         <div className="food-product-actions">
           <span className="market-price">
-            {money(product.price)}
-            {product.unit && product.unit !== 'pieza' ? <small> / {product.unit}</small> : null}
+            {product.variants.length > 0
+              ? `desde ${money(marketFromPrice(product))}`
+              : money(product.price)}
+            {product.variants.length === 0 && product.unit && product.unit !== 'pieza'
+              ? <small> / {product.unit}</small> : null}
           </span>
           <Link
             className="food-add-btn"
@@ -262,7 +265,7 @@ export function FoodHomePage({
             {!demo && data.foodProducts.length === 0 && foodStores.length > 0 && (
               <p className="market-note" role="note">
                 ¿Eres el dueño de uno de estos establecimientos? Entra con
-                «Soy negocio», carga tu menú en Productos y tus platillos se
+                «Soy negocio», carga tu menú en Menú y tus platillos se
                 verán aquí para que los clientes decidan rápido.
               </p>
             )}

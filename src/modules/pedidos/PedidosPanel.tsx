@@ -26,14 +26,28 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
     tarjeta: 'Tarjeta en terminal del negocio',
     transferencia: 'Transferencia directa (verificar)',
   };
-  const [cart, setCart] = useState<{ productId: string; quantity: number }[]>([]);
+  const [cart, setCart] = useState<{ productId: string; variantId?: string; quantity: number }[]>([]);
   const [channel, setChannel] = useState('mesa');
   const [table, setTable] = useState('Mesa 1');
   const [customer, setCustomer] = useState('');
   const [nowMs] = useState(() => Date.now());
-  const add = (id: string) => setCart((c) => { const ex = c.find((x) => x.productId === id); return ex ? c.map((x) => x.productId === id ? { ...x, quantity: x.quantity + 1 } : x) : [...c, { productId: id, quantity: 1 }]; });
+  const add = (id: string, variantId?: string) => setCart((c) => {
+    const ex = c.find((x) => x.productId === id && x.variantId === variantId);
+    return ex
+      ? c.map((x) => (x.productId === id && x.variantId === variantId
+        ? { ...x, quantity: x.quantity + 1 } : x))
+      : [...c, { productId: id, variantId, quantity: 1 }];
+  });
   const create = () => {
-    const items = cart.map((c) => { const p = products.find((x) => x.id === c.productId)!; return { productId: p.id, name: p.name, quantity: c.quantity, unitPrice: p.price }; });
+    const items = cart.map((c) => {
+      const p = products.find((x) => x.id === c.productId)!;
+      const v = c.variantId ? p.variants.find((x) => x.id === c.variantId) : undefined;
+      return {
+        productId: p.id, name: p.name, quantity: c.quantity,
+        unitPrice: v ? v.price : p.price,
+        variantId: v?.id, variantName: v?.name,
+      };
+    });
     if (ctx.runRemote) {
       const tableRow = ctx.raw?.restaurantTables.find(
         (t) => t.branch_id === ctx.branchId && t.name === table && t.is_active);
@@ -44,6 +58,7 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
         items: items.map((i) => ({
           product_id: i.productId, product_name: i.name,
           quantity: i.quantity, unit_price: i.unitPrice,
+          variant_id: i.variantId ?? null, variant_name: i.variantName ?? null,
         })),
       }), 'Pedido creado en Supabase (solicitado). Confírmalo para enviarlo a cocina.')
         .then((ok) => { if (ok) setCart([]); });
@@ -86,29 +101,66 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
       <div className="card"><h3>Menú digital (disponibilidad)</h3>
         {categories.map((cat) => (
           <div key={cat.id}><h4>{cat.name}</h4>
-            {products.filter((p) => p.categoryId === cat.id).map((p) => (
-              <div key={p.id} className="row spread"><span>{p.name} — {money(p.price, tenant.currency)} {p.available ? '' : '(no disponible)'}</span>
-                <span className="row">
-                  {ctx.canDo('productos.editar') && <button onClick={() => ctx.runRemote
-                    ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_available: !p.available }), 'Disponibilidad actualizada en Supabase.')
-                    : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.available = !x.available; })}>{p.available ? 'Marcar no disponible' : 'Marcar disponible'}</button>}
-                  <button disabled={!p.available || !ctx.canDo('operaciones.editar')} onClick={() => add(p.id)}>Agregar al pedido</button>
-                </span></div>
-            ))}</div>
+            {products.filter((p) => p.categoryId === cat.id).map((p) => {
+              const variants = p.variants.filter((v) => v.active);
+              const from = variants.filter((v) => v.available).length > 0
+                ? Math.min(...variants.filter((v) => v.available).map((v) => v.price))
+                : p.price;
+              return (
+                <div key={p.id}>
+                  <div className="row spread">
+                    <span>{p.name} — {variants.length > 0
+                      ? `desde ${money(from, tenant.currency)}`
+                      : money(p.price, tenant.currency)}
+                      {p.available ? '' : ' (no disponible)'}</span>
+                    <span className="row">
+                      {ctx.canDo('productos.editar') && <button onClick={() => ctx.runRemote
+                        ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_available: !p.available }), 'Disponibilidad actualizada en Supabase.')
+                        : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.available = !x.available; })}>{p.available ? 'Marcar no disponible' : 'Marcar disponible'}</button>}
+                      {variants.length === 0 && (
+                        <button disabled={!p.available || !ctx.canDo('operaciones.editar')}
+                          onClick={() => add(p.id)}>Agregar al pedido</button>
+                      )}
+                    </span>
+                  </div>
+                  {variants.length > 0 && (
+                    <div className="row wrap" style={{ margin: '4px 0 10px' }}>
+                      {variants.map((v) => (
+                        <button key={v.id} type="button"
+                          disabled={!p.available || !v.available || !ctx.canDo('operaciones.editar')}
+                          onClick={() => add(p.id, v.id)}>
+                          {v.name} · {money(v.price, tenant.currency)}
+                          {v.available ? '' : ' · No disponible'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}</div>
         ))}
       </div>
       <div className="card form"><h3>Nuevo pedido</h3>
         <label>Canal<select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="mesa">Mesa / en establecimiento</option><option value="para_llevar">Para llevar</option><option value="mostrador">Mostrador</option></select></label>
         {channel === 'mesa' && <label>Mesa<select value={table} onChange={(e) => setTable(e.target.value)}>{[1, 2, 3, 4, 5, 6].map((n) => <option key={n}>Mesa {n}</option>)}</select></label>}
         <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre (opcional)" /></label>
-        {cart.map((c) => <p key={c.productId}>{products.find((p) => p.id === c.productId)?.name} × {c.quantity}</p>)}
+        {cart.map((c) => {
+          const p = products.find((x) => x.id === c.productId);
+          const v = c.variantId ? p?.variants.find((x) => x.id === c.variantId) : undefined;
+          return (
+            <p key={`${c.productId}-${c.variantId ?? ''}`}>
+              {p?.name}{v ? ` · ${v.name}` : ''} × {c.quantity}
+              {p ? ` — ${money((v ? v.price : p.price) * c.quantity, tenant.currency)}` : ''}
+            </p>
+          );
+        })}
         <button className="primary" disabled={cart.length === 0} onClick={create}>Crear pedido</button>
       </div>
       <div className="card"><h3>Comandas / cocina y pedidos</h3>
         {sortedOps.map((op) => (
           <article key={op.id} className="op">
             <div className="op-head"><strong>{op.folio} · {op.tableLabel} · {op.customerName}</strong><span className="kpi" style={{ fontSize: '1.15rem', margin: 0 }}>{money(op.total, tenant.currency)}</span></div>
-            <p className="small">{op.items.map((i) => `${i.name} × ${i.quantity}`).join(' · ') || 'Sin artículos'}</p>
+            <p className="small">{op.items.map((i) => `${i.name}${i.variantName ? ` · ${i.variantName}` : ''} × ${i.quantity}`).join(' · ') || 'Sin artículos'}</p>
             {op.channel === 'marketplace' && (
               <p className="small">
                 <span className="badge">Solicitud marketplace</span>{' '}

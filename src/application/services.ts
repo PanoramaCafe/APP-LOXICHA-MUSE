@@ -19,8 +19,25 @@ export function createSale(db: DB, input: CreateSaleInput): Sale {
     const p = db.products.find((x) => x.id === item.productId && x.tenantId === input.tenantId);
     if (!p || !p.active) throw new Error(`Producto no disponible: ${item.name}`);
     if (!p.available) throw new Error(`Producto marcado no disponible: ${p.name}`);
-    if (p.kind === 'producto' && p.stock < item.quantity)
-      throw new Error(`Existencias insuficientes de ${p.name}: ${p.stock} ${p.unit}.`);
+    const variants = p.variants.filter((v) => v.active);
+    if (variants.length > 0) {
+      const variant = item.variantId
+        ? variants.find((v) => v.id === item.variantId) : undefined;
+      if (!variant) throw new Error(`Elige una variante de ${p.name}.`);
+      if (!variant.available)
+        throw new Error(`Variante no disponible: ${p.name} · ${variant.name}`);
+      if (round2(item.unitPrice) !== round2(variant.price))
+        throw new Error(`Precio de variante incorrecto: ${p.name} · ${variant.name}`);
+    } else if (item.variantId) {
+      throw new Error(`La variante no pertenece a ${p.name}.`);
+    }
+    if (p.kind === 'producto') {
+      const needed = input.items
+        .filter((i) => i.productId === p.id)
+        .reduce((a, i) => a + i.quantity, 0);
+      if (p.stock < needed)
+        throw new Error(`Existencias insuficientes de ${p.name}: ${p.stock} ${p.unit}.`);
+    }
     if (item.quantity <= 0) throw new Error('Cantidad inválida.');
   }
   const subtotal = round2(input.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0));
