@@ -1,0 +1,1842 @@
+-- APP LOXICHA — Instalación completa en un proyecto Supabase NUEVO y vacío
+-- Pega TODO este archivo en SQL Editor y pulsa Run una sola vez.
+-- No aplicar sobre el proyecto anterior.
+
+-- ===== supabase/migrations/20261228000100_core_identity.sql =====
+-- APP RESTAURANTE — Esquema desde cero para un proyecto Supabase NUEVO Y VACÍO.
+-- NO aplicar sobre el proyecto anterior que ya tiene las migraciones 001-010:
+-- estas tablas no son una migración de ese proyecto, son una base nueva e
+-- independiente autorizada por el propietario (28-dic-2026).
+-- Compatibilidad con el frontend existente: stores(id, slug, name,
+-- accent_color), store_members(store_id, user_id, role) y la RPC
+-- is_platform_admin() (migración de seguridad).
+
+-- gen_random_uuid() es nativo de PostgreSQL 13+ (Supabase incluido); no se
+-- requiere ninguna extensión para este esquema.
+
+-- updated_at automático -------------------------------------------------------
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+-- Identidad de plataforma -----------------------------------------------------
+create table public.platform_admins (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+-- Establecimientos (tenants) --------------------------------------------------
+create table public.stores (
+  id           uuid primary key default gen_random_uuid(),
+  slug         text not null unique
+               check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and length(slug) between 3 and 60),
+  name         text not null check (length(trim(name)) between 1 and 120),
+  accent_color text check (accent_color is null or accent_color ~ '^#[0-9a-fA-F]{6}$'),
+  sector       text not null default 'restaurante',
+  municipality text,
+  state        text,
+  country      text not null default 'México',
+  currency     char(3) not null default 'MXN',
+  timezone     text not null default 'America/Mexico_City',
+  tax_rate     numeric(5,4) not null default 0 check (tax_rate >= 0 and tax_rate <= 1),
+  phone        text,
+  schedule     text,
+  is_active    boolean not null default true,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+create table public.branches (
+  id         uuid primary key default gen_random_uuid(),
+  store_id   uuid not null references public.stores (id) on delete cascade,
+  name       text not null check (length(trim(name)) between 1 and 120),
+  address    text,
+  phone      text,
+  is_active  boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (store_id, name),
+  unique (id, store_id) -- destino de FK compuestas (integridad multi-tenant)
+);
+create index branches_store_id_idx on public.branches (store_id);
+
+-- Membresías ------------------------------------------------------------------
+create table public.store_members (
+  id         uuid primary key default gen_random_uuid(),
+  store_id   uuid not null references public.stores (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  role       text not null check (role in ('owner', 'admin', 'staff')),
+  profiles   text[] not null default '{}', -- perfiles combinables: cajero, cocina...
+  is_active  boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (store_id, user_id)
+);
+create index store_members_user_id_idx on public.store_members (user_id);
+create index store_members_store_id_idx on public.store_members (store_id);
+
+-- Catálogo de permisos y asignación por rol/perfil ----------------------------
+create table public.permissions (
+  key         text primary key check (key ~ '^[a-z]+\.[a-z]+$'),
+  description text not null,
+  module_key  text
+);
+
+create table public.role_permissions (
+  role           text not null check (role in ('owner', 'admin', 'staff')),
+  permission_key text not null references public.permissions (key) on delete cascade,
+  primary key (role, permission_key)
+);
+
+create table public.profile_permissions (
+  profile_key    text not null,
+  permission_key text not null references public.permissions (key) on delete cascade,
+  primary key (profile_key, permission_key)
+);
+
+-- Excepciones individuales: grant suma, deny resta y prevalece sobre todo.
+create table public.store_member_permissions (
+  id             uuid primary key default gen_random_uuid(),
+  store_id       uuid not null,
+  user_id        uuid not null,
+  permission_key text not null references public.permissions (key) on delete cascade,
+  effect         text not null check (effect in ('grant', 'deny')),
+  created_by     uuid references auth.users (id) on delete set null,
+  created_at     timestamptz not null default now(),
+  unique (store_id, user_id, permission_key),
+  foreign key (store_id, user_id)
+    references public.store_members (store_id, user_id) on delete cascade
+);
+create index store_member_permissions_lookup_idx
+  on public.store_member_permissions (store_id, user_id);
+
+-- SaaS: módulos, planes y suscripciones ---------------------------------------
+-- Estados separados: disponible (catálogo modules) / incluido (plan_modules) /
+-- contratado (store_modules.contracted) / activado (store_modules.activated).
+-- El permiso del usuario es otra capa (permissions) y no se confunde con esto.
+create table public.modules (
+  key         text primary key,
+  name        text not null,
+  description text not null default '',
+  sector      text not null default 'nucleo'
+);
+
+create table public.plans (
+  id                text primary key,
+  name              text not null,
+  price_monthly_mxn numeric(12,2) not null default 0 check (price_monthly_mxn >= 0),
+  limits            jsonb not null default '{}'::jsonb,
+  is_active         boolean not null default true,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now()
+);
+
+create table public.plan_modules (
+  plan_id    text not null references public.plans (id) on delete cascade,
+  module_key text not null references public.modules (key) on delete cascade,
+  primary key (plan_id, module_key)
+);
+
+create table public.store_subscriptions (
+  id                   uuid primary key default gen_random_uuid(),
+  store_id             uuid not null references public.stores (id) on delete cascade,
+  plan_id              text not null references public.plans (id) on delete restrict,
+  status               text not null default 'trial'
+                       check (status in ('trial', 'active', 'past_due', 'cancelled')),
+  current_period_start timestamptz,
+  current_period_end   timestamptz,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  check (current_period_end is null or current_period_start is null
+         or current_period_end >= current_period_start)
+);
+create unique index store_subscriptions_one_live_idx
+  on public.store_subscriptions (store_id)
+  where status in ('trial', 'active', 'past_due');
+create index store_subscriptions_store_id_idx on public.store_subscriptions (store_id);
+
+create table public.store_modules (
+  store_id   uuid not null references public.stores (id) on delete cascade,
+  module_key text not null references public.modules (key) on delete cascade,
+  contracted boolean not null default false,
+  activated  boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (store_id, module_key)
+);
+
+-- updated_at ------------------------------------------------------------------
+create trigger stores_set_updated_at before update on public.stores
+  for each row execute function public.set_updated_at();
+create trigger branches_set_updated_at before update on public.branches
+  for each row execute function public.set_updated_at();
+create trigger store_members_set_updated_at before update on public.store_members
+  for each row execute function public.set_updated_at();
+create trigger plans_set_updated_at before update on public.plans
+  for each row execute function public.set_updated_at();
+create trigger store_subscriptions_set_updated_at before update on public.store_subscriptions
+  for each row execute function public.set_updated_at();
+create trigger store_modules_set_updated_at before update on public.store_modules
+  for each row execute function public.set_updated_at();
+
+-- ===== supabase/migrations/20261228000200_catalog_operations.sql =====
+-- APP RESTAURANTE — Catálogo, inventario, clientes, caja y operaciones.
+-- Proyecto Supabase NUEVO Y VACÍO. No aplicar sobre el proyecto anterior.
+-- Integridad multi-tenant: las FK compuestas (id, store_id) impiden que una
+-- fila apunte a registros de otro establecimiento aunque se conozca el UUID.
+
+-- Categorías y productos ------------------------------------------------------
+create table public.categories (
+  id         uuid primary key default gen_random_uuid(),
+  store_id   uuid not null references public.stores (id) on delete cascade,
+  name       text not null check (length(trim(name)) between 1 and 120),
+  sort_order integer not null default 0,
+  is_active  boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (store_id, name),
+  unique (id, store_id)
+);
+create index categories_store_id_idx on public.categories (store_id);
+
+create table public.products (
+  id              uuid primary key default gen_random_uuid(),
+  store_id        uuid not null references public.stores (id) on delete cascade,
+  category_id     uuid,
+  name            text not null check (length(trim(name)) between 1 and 160),
+  description     text not null default '',
+  kind            text not null default 'producto' check (kind in ('producto', 'servicio')),
+  sku             text,
+  price           numeric(12,2) not null default 0 check (price >= 0),
+  cost            numeric(12,2) not null default 0 check (cost >= 0),
+  unit            text not null default 'pieza',
+  min_stock       numeric(14,3) not null default 0 check (min_stock >= 0),
+  track_inventory boolean not null default true,
+  is_available    boolean not null default true,
+  is_active       boolean not null default true,
+  image_url       text,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (id, store_id),
+  foreign key (category_id, store_id)
+    references public.categories (id, store_id) on delete set null
+);
+create index products_store_id_idx on public.products (store_id);
+create index products_store_category_idx on public.products (store_id, category_id);
+create unique index products_store_sku_idx on public.products (store_id, sku)
+  where sku is not null and sku <> '';
+
+create table public.product_variants (
+  id          uuid primary key default gen_random_uuid(),
+  store_id    uuid not null,
+  product_id  uuid not null,
+  name        text not null check (length(trim(name)) between 1 and 120),
+  sku         text,
+  price_delta numeric(12,2) not null default 0,
+  is_active   boolean not null default true,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  unique (product_id, name),
+  foreign key (product_id, store_id)
+    references public.products (id, store_id) on delete cascade
+);
+create index product_variants_store_id_idx on public.product_variants (store_id);
+
+-- Inventario por sucursal + movimientos trazables (append-only) ---------------
+create table public.inventory_stock (
+  store_id   uuid not null,
+  branch_id  uuid not null,
+  product_id uuid not null,
+  quantity   numeric(14,3) not null default 0 check (quantity >= 0),
+  updated_at timestamptz not null default now(),
+  primary key (branch_id, product_id),
+  foreign key (branch_id, store_id)
+    references public.branches (id, store_id) on delete cascade,
+  foreign key (product_id, store_id)
+    references public.products (id, store_id) on delete cascade
+);
+create index inventory_stock_store_id_idx on public.inventory_stock (store_id);
+
+-- Clientes y lealtad ----------------------------------------------------------
+create table public.customers (
+  id         uuid primary key default gen_random_uuid(),
+  store_id   uuid not null references public.stores (id) on delete cascade,
+  name       text not null check (length(trim(name)) between 1 and 160),
+  phone      text,
+  email      text,
+  notes      text not null default '',
+  segment    text not null default '',
+  is_active  boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, store_id)
+);
+create index customers_store_id_idx on public.customers (store_id);
+create unique index customers_store_phone_idx on public.customers (store_id, phone)
+  where phone is not null and phone <> '';
+
+create table public.loyalty_cards (
+  id               uuid primary key default gen_random_uuid(),
+  store_id         uuid not null,
+  customer_id      uuid not null,
+  stamps           integer not null default 0 check (stamps >= 0),
+  goal             integer not null default 10 check (goal > 0),
+  rewards_redeemed integer not null default 0 check (rewards_redeemed >= 0),
+  is_active        boolean not null default true,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  foreign key (customer_id, store_id)
+    references public.customers (id, store_id) on delete cascade
+);
+create unique index loyalty_cards_one_active_idx
+  on public.loyalty_cards (customer_id) where is_active;
+create index loyalty_cards_store_id_idx on public.loyalty_cards (store_id);
+
+-- Proveedores -----------------------------------------------------------------
+create table public.suppliers (
+  id               uuid primary key default gen_random_uuid(),
+  store_id         uuid not null references public.stores (id) on delete cascade,
+  name             text not null check (length(trim(name)) between 1 and 160),
+  contact_name     text,
+  phone            text,
+  email            text,
+  terms            text not null default '',
+  products_summary text not null default '',
+  is_active        boolean not null default true,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  unique (id, store_id)
+);
+create index suppliers_store_id_idx on public.suppliers (store_id);
+
+-- Mesas (gastronomía) ---------------------------------------------------------
+create table public.restaurant_tables (
+  id         uuid primary key default gen_random_uuid(),
+  store_id   uuid not null,
+  branch_id  uuid not null,
+  name       text not null check (length(trim(name)) between 1 and 60),
+  capacity   integer not null default 2 check (capacity > 0),
+  is_active  boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (branch_id, name),
+  unique (id, store_id),
+  foreign key (branch_id, store_id)
+    references public.branches (id, store_id) on delete cascade
+);
+create index restaurant_tables_store_id_idx on public.restaurant_tables (store_id);
+
+-- Caja ------------------------------------------------------------------------
+create table public.cash_sessions (
+  id             uuid primary key default gen_random_uuid(),
+  store_id       uuid not null,
+  branch_id      uuid not null,
+  opened_by      uuid not null references auth.users (id) on delete restrict,
+  opened_at      timestamptz not null default now(),
+  opening_amount numeric(12,2) not null default 0 check (opening_amount >= 0),
+  status         text not null default 'abierta' check (status in ('abierta', 'cerrada')),
+  closed_by      uuid references auth.users (id) on delete restrict,
+  closed_at      timestamptz,
+  counted_amount numeric(12,2) check (counted_amount is null or counted_amount >= 0),
+  expected_amount numeric(12,2),
+  difference     numeric(12,2),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  unique (id, store_id),
+  check ((status = 'abierta' and closed_at is null)
+         or (status = 'cerrada' and closed_at is not null)),
+  foreign key (branch_id, store_id)
+    references public.branches (id, store_id) on delete cascade
+);
+create unique index cash_sessions_one_open_idx
+  on public.cash_sessions (branch_id) where status = 'abierta';
+create index cash_sessions_store_id_idx on public.cash_sessions (store_id);
+
+-- Motor transversal de operaciones --------------------------------------------
+-- Estado de ejecución y estado de pago son ejes separados: finalizar una
+-- operación NO implica que esté pagada.
+create sequence public.operation_folio_seq;
+
+create table public.operations (
+  id              uuid primary key default gen_random_uuid(),
+  store_id        uuid not null,
+  branch_id       uuid not null,
+  customer_id     uuid,
+  table_id        uuid,
+  operation_type  text not null default 'pedido'
+                  check (operation_type in ('venta', 'pedido', 'reservacion', 'cita', 'compra')),
+  channel         text not null default 'mostrador',
+  customer_name   text not null default '',
+  status          text not null default 'solicitada'
+                  check (status in ('solicitada', 'confirmada', 'en_ejecucion',
+                                    'finalizada', 'rechazada', 'cancelada', 'vencida')),
+  payment_status  text not null default 'pendiente'
+                  check (payment_status in ('pendiente', 'pagada', 'reembolsada')),
+  subtotal        numeric(12,2) not null default 0 check (subtotal >= 0),
+  discount        numeric(12,2) not null default 0 check (discount >= 0),
+  tax             numeric(12,2) not null default 0 check (tax >= 0),
+  total           numeric(12,2) not null default 0 check (total >= 0),
+  folio           text,
+  idempotency_key text,
+  notes           text not null default '',
+  created_by      uuid references auth.users (id) on delete set null,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (id, store_id),
+  check (discount <= subtotal),
+  check (total = subtotal - discount + tax),
+  foreign key (branch_id, store_id)
+    references public.branches (id, store_id) on delete cascade,
+  foreign key (customer_id, store_id)
+    references public.customers (id, store_id) on delete set null,
+  foreign key (table_id, store_id)
+    references public.restaurant_tables (id, store_id) on delete set null
+);
+create index operations_store_id_idx on public.operations (store_id);
+create index operations_store_status_idx on public.operations (store_id, status, created_at desc);
+create unique index operations_idempotency_idx
+  on public.operations (store_id, idempotency_key) where idempotency_key is not null;
+create unique index operations_folio_idx
+  on public.operations (store_id, folio) where folio is not null;
+
+create table public.operation_items (
+  id           uuid primary key default gen_random_uuid(),
+  store_id     uuid not null,
+  operation_id uuid not null,
+  product_id   uuid,
+  product_name text not null, -- snapshot: el historial no cambia si el producto cambia
+  quantity     numeric(14,3) not null check (quantity > 0),
+  unit_price   numeric(12,2) not null check (unit_price >= 0),
+  line_total   numeric(12,2) not null check (line_total >= 0),
+  created_at   timestamptz not null default now(),
+  check (line_total = round(quantity * unit_price, 2)),
+  foreign key (operation_id, store_id)
+    references public.operations (id, store_id) on delete cascade,
+  foreign key (product_id, store_id)
+    references public.products (id, store_id) on delete set null
+);
+create index operation_items_operation_idx on public.operation_items (operation_id);
+create index operation_items_store_id_idx on public.operation_items (store_id);
+
+create table public.operation_history (
+  id             uuid primary key default gen_random_uuid(),
+  store_id       uuid not null,
+  operation_id   uuid not null,
+  from_status    text,
+  to_status      text not null,
+  payment_status text,
+  note           text not null default '',
+  created_by     uuid references auth.users (id) on delete set null,
+  created_at     timestamptz not null default now(),
+  foreign key (operation_id, store_id)
+    references public.operations (id, store_id) on delete cascade
+);
+create index operation_history_operation_idx on public.operation_history (operation_id, created_at);
+
+create table public.payments (
+  id           uuid primary key default gen_random_uuid(),
+  store_id     uuid not null,
+  operation_id uuid not null,
+  method       text not null check (method in ('efectivo', 'tarjeta', 'transferencia', 'otro')),
+  amount       numeric(12,2) not null check (amount > 0),
+  status       text not null default 'completado'
+               check (status in ('completado', 'reembolsado', 'cancelado')),
+  reference    text,
+  received_by  uuid references auth.users (id) on delete set null,
+  created_at   timestamptz not null default now(),
+  foreign key (operation_id, store_id)
+    references public.operations (id, store_id) on delete cascade
+);
+create index payments_store_id_idx on public.payments (store_id);
+create index payments_operation_idx on public.payments (operation_id);
+
+-- Movimientos de inventario y caja (después de operations por la FK) ---------
+create table public.inventory_movements (
+  id            uuid primary key default gen_random_uuid(),
+  store_id      uuid not null,
+  branch_id     uuid not null,
+  product_id    uuid not null,
+  operation_id  uuid,
+  movement_type text not null check (movement_type in
+                ('entrada', 'salida', 'ajuste', 'venta', 'cancelacion_venta', 'transferencia')),
+  quantity_delta numeric(14,3) not null check (quantity_delta <> 0),
+  stock_after    numeric(14,3) not null check (stock_after >= 0),
+  reason         text not null default '',
+  created_by     uuid references auth.users (id) on delete set null,
+  created_at     timestamptz not null default now(),
+  foreign key (branch_id, store_id)
+    references public.branches (id, store_id) on delete cascade,
+  foreign key (product_id, store_id)
+    references public.products (id, store_id) on delete cascade,
+  foreign key (operation_id, store_id)
+    references public.operations (id, store_id) on delete set null
+);
+create index inventory_movements_store_id_idx on public.inventory_movements (store_id, created_at desc);
+create index inventory_movements_product_idx on public.inventory_movements (product_id, created_at desc);
+
+create table public.cash_movements (
+  id            uuid primary key default gen_random_uuid(),
+  store_id      uuid not null,
+  session_id    uuid not null,
+  operation_id  uuid,
+  movement_type text not null check (movement_type in
+                ('entrada', 'salida', 'retiro', 'venta_efectivo', 'reembolso')),
+  amount        numeric(12,2) not null check (amount > 0),
+  reason        text not null default '',
+  created_by    uuid references auth.users (id) on delete set null,
+  created_at    timestamptz not null default now(),
+  foreign key (session_id, store_id)
+    references public.cash_sessions (id, store_id) on delete cascade,
+  foreign key (operation_id, store_id)
+    references public.operations (id, store_id) on delete set null
+);
+create index cash_movements_session_idx on public.cash_movements (session_id, created_at);
+create index cash_movements_store_id_idx on public.cash_movements (store_id);
+
+create table public.loyalty_ledger (
+  id           uuid primary key default gen_random_uuid(),
+  store_id     uuid not null,
+  customer_id  uuid not null,
+  operation_id uuid,
+  delta        integer not null check (delta <> 0),
+  reason       text not null default '',
+  created_by   uuid references auth.users (id) on delete set null,
+  created_at   timestamptz not null default now(),
+  foreign key (customer_id, store_id)
+    references public.customers (id, store_id) on delete cascade,
+  foreign key (operation_id, store_id)
+    references public.operations (id, store_id) on delete set null
+);
+create index loyalty_ledger_customer_idx on public.loyalty_ledger (customer_id, created_at desc);
+
+-- Promociones, auditoría e integraciones (sin secretos) -----------------------
+create table public.promotions (
+  id             uuid primary key default gen_random_uuid(),
+  store_id       uuid not null references public.stores (id) on delete cascade,
+  name           text not null check (length(trim(name)) between 1 and 160),
+  description    text not null default '',
+  discount_type  text not null check (discount_type in ('porcentaje', 'monto')),
+  discount_value numeric(12,2) not null check (discount_value > 0),
+  starts_at      timestamptz,
+  ends_at        timestamptz,
+  is_active      boolean not null default true,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  check (discount_type <> 'porcentaje' or discount_value <= 100),
+  check (ends_at is null or starts_at is null or ends_at >= starts_at)
+);
+create index promotions_store_id_idx on public.promotions (store_id);
+
+create table public.audit_log (
+  id            uuid primary key default gen_random_uuid(),
+  store_id      uuid references public.stores (id) on delete cascade,
+  actor_user_id uuid references auth.users (id) on delete set null,
+  action        text not null,
+  entity_type   text not null default '',
+  entity_id     uuid,
+  detail        jsonb not null default '{}'::jsonb,
+  created_at    timestamptz not null default now()
+);
+create index audit_log_store_id_idx on public.audit_log (store_id, created_at desc);
+
+create table public.store_integrations (
+  store_id        uuid not null references public.stores (id) on delete cascade,
+  integration_key text not null,
+  status          text not null default 'no_conectado'
+                  check (status in ('no_conectado', 'conectado', 'error', 'deshabilitado')),
+  -- Configuración NO secreta. Las credenciales viven en el vault/servidor,
+  -- nunca en esta tabla ni en el frontend.
+  config          jsonb not null default '{}'::jsonb
+                  check (not (config ?| array['api_key', 'secret', 'token',
+                                                'password', 'service_role'])),
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  primary key (store_id, integration_key)
+);
+
+-- updated_at ------------------------------------------------------------------
+create trigger categories_set_updated_at before update on public.categories
+  for each row execute function public.set_updated_at();
+create trigger products_set_updated_at before update on public.products
+  for each row execute function public.set_updated_at();
+create trigger product_variants_set_updated_at before update on public.product_variants
+  for each row execute function public.set_updated_at();
+create trigger inventory_stock_set_updated_at before update on public.inventory_stock
+  for each row execute function public.set_updated_at();
+create trigger customers_set_updated_at before update on public.customers
+  for each row execute function public.set_updated_at();
+create trigger loyalty_cards_set_updated_at before update on public.loyalty_cards
+  for each row execute function public.set_updated_at();
+create trigger suppliers_set_updated_at before update on public.suppliers
+  for each row execute function public.set_updated_at();
+create trigger restaurant_tables_set_updated_at before update on public.restaurant_tables
+  for each row execute function public.set_updated_at();
+create trigger cash_sessions_set_updated_at before update on public.cash_sessions
+  for each row execute function public.set_updated_at();
+create trigger operations_set_updated_at before update on public.operations
+  for each row execute function public.set_updated_at();
+create trigger promotions_set_updated_at before update on public.promotions
+  for each row execute function public.set_updated_at();
+create trigger store_integrations_set_updated_at before update on public.store_integrations
+  for each row execute function public.set_updated_at();
+
+-- ===== supabase/migrations/20261228000300_security_rls.sql =====
+-- APP RESTAURANTE — Seguridad: helpers, guardas anti-escalada, RLS y grants.
+-- Proyecto Supabase NUEVO Y VACÍO. Denegación por defecto: RLS habilitado en
+-- TODAS las tablas y ninguna política para anon (sin lectura pública).
+-- Las funciones helper son security definer con search_path fijo; al no usar
+-- FORCE ROW LEVEL SECURITY, leen las tablas de membresía sin recursión de RLS.
+
+-- Helpers ---------------------------------------------------------------------
+create or replace function public.is_platform_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.platform_admins where user_id = auth.uid()
+  );
+$$;
+
+create or replace function public.is_store_member(p_store_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.is_platform_admin() or exists (
+    select 1
+    from public.store_members m
+    join public.stores s on s.id = m.store_id
+    where m.store_id = p_store_id
+      and m.user_id = auth.uid()
+      and m.is_active
+      and s.is_active
+  );
+$$;
+
+create or replace function public.store_role(p_store_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select m.role
+  from public.store_members m
+  where m.store_id = p_store_id
+    and m.user_id = auth.uid()
+    and m.is_active;
+$$;
+
+-- RBAC + ABAC: la denegación explícita prevalece sobre grant, perfil y rol.
+create or replace function public.has_store_permission(p_store_id uuid, p_permission text)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_member public.store_members%rowtype;
+begin
+  if auth.uid() is null then
+    return false;
+  end if;
+  if public.is_platform_admin() then
+    return true;
+  end if;
+
+  select m.* into v_member
+  from public.store_members m
+  join public.stores s on s.id = m.store_id
+  where m.store_id = p_store_id
+    and m.user_id = auth.uid()
+    and m.is_active
+    and s.is_active;
+  if not found then
+    return false;
+  end if;
+
+  if exists (
+    select 1 from public.store_member_permissions
+    where store_id = p_store_id and user_id = auth.uid()
+      and permission_key = p_permission and effect = 'deny'
+  ) then
+    return false;
+  end if;
+
+  if exists (
+    select 1 from public.store_member_permissions
+    where store_id = p_store_id and user_id = auth.uid()
+      and permission_key = p_permission and effect = 'grant'
+  ) then
+    return true;
+  end if;
+
+  if exists (
+    select 1 from public.profile_permissions
+    where permission_key = p_permission
+      and profile_key = any (v_member.profiles)
+  ) then
+    return true;
+  end if;
+
+  return exists (
+    select 1 from public.role_permissions
+    where role = v_member.role and permission_key = p_permission
+  );
+end;
+$$;
+
+create or replace function public.store_module_activated(p_store_id uuid, p_module_key text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.is_platform_admin() or exists (
+    select 1 from public.store_modules
+    where store_id = p_store_id and module_key = p_module_key and activated
+  );
+$$;
+
+-- Guarda anti-escalada en membresías ------------------------------------------
+-- Nadie eleva sus propios privilegios; admin no nombra admins ni modifica
+-- owners/admins; staff no gestiona personal; siempre queda al menos un owner.
+-- auth.uid() nulo = SQL Editor / service_role (operación de plataforma).
+create or replace function public.guard_store_member_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_actor_role text;
+  v_owners integer;
+begin
+  if auth.uid() is null or public.is_platform_admin() then
+    return coalesce(new, old);
+  end if;
+
+  -- Bootstrap: crear la primera membresía owner de una tienda nueva
+  -- (flujo de create_store_with_owner).
+  if tg_op = 'INSERT' and new.user_id = auth.uid() and new.role = 'owner'
+     and not exists (select 1 from public.store_members where store_id = new.store_id) then
+    return new;
+  end if;
+
+  v_actor_role := public.store_role(coalesce(new.store_id, old.store_id));
+  if v_actor_role is null
+     or not public.has_store_permission(coalesce(new.store_id, old.store_id), 'staff.write') then
+    raise exception 'Sin permiso para gestionar el personal de este establecimiento.';
+  end if;
+  if v_actor_role = 'staff' then
+    raise exception 'El personal staff no gestiona membresías.';
+  end if;
+
+  if tg_op in ('UPDATE', 'DELETE') and old.user_id = auth.uid() then
+    raise exception 'Nadie puede modificar su propia membresía.';
+  end if;
+  if tg_op = 'INSERT' and new.user_id = auth.uid() then
+    raise exception 'Nadie puede asignarse una membresía a sí mismo.';
+  end if;
+
+  if v_actor_role = 'admin' then
+    if tg_op in ('UPDATE', 'DELETE') and old.role in ('admin', 'owner') then
+      raise exception 'Un admin no puede modificar a owners ni a otros admins.';
+    end if;
+    if tg_op in ('INSERT', 'UPDATE') and new.role in ('admin', 'owner') then
+      raise exception 'Un admin no puede nombrar admins ni owners.';
+    end if;
+  end if;
+
+  -- Nunca dejar la tienda sin owner activo.
+  if tg_op = 'DELETE' and old.role = 'owner' and old.is_active then
+    select count(*) into v_owners from public.store_members
+     where store_id = old.store_id and role = 'owner' and is_active
+       and user_id <> old.user_id;
+    if v_owners = 0 then
+      raise exception 'El establecimiento debe conservar al menos un owner activo.';
+    end if;
+  end if;
+  if tg_op = 'UPDATE' and old.role = 'owner' and old.is_active
+     and (new.role <> 'owner' or not new.is_active) then
+    select count(*) into v_owners from public.store_members
+     where store_id = old.store_id and role = 'owner' and is_active
+       and user_id <> old.user_id;
+    if v_owners = 0 then
+      raise exception 'El establecimiento debe conservar al menos un owner activo.';
+    end if;
+  end if;
+
+  return coalesce(new, old);
+end;
+$$;
+
+create trigger store_members_guard
+  before insert or update or delete on public.store_members
+  for each row execute function public.guard_store_member_change();
+
+-- Guarda en excepciones de permisos individuales ------------------------------
+create or replace function public.guard_member_permission_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_store_id uuid := coalesce(new.store_id, old.store_id);
+  v_target_user uuid := coalesce(new.user_id, old.user_id);
+  v_actor_role text;
+  v_target_role text;
+begin
+  if auth.uid() is null or public.is_platform_admin() then
+    return coalesce(new, old);
+  end if;
+  if v_target_user = auth.uid() then
+    raise exception 'Nadie puede asignarse permisos a sí mismo.';
+  end if;
+  v_actor_role := public.store_role(v_store_id);
+  if v_actor_role is null or v_actor_role = 'staff'
+     or not public.has_store_permission(v_store_id, 'staff.write') then
+    raise exception 'Sin permiso para modificar permisos del personal.';
+  end if;
+  select role into v_target_role from public.store_members
+   where store_id = v_store_id and user_id = v_target_user;
+  if v_actor_role = 'admin' and v_target_role in ('admin', 'owner') then
+    raise exception 'Un admin no puede modificar permisos de owners ni de otros admins.';
+  end if;
+  -- Un admin solo concede permisos que él mismo tiene.
+  if tg_op in ('INSERT', 'UPDATE') and new.effect = 'grant'
+     and v_actor_role = 'admin'
+     and not public.has_store_permission(v_store_id, new.permission_key) then
+    raise exception 'No puedes conceder un permiso que tú no tienes.';
+  end if;
+  return coalesce(new, old);
+end;
+$$;
+
+create trigger store_member_permissions_guard
+  before insert or update or delete on public.store_member_permissions
+  for each row execute function public.guard_member_permission_change();
+
+-- Contratar módulos es comercial (plataforma); activarlos es del owner. -------
+create or replace function public.guard_store_module_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or public.is_platform_admin() then
+    return new;
+  end if;
+  if tg_op = 'INSERT' and new.contracted then
+    raise exception 'Contratar módulos es una acción comercial de la plataforma.';
+  end if;
+  if tg_op = 'UPDATE' and new.contracted is distinct from old.contracted then
+    raise exception 'Contratar módulos es una acción comercial de la plataforma.';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger store_modules_guard
+  before insert or update on public.store_modules
+  for each row execute function public.guard_store_module_change();
+
+-- Transiciones válidas de operaciones, también en UPDATE directo -------------
+create or replace function public.guard_operation_transition()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.status is distinct from old.status then
+    if not (
+      (old.status = 'solicitada'   and new.status in ('confirmada', 'rechazada', 'cancelada', 'vencida')) or
+      (old.status = 'confirmada'   and new.status in ('en_ejecucion', 'cancelada', 'vencida')) or
+      (old.status = 'en_ejecucion' and new.status in ('finalizada', 'cancelada'))
+    ) then
+      raise exception 'Transición inválida: % → %.', old.status, new.status;
+    end if;
+  end if;
+  if new.store_id is distinct from old.store_id then
+    raise exception 'Una operación no puede cambiar de establecimiento.';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger operations_guard_transition
+  before update on public.operations
+  for each row execute function public.guard_operation_transition();
+
+-- Historial automático de operaciones -----------------------------------------
+create or replace function public.log_operation_history()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into public.operation_history
+      (store_id, operation_id, from_status, to_status, payment_status, created_by)
+    values (new.store_id, new.id, null, new.status, new.payment_status, auth.uid());
+  elsif new.status is distinct from old.status
+     or new.payment_status is distinct from old.payment_status then
+    insert into public.operation_history
+      (store_id, operation_id, from_status, to_status, payment_status, created_by)
+    values (new.store_id, new.id, old.status, new.status, new.payment_status, auth.uid());
+  end if;
+  return new;
+end;
+$$;
+
+create trigger operations_log_history
+  after insert or update on public.operations
+  for each row execute function public.log_operation_history();
+
+-- Auditoría genérica de entidades sensibles -----------------------------------
+create or replace function public.log_audit()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_store_id uuid;
+  v_entity_id uuid;
+begin
+  if tg_table_name = 'stores' then
+    v_store_id := coalesce(new.id, old.id);
+    v_entity_id := v_store_id;
+  else
+    v_store_id := coalesce(new.store_id, old.store_id);
+    v_entity_id := coalesce(new.id, old.id);
+  end if;
+  insert into public.audit_log (store_id, actor_user_id, action, entity_type, entity_id, detail)
+  values (v_store_id, auth.uid(), lower(tg_op), tg_table_name, v_entity_id,
+          jsonb_build_object('table', tg_table_name, 'op', tg_op));
+  return coalesce(new, old);
+end;
+$$;
+
+create trigger stores_audit after insert or update or delete on public.stores
+  for each row execute function public.log_audit();
+create trigger products_audit after insert or update or delete on public.products
+  for each row execute function public.log_audit();
+create trigger cash_sessions_audit after insert or update or delete on public.cash_sessions
+  for each row execute function public.log_audit();
+
+-- RLS en todas las tablas ------------------------------------------------------
+alter table public.platform_admins enable row level security;
+alter table public.stores enable row level security;
+alter table public.branches enable row level security;
+alter table public.store_members enable row level security;
+alter table public.permissions enable row level security;
+alter table public.role_permissions enable row level security;
+alter table public.profile_permissions enable row level security;
+alter table public.store_member_permissions enable row level security;
+alter table public.modules enable row level security;
+alter table public.plans enable row level security;
+alter table public.plan_modules enable row level security;
+alter table public.store_subscriptions enable row level security;
+alter table public.store_modules enable row level security;
+alter table public.categories enable row level security;
+alter table public.products enable row level security;
+alter table public.product_variants enable row level security;
+alter table public.inventory_stock enable row level security;
+alter table public.inventory_movements enable row level security;
+alter table public.customers enable row level security;
+alter table public.loyalty_cards enable row level security;
+alter table public.loyalty_ledger enable row level security;
+alter table public.suppliers enable row level security;
+alter table public.restaurant_tables enable row level security;
+alter table public.cash_sessions enable row level security;
+alter table public.cash_movements enable row level security;
+alter table public.operations enable row level security;
+alter table public.operation_items enable row level security;
+alter table public.operation_history enable row level security;
+alter table public.payments enable row level security;
+alter table public.promotions enable row level security;
+alter table public.audit_log enable row level security;
+alter table public.store_integrations enable row level security;
+
+-- Políticas: catálogos (lectura autenticada, escritura solo plataforma) -------
+create policy permissions_select on public.permissions
+  for select to authenticated using (true);
+create policy permissions_write on public.permissions
+  for all to authenticated
+  using (public.is_platform_admin()) with check (public.is_platform_admin());
+create policy role_permissions_select on public.role_permissions
+  for select to authenticated using (true);
+create policy role_permissions_write on public.role_permissions
+  for all to authenticated
+  using (public.is_platform_admin()) with check (public.is_platform_admin());
+create policy profile_permissions_select on public.profile_permissions
+  for select to authenticated using (true);
+create policy profile_permissions_write on public.profile_permissions
+  for all to authenticated
+  using (public.is_platform_admin()) with check (public.is_platform_admin());
+create policy modules_select on public.modules
+  for select to authenticated using (true);
+create policy modules_write on public.modules
+  for all to authenticated
+  using (public.is_platform_admin()) with check (public.is_platform_admin());
+create policy plans_select on public.plans
+  for select to authenticated using (true);
+create policy plans_write on public.plans
+  for all to authenticated
+  using (public.is_platform_admin()) with check (public.is_platform_admin());
+create policy plan_modules_select on public.plan_modules
+  for select to authenticated using (true);
+create policy plan_modules_write on public.plan_modules
+  for all to authenticated
+  using (public.is_platform_admin()) with check (public.is_platform_admin());
+
+create policy platform_admins_select on public.platform_admins
+  for select to authenticated
+  using (user_id = auth.uid() or public.is_platform_admin());
+create policy platform_admins_write on public.platform_admins
+  for all to authenticated
+  using (public.is_platform_admin()) with check (public.is_platform_admin());
+
+-- Tienda y estructura ----------------------------------------------------------
+create policy stores_select on public.stores
+  for select to authenticated using (public.is_store_member(id));
+-- Sin política de INSERT: las tiendas nacen por create_store_with_owner (RPC).
+create policy stores_update on public.stores
+  for update to authenticated
+  using (public.has_store_permission(id, 'settings.write'))
+  with check (public.has_store_permission(id, 'settings.write'));
+create policy stores_delete on public.stores
+  for delete to authenticated using (public.is_platform_admin());
+
+create policy branches_select on public.branches
+  for select to authenticated using (public.is_store_member(store_id));
+create policy branches_write on public.branches
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'settings.write'))
+  with check (public.has_store_permission(store_id, 'settings.write'));
+
+create policy store_members_select on public.store_members
+  for select to authenticated using (public.is_store_member(store_id));
+create policy store_members_write on public.store_members
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'staff.write'))
+  with check (public.has_store_permission(store_id, 'staff.write'));
+
+create policy store_member_permissions_select on public.store_member_permissions
+  for select to authenticated using (public.is_store_member(store_id));
+create policy store_member_permissions_write on public.store_member_permissions
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'staff.write'))
+  with check (public.has_store_permission(store_id, 'staff.write'));
+
+create policy store_subscriptions_select on public.store_subscriptions
+  for select to authenticated using (public.is_store_member(store_id));
+create policy store_subscriptions_write on public.store_subscriptions
+  for all to authenticated
+  using (public.is_platform_admin()) with check (public.is_platform_admin());
+
+create policy store_modules_select on public.store_modules
+  for select to authenticated using (public.is_store_member(store_id));
+create policy store_modules_write on public.store_modules
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'modules.write'))
+  with check (public.has_store_permission(store_id, 'modules.write'));
+
+-- Datos del negocio por permiso ------------------------------------------------
+create policy categories_select on public.categories
+  for select to authenticated using (public.has_store_permission(store_id, 'products.read'));
+create policy categories_write on public.categories
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'products.write'))
+  with check (public.has_store_permission(store_id, 'products.write'));
+
+create policy products_select on public.products
+  for select to authenticated using (public.has_store_permission(store_id, 'products.read'));
+create policy products_write on public.products
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'products.write'))
+  with check (public.has_store_permission(store_id, 'products.write'));
+
+create policy product_variants_select on public.product_variants
+  for select to authenticated using (public.has_store_permission(store_id, 'products.read'));
+create policy product_variants_write on public.product_variants
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'products.write'))
+  with check (public.has_store_permission(store_id, 'products.write'));
+
+-- Inventario: lectura por permiso; escritura solo vía RPC transaccionales.
+create policy inventory_stock_select on public.inventory_stock
+  for select to authenticated using (public.has_store_permission(store_id, 'inventory.read'));
+create policy inventory_movements_select on public.inventory_movements
+  for select to authenticated using (public.has_store_permission(store_id, 'inventory.read'));
+
+create policy customers_select on public.customers
+  for select to authenticated using (public.has_store_permission(store_id, 'customers.read'));
+create policy customers_write on public.customers
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'customers.write'))
+  with check (public.has_store_permission(store_id, 'customers.write'));
+
+create policy loyalty_cards_select on public.loyalty_cards
+  for select to authenticated using (public.has_store_permission(store_id, 'customers.read'));
+create policy loyalty_cards_write on public.loyalty_cards
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'customers.write'))
+  with check (public.has_store_permission(store_id, 'customers.write'));
+create policy loyalty_ledger_select on public.loyalty_ledger
+  for select to authenticated using (public.has_store_permission(store_id, 'customers.read'));
+
+create policy suppliers_select on public.suppliers
+  for select to authenticated using (public.has_store_permission(store_id, 'suppliers.read'));
+create policy suppliers_write on public.suppliers
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'suppliers.write'))
+  with check (public.has_store_permission(store_id, 'suppliers.write'));
+
+create policy restaurant_tables_select on public.restaurant_tables
+  for select to authenticated using (public.has_store_permission(store_id, 'operations.read'));
+create policy restaurant_tables_write on public.restaurant_tables
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'settings.write'))
+  with check (public.has_store_permission(store_id, 'settings.write'));
+
+create policy cash_sessions_select on public.cash_sessions
+  for select to authenticated using (public.has_store_permission(store_id, 'cash.read'));
+create policy cash_sessions_write on public.cash_sessions
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'cash.write'))
+  with check (public.has_store_permission(store_id, 'cash.write'));
+
+create policy cash_movements_select on public.cash_movements
+  for select to authenticated using (public.has_store_permission(store_id, 'cash.read'));
+create policy cash_movements_insert on public.cash_movements
+  for insert to authenticated
+  with check (public.has_store_permission(store_id, 'cash.write'));
+-- Sin UPDATE/DELETE: los movimientos de caja son append-only.
+
+create policy operations_select on public.operations
+  for select to authenticated using (public.has_store_permission(store_id, 'operations.read'));
+create policy operations_insert on public.operations
+  for insert to authenticated
+  with check (public.has_store_permission(store_id, 'operations.write'));
+create policy operations_update on public.operations
+  for update to authenticated
+  using (public.has_store_permission(store_id, 'operations.write'))
+  with check (public.has_store_permission(store_id, 'operations.write'));
+-- Sin DELETE: cancelar es un estado, no un borrado.
+
+create policy operation_items_select on public.operation_items
+  for select to authenticated using (public.has_store_permission(store_id, 'operations.read'));
+create policy operation_items_insert on public.operation_items
+  for insert to authenticated
+  with check (public.has_store_permission(store_id, 'operations.write'));
+
+create policy operation_history_select on public.operation_history
+  for select to authenticated using (public.has_store_permission(store_id, 'operations.read'));
+-- Historial append-only, escrito por trigger.
+
+create policy payments_select on public.payments
+  for select to authenticated
+  using (public.has_store_permission(store_id, 'sales.read')
+         or public.has_store_permission(store_id, 'operations.read'));
+create policy payments_insert on public.payments
+  for insert to authenticated
+  with check (public.has_store_permission(store_id, 'sales.write'));
+-- Sin UPDATE/DELETE directos: reembolsos vía cancel_operation.
+
+create policy promotions_select on public.promotions
+  for select to authenticated using (public.has_store_permission(store_id, 'products.read'));
+create policy promotions_write on public.promotions
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'products.write'))
+  with check (public.has_store_permission(store_id, 'products.write'));
+
+create policy audit_log_select on public.audit_log
+  for select to authenticated
+  using (public.is_platform_admin()
+         or (store_id is not null and public.store_role(store_id) in ('owner', 'admin')));
+-- Auditoría append-only, escrita por triggers/RPC.
+
+create policy store_integrations_select on public.store_integrations
+  for select to authenticated
+  using (public.store_role(store_id) in ('owner', 'admin')
+         or public.is_platform_admin());
+create policy store_integrations_write on public.store_integrations
+  for all to authenticated
+  using (public.has_store_permission(store_id, 'settings.write'))
+  with check (public.has_store_permission(store_id, 'settings.write'));
+
+-- Grants mínimos ---------------------------------------------------------------
+-- anon: nada. authenticated: lo que RLS filtra. service_role (solo servidor)
+-- conserva su acceso por diseño de Supabase; nunca va en el frontend.
+revoke all on all tables in schema public from public, anon;
+revoke all on all sequences in schema public from public, anon, authenticated;
+
+grant select, insert, update, delete on
+  public.platform_admins, public.stores, public.branches, public.store_members,
+  public.permissions, public.role_permissions, public.profile_permissions,
+  public.store_member_permissions, public.modules, public.plans,
+  public.plan_modules, public.store_subscriptions, public.store_modules,
+  public.categories, public.products, public.product_variants,
+  public.customers, public.loyalty_cards, public.suppliers,
+  public.restaurant_tables, public.cash_sessions, public.promotions,
+  public.store_integrations
+to authenticated;
+
+grant select, insert, update on public.operations to authenticated;
+grant select, insert on
+  public.operation_items, public.payments, public.cash_movements
+to authenticated;
+grant select on
+  public.inventory_stock, public.inventory_movements, public.loyalty_ledger,
+  public.operation_history, public.audit_log
+to authenticated;
+
+revoke execute on function public.is_platform_admin() from public, anon;
+revoke execute on function public.is_store_member(uuid) from public, anon;
+revoke execute on function public.store_role(uuid) from public, anon;
+revoke execute on function public.has_store_permission(uuid, text) from public, anon;
+revoke execute on function public.store_module_activated(uuid, text) from public, anon;
+grant execute on function public.is_platform_admin() to authenticated;
+grant execute on function public.is_store_member(uuid) to authenticated;
+grant execute on function public.store_role(uuid) to authenticated;
+grant execute on function public.has_store_permission(uuid, text) to authenticated;
+grant execute on function public.store_module_activated(uuid, text) to authenticated;
+
+-- ===== supabase/migrations/20261228000400_rpc.sql =====
+-- APP RESTAURANTE — RPC transaccionales.
+-- Proyecto Supabase NUEVO Y VACÍO. Todas validan membresía/permiso del actor
+-- (auth.uid()), son security definer con search_path fijo y devuelven errores
+-- claros en español. La atomicidad la da la transacción de cada llamada.
+
+-- Crear establecimiento con su owner, sucursal principal y plan de prueba ----
+create or replace function public.create_store_with_owner(
+  p_name text,
+  p_slug text,
+  p_sector text default 'restaurante',
+  p_accent_color text default null,
+  p_municipality text default null,
+  p_state text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_store_id uuid;
+  v_plan_id text;
+begin
+  if auth.uid() is null then
+    raise exception 'Debes iniciar sesión para crear un establecimiento.';
+  end if;
+  if p_name is null or length(trim(p_name)) = 0 then
+    raise exception 'El nombre del establecimiento es obligatorio.';
+  end if;
+
+  begin
+    insert into public.stores (slug, name, accent_color, sector, municipality, state)
+    values (lower(trim(p_slug)), trim(p_name), p_accent_color,
+            coalesce(nullif(trim(p_sector), ''), 'restaurante'), p_municipality, p_state)
+    returning id into v_store_id;
+  exception when unique_violation then
+    raise exception 'Ese identificador (slug) ya está en uso; elige otro.';
+  end;
+
+  insert into public.branches (store_id, name) values (v_store_id, 'Principal');
+  insert into public.store_members (store_id, user_id, role)
+  values (v_store_id, auth.uid(), 'owner');
+
+  select id into v_plan_id from public.plans
+   where id = 'basico' and is_active;
+  if v_plan_id is not null then
+    insert into public.store_subscriptions
+      (store_id, plan_id, status, current_period_start, current_period_end)
+    values (v_store_id, v_plan_id, 'trial', now(), now() + interval '30 days');
+    insert into public.store_modules (store_id, module_key, contracted, activated)
+    select v_store_id, module_key, false, true
+      from public.plan_modules where plan_id = v_plan_id;
+  end if;
+
+  insert into public.audit_log (store_id, actor_user_id, action, entity_type, entity_id)
+  values (v_store_id, auth.uid(), 'create_store', 'stores', v_store_id);
+  return v_store_id;
+end;
+$$;
+
+-- Ajuste de inventario ---------------------------------------------------------
+create or replace function public.adjust_inventory(
+  p_store_id uuid,
+  p_branch_id uuid,
+  p_product_id uuid,
+  p_quantity_delta numeric,
+  p_reason text default ''
+)
+returns numeric
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_stock numeric;
+  v_new numeric;
+begin
+  if not public.has_store_permission(p_store_id, 'inventory.adjust') then
+    raise exception 'Sin permiso para ajustar el inventario.';
+  end if;
+  if p_quantity_delta is null or p_quantity_delta = 0 then
+    raise exception 'El ajuste debe ser distinto de cero.';
+  end if;
+  if not exists (select 1 from public.branches
+                  where id = p_branch_id and store_id = p_store_id and is_active) then
+    raise exception 'La sucursal no pertenece a este establecimiento.';
+  end if;
+  if not exists (select 1 from public.products
+                  where id = p_product_id and store_id = p_store_id and is_active) then
+    raise exception 'El producto no pertenece a este establecimiento.';
+  end if;
+
+  insert into public.inventory_stock (store_id, branch_id, product_id, quantity)
+  values (p_store_id, p_branch_id, p_product_id, 0)
+  on conflict (branch_id, product_id) do nothing;
+
+  select quantity into v_stock from public.inventory_stock
+   where branch_id = p_branch_id and product_id = p_product_id
+   for update;
+  v_new := v_stock + p_quantity_delta;
+  if v_new < 0 then
+    raise exception 'El ajuste dejaría el inventario en negativo (actual: %).', v_stock;
+  end if;
+
+  update public.inventory_stock set quantity = v_new
+   where branch_id = p_branch_id and product_id = p_product_id;
+  insert into public.inventory_movements
+    (store_id, branch_id, product_id, movement_type, quantity_delta,
+     stock_after, reason, created_by)
+  values (p_store_id, p_branch_id, p_product_id, 'ajuste', p_quantity_delta,
+          v_new, coalesce(p_reason, ''), auth.uid());
+  return v_new;
+end;
+$$;
+
+-- Confirmar venta (POS): atómica e idempotente --------------------------------
+-- p_items: [{"product_id": uuid, "quantity": n}, ...] — los precios se leen
+-- de la base, nunca del cliente. Cobro en efectivo exige caja abierta.
+create or replace function public.confirm_sale(
+  p_store_id uuid,
+  p_branch_id uuid,
+  p_items jsonb,
+  p_discount numeric default 0,
+  p_payment_method text default 'efectivo',
+  p_idempotency_key text default null,
+  p_customer_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_existing public.operations%rowtype;
+  v_item jsonb;
+  v_product public.products%rowtype;
+  v_qty numeric;
+  v_stock numeric;
+  v_subtotal numeric(12,2) := 0;
+  v_tax_rate numeric;
+  v_tax numeric(12,2);
+  v_total numeric(12,2);
+  v_operation_id uuid;
+  v_folio text;
+  v_cash_session uuid;
+  v_card public.loyalty_cards%rowtype;
+begin
+  if not public.has_store_permission(p_store_id, 'sales.write') then
+    raise exception 'Sin permiso para registrar ventas.';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array'
+     or jsonb_array_length(p_items) = 0 then
+    raise exception 'La venta debe incluir al menos un producto.';
+  end if;
+  if coalesce(p_discount, 0) < 0 then
+    raise exception 'El descuento no puede ser negativo.';
+  end if;
+  if p_payment_method not in ('efectivo', 'tarjeta', 'transferencia', 'otro') then
+    raise exception 'Método de pago no válido: %.', p_payment_method;
+  end if;
+  if not exists (select 1 from public.branches
+                  where id = p_branch_id and store_id = p_store_id and is_active) then
+    raise exception 'La sucursal no pertenece a este establecimiento.';
+  end if;
+  if p_customer_id is not null and not exists (
+       select 1 from public.customers
+        where id = p_customer_id and store_id = p_store_id and is_active) then
+    raise exception 'El cliente no pertenece a este establecimiento.';
+  end if;
+
+  -- Idempotencia: repetir la misma llave devuelve la venta ya registrada.
+  if p_idempotency_key is not null then
+    select * into v_existing from public.operations
+     where store_id = p_store_id and idempotency_key = p_idempotency_key;
+    if found then
+      return jsonb_build_object('operation_id', v_existing.id, 'folio', v_existing.folio,
+                                'total', v_existing.total, 'idempotent_replay', true);
+    end if;
+  end if;
+
+  if p_payment_method = 'efectivo' then
+    select id into v_cash_session from public.cash_sessions
+     where branch_id = p_branch_id and store_id = p_store_id and status = 'abierta';
+    if v_cash_session is null then
+      raise exception 'Abre la caja de esta sucursal antes de cobrar en efectivo.';
+    end if;
+  end if;
+
+  -- Validar productos/stock y calcular subtotal con precios de la base.
+  -- Bloqueo en orden de product_id para evitar interbloqueos entre ventas.
+  for v_item in
+    select value from jsonb_array_elements(p_items)
+    order by value ->> 'product_id'
+  loop
+    v_qty := (v_item ->> 'quantity')::numeric;
+    if v_qty is null or v_qty <= 0 then
+      raise exception 'Cada cantidad debe ser mayor que cero.';
+    end if;
+    select * into v_product from public.products
+     where id = (v_item ->> 'product_id')::uuid and store_id = p_store_id;
+    if not found or not v_product.is_active or not v_product.is_available then
+      raise exception 'Producto no disponible en este establecimiento.';
+    end if;
+    if v_product.track_inventory then
+      insert into public.inventory_stock (store_id, branch_id, product_id, quantity)
+      values (p_store_id, p_branch_id, v_product.id, 0)
+      on conflict (branch_id, product_id) do nothing;
+      select quantity into v_stock from public.inventory_stock
+       where branch_id = p_branch_id and product_id = v_product.id
+       for update;
+      if v_stock < v_qty then
+        raise exception 'Inventario insuficiente de "%": hay % y se piden %.',
+          v_product.name, v_stock, v_qty;
+      end if;
+    end if;
+    v_subtotal := v_subtotal + round(v_qty * v_product.price, 2);
+  end loop;
+
+  if p_discount > v_subtotal then
+    raise exception 'El descuento no puede superar el subtotal.';
+  end if;
+  select tax_rate into v_tax_rate from public.stores where id = p_store_id;
+  v_tax := round((v_subtotal - p_discount) * coalesce(v_tax_rate, 0), 2);
+  v_total := v_subtotal - p_discount + v_tax;
+  v_folio := 'V-' || lpad(nextval('public.operation_folio_seq')::text, 6, '0');
+
+  begin
+    insert into public.operations
+      (store_id, branch_id, customer_id, operation_type, channel, status,
+       payment_status, subtotal, discount, tax, total, folio,
+       idempotency_key, created_by)
+    values
+      (p_store_id, p_branch_id, p_customer_id, 'venta', 'mostrador',
+       'finalizada', 'pagada', v_subtotal, p_discount, v_tax, v_total,
+       v_folio, p_idempotency_key, auth.uid())
+    returning id into v_operation_id;
+  exception when unique_violation then
+    -- Carrera con la misma llave de idempotencia: devolver la venta ganadora.
+    select * into v_existing from public.operations
+     where store_id = p_store_id and idempotency_key = p_idempotency_key;
+    if found then
+      return jsonb_build_object('operation_id', v_existing.id, 'folio', v_existing.folio,
+                                'total', v_existing.total, 'idempotent_replay', true);
+    end if;
+    raise;
+  end;
+
+  for v_item in select value from jsonb_array_elements(p_items) loop
+    v_qty := (v_item ->> 'quantity')::numeric;
+    select * into v_product from public.products
+     where id = (v_item ->> 'product_id')::uuid and store_id = p_store_id;
+    insert into public.operation_items
+      (store_id, operation_id, product_id, product_name, quantity, unit_price, line_total)
+    values (p_store_id, v_operation_id, v_product.id, v_product.name, v_qty,
+            v_product.price, round(v_qty * v_product.price, 2));
+    if v_product.track_inventory then
+      update public.inventory_stock
+         set quantity = quantity - v_qty
+       where branch_id = p_branch_id and product_id = v_product.id
+       returning quantity into v_stock;
+      insert into public.inventory_movements
+        (store_id, branch_id, product_id, operation_id, movement_type,
+         quantity_delta, stock_after, reason, created_by)
+      values (p_store_id, p_branch_id, v_product.id, v_operation_id, 'venta',
+              -v_qty, v_stock, 'Venta ' || v_folio, auth.uid());
+    end if;
+  end loop;
+
+  insert into public.payments (store_id, operation_id, method, amount, received_by)
+  values (p_store_id, v_operation_id, p_payment_method, v_total, auth.uid());
+
+  if p_payment_method = 'efectivo' and v_total > 0 then
+    insert into public.cash_movements
+      (store_id, session_id, operation_id, movement_type, amount, reason, created_by)
+    values (p_store_id, v_cash_session, v_operation_id, 'venta_efectivo',
+            v_total, 'Venta ' || v_folio, auth.uid());
+  end if;
+
+  -- Sello de lealtad si la venta tiene cliente con tarjeta activa.
+  if p_customer_id is not null then
+    select * into v_card from public.loyalty_cards
+     where customer_id = p_customer_id and store_id = p_store_id and is_active
+     for update;
+    if found then
+      update public.loyalty_cards set stamps = stamps + 1 where id = v_card.id;
+      insert into public.loyalty_ledger
+        (store_id, customer_id, operation_id, delta, reason, created_by)
+      values (p_store_id, p_customer_id, v_operation_id, 1,
+              'Sello por venta ' || v_folio, auth.uid());
+    end if;
+  end if;
+
+  insert into public.audit_log (store_id, actor_user_id, action, entity_type, entity_id, detail)
+  values (p_store_id, auth.uid(), 'confirm_sale', 'operations', v_operation_id,
+          jsonb_build_object('folio', v_folio, 'total', v_total));
+
+  return jsonb_build_object('operation_id', v_operation_id, 'folio', v_folio,
+                            'total', v_total, 'idempotent_replay', false);
+end;
+$$;
+
+-- Cancelar operación: revierte inventario/pago/caja si era venta -------------
+create or replace function public.cancel_operation(
+  p_operation_id uuid,
+  p_reason text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_op public.operations%rowtype;
+  v_item record;
+  v_stock numeric;
+  v_cash_session uuid;
+begin
+  select * into v_op from public.operations where id = p_operation_id for update;
+  if not found then
+    raise exception 'La operación no existe.';
+  end if;
+  if v_op.operation_type = 'venta' then
+    if not public.has_store_permission(v_op.store_id, 'sales.cancel') then
+      raise exception 'Sin permiso para cancelar ventas.';
+    end if;
+  elsif not public.has_store_permission(v_op.store_id, 'operations.write') then
+    raise exception 'Sin permiso para cancelar operaciones.';
+  end if;
+
+  if v_op.status = 'cancelada' then
+    return jsonb_build_object('operation_id', v_op.id, 'status', 'cancelada',
+                              'idempotent_replay', true);
+  end if;
+  if v_op.status in ('rechazada', 'vencida') then
+    raise exception 'Una operación % ya no se puede cancelar.', v_op.status;
+  end if;
+  -- Una venta finalizada sí se cancela (con reversión); el resto sigue la
+  -- máquina de estados (finalizada no-venta no se cancela).
+  if v_op.status = 'finalizada' and v_op.operation_type <> 'venta' then
+    raise exception 'Una operación finalizada ya no se puede cancelar.';
+  end if;
+
+  if v_op.operation_type = 'venta' then
+    for v_item in
+      select oi.product_id, oi.quantity
+        from public.operation_items oi
+        join public.products p on p.id = oi.product_id
+       where oi.operation_id = v_op.id and p.track_inventory
+    loop
+      insert into public.inventory_stock (store_id, branch_id, product_id, quantity)
+      values (v_op.store_id, v_op.branch_id, v_item.product_id, 0)
+      on conflict (branch_id, product_id) do nothing;
+      update public.inventory_stock
+         set quantity = quantity + v_item.quantity
+       where branch_id = v_op.branch_id and product_id = v_item.product_id
+       returning quantity into v_stock;
+      insert into public.inventory_movements
+        (store_id, branch_id, product_id, operation_id, movement_type,
+         quantity_delta, stock_after, reason, created_by)
+      values (v_op.store_id, v_op.branch_id, v_item.product_id, v_op.id,
+              'cancelacion_venta', v_item.quantity, v_stock,
+              coalesce(nullif(p_reason, ''), 'Cancelación de venta'), auth.uid());
+    end loop;
+
+    update public.payments set status = 'reembolsado'
+     where operation_id = v_op.id and status = 'completado';
+
+    select id into v_cash_session from public.cash_sessions
+     where branch_id = v_op.branch_id and store_id = v_op.store_id
+       and status = 'abierta';
+    if v_cash_session is not null and v_op.total > 0 and exists (
+         select 1 from public.cash_movements
+          where operation_id = v_op.id and movement_type = 'venta_efectivo') then
+      insert into public.cash_movements
+        (store_id, session_id, operation_id, movement_type, amount, reason, created_by)
+      values (v_op.store_id, v_cash_session, v_op.id, 'reembolso', v_op.total,
+              coalesce(nullif(p_reason, ''), 'Reembolso por cancelación'), auth.uid());
+    end if;
+  end if;
+
+  -- El trigger de transiciones no permite finalizada→cancelada en general;
+  -- la cancelación de venta es la excepción controlada de esta RPC.
+  perform set_config('app.allow_sale_cancel', 'on', true);
+  update public.operations
+     set status = 'cancelada',
+         payment_status = case when payment_status = 'pagada'
+                               then 'reembolsada' else payment_status end,
+         notes = case when coalesce(p_reason, '') <> ''
+                      then notes || ' [Cancelada: ' || p_reason || ']' else notes end
+   where id = v_op.id;
+
+  insert into public.audit_log (store_id, actor_user_id, action, entity_type, entity_id, detail)
+  values (v_op.store_id, auth.uid(), 'cancel_operation', 'operations', v_op.id,
+          jsonb_build_object('reason', coalesce(p_reason, '')));
+
+  return jsonb_build_object('operation_id', v_op.id, 'status', 'cancelada',
+                            'idempotent_replay', false);
+end;
+$$;
+
+-- Transición de operación (motor transversal) ----------------------------------
+create or replace function public.transition_operation(
+  p_operation_id uuid,
+  p_new_status text,
+  p_note text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_op public.operations%rowtype;
+begin
+  select * into v_op from public.operations where id = p_operation_id for update;
+  if not found then
+    raise exception 'La operación no existe.';
+  end if;
+  if not public.has_store_permission(v_op.store_id, 'operations.write') then
+    raise exception 'Sin permiso para modificar operaciones.';
+  end if;
+  if p_new_status = 'cancelada' then
+    raise exception 'Para cancelar usa cancel_operation, que revierte efectos.';
+  end if;
+  -- La validez de la transición la impone el trigger guard_operation_transition.
+  update public.operations set status = p_new_status where id = v_op.id;
+  if coalesce(p_note, '') <> '' then
+    insert into public.operation_history
+      (store_id, operation_id, from_status, to_status, payment_status, note, created_by)
+    values (v_op.store_id, v_op.id, v_op.status, p_new_status,
+            v_op.payment_status, p_note, auth.uid());
+  end if;
+  return jsonb_build_object('operation_id', v_op.id, 'status', p_new_status);
+end;
+$$;
+
+-- Cierre de caja con corte calculado -------------------------------------------
+create or replace function public.close_cash_session(
+  p_session_id uuid,
+  p_counted_amount numeric
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_session public.cash_sessions%rowtype;
+  v_expected numeric(12,2);
+begin
+  select * into v_session from public.cash_sessions where id = p_session_id for update;
+  if not found then
+    raise exception 'La sesión de caja no existe.';
+  end if;
+  if not public.has_store_permission(v_session.store_id, 'cash.write') then
+    raise exception 'Sin permiso para operar la caja.';
+  end if;
+  if v_session.status <> 'abierta' then
+    raise exception 'Esta caja ya está cerrada.';
+  end if;
+  if p_counted_amount is null or p_counted_amount < 0 then
+    raise exception 'El monto contado no puede ser negativo.';
+  end if;
+
+  select v_session.opening_amount + coalesce(sum(
+           case when movement_type in ('entrada', 'venta_efectivo') then amount
+                else -amount end), 0)
+    into v_expected
+    from public.cash_movements where session_id = p_session_id;
+
+  update public.cash_sessions
+     set status = 'cerrada', closed_by = auth.uid(), closed_at = now(),
+         counted_amount = p_counted_amount, expected_amount = v_expected,
+         difference = p_counted_amount - v_expected
+   where id = p_session_id;
+
+  return jsonb_build_object('session_id', p_session_id,
+                            'expected_amount', v_expected,
+                            'counted_amount', p_counted_amount,
+                            'difference', p_counted_amount - v_expected);
+end;
+$$;
+
+-- La cancelación de una venta finalizada es excepción controlada de la RPC:
+-- se ajusta la guarda para permitirla solo con la bandera de sesión activa.
+create or replace function public.guard_operation_transition()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.status is distinct from old.status then
+    if old.status = 'finalizada' and new.status = 'cancelada'
+       and old.operation_type = 'venta'
+       and coalesce(current_setting('app.allow_sale_cancel', true), '') = 'on' then
+      return new;
+    end if;
+    if not (
+      (old.status = 'solicitada'   and new.status in ('confirmada', 'rechazada', 'cancelada', 'vencida')) or
+      (old.status = 'confirmada'   and new.status in ('en_ejecucion', 'cancelada', 'vencida')) or
+      (old.status = 'en_ejecucion' and new.status in ('finalizada', 'cancelada'))
+    ) then
+      raise exception 'Transición inválida: % → %.', old.status, new.status;
+    end if;
+  end if;
+  if new.store_id is distinct from old.store_id then
+    raise exception 'Una operación no puede cambiar de establecimiento.';
+  end if;
+  return new;
+end;
+$$;
+
+-- Grants de ejecución: solo usuarios autenticados ------------------------------
+revoke execute on function public.create_store_with_owner(text, text, text, text, text, text) from public, anon;
+revoke execute on function public.adjust_inventory(uuid, uuid, uuid, numeric, text) from public, anon;
+revoke execute on function public.confirm_sale(uuid, uuid, jsonb, numeric, text, text, uuid) from public, anon;
+revoke execute on function public.cancel_operation(uuid, text) from public, anon;
+revoke execute on function public.transition_operation(uuid, text, text) from public, anon;
+revoke execute on function public.close_cash_session(uuid, numeric) from public, anon;
+grant execute on function public.create_store_with_owner(text, text, text, text, text, text) to authenticated;
+grant execute on function public.adjust_inventory(uuid, uuid, uuid, numeric, text) to authenticated;
+grant execute on function public.confirm_sale(uuid, uuid, jsonb, numeric, text, text, uuid) to authenticated;
+grant execute on function public.cancel_operation(uuid, text) to authenticated;
+grant execute on function public.transition_operation(uuid, text, text) to authenticated;
+grant execute on function public.close_cash_session(uuid, numeric) to authenticated;
+
+-- ===== supabase/migrations/20261228000500_seed_catalogs.sql =====
+-- APP RESTAURANTE — Semilla de catálogos (sin negocios ni usuarios reales).
+-- Precios de planes: referencia de diseño, no son cobros ni oferta vigente.
+
+insert into public.permissions (key, description, module_key) values
+  ('dashboard.read',    'Ver indicadores del dashboard',        'dashboard'),
+  ('products.read',     'Ver productos y categorías',           'productos'),
+  ('products.write',    'Crear y editar productos',             'productos'),
+  ('inventory.read',    'Ver existencias y movimientos',        'inventario'),
+  ('inventory.adjust',  'Ajustar inventario',                   'inventario'),
+  ('sales.read',        'Ver ventas e historial',               'ventas'),
+  ('sales.write',       'Registrar ventas en POS',              'ventas'),
+  ('sales.cancel',      'Cancelar ventas',                      'ventas'),
+  ('customers.read',    'Ver clientes y lealtad',               'clientes'),
+  ('customers.write',   'Crear y editar clientes',              'clientes'),
+  ('suppliers.read',    'Ver proveedores',                      'proveedores'),
+  ('suppliers.write',   'Crear y editar proveedores',           'proveedores'),
+  ('cash.read',         'Ver caja y cortes',                    'caja'),
+  ('cash.write',        'Operar caja (abrir, mover, cerrar)',   'caja'),
+  ('reports.read',      'Ver reportes y exportaciones',         'reportes'),
+  ('staff.read',        'Ver personal y permisos',              'personal'),
+  ('staff.write',       'Gestionar personal y permisos',        'personal'),
+  ('settings.write',    'Editar configuración y sucursales',    'configuracion'),
+  ('modules.write',     'Activar o desactivar módulos',         'configuracion'),
+  ('operations.read',   'Ver pedidos y operaciones',            'gastronomia'),
+  ('operations.write',  'Crear y mover operaciones',            'gastronomia'),
+  ('kitchen.read',      'Ver comandas de cocina',               'gastronomia'),
+  ('plans.read',        'Ver plan y módulos contratados',       'configuracion')
+on conflict (key) do nothing;
+
+-- Owner: todo. Admin: todo menos modules.write. Staff: operación diaria.
+insert into public.role_permissions (role, permission_key)
+select 'owner', key from public.permissions
+on conflict do nothing;
+
+insert into public.role_permissions (role, permission_key)
+select 'admin', key from public.permissions where key <> 'modules.write'
+on conflict do nothing;
+
+insert into public.role_permissions (role, permission_key) values
+  ('staff', 'dashboard.read'), ('staff', 'products.read'),
+  ('staff', 'inventory.read'), ('staff', 'sales.read'),
+  ('staff', 'sales.write'),    ('staff', 'customers.read'),
+  ('staff', 'customers.write'),('staff', 'cash.read'),
+  ('staff', 'operations.read'),('staff', 'operations.write'),
+  ('staff', 'kitchen.read')
+on conflict do nothing;
+
+-- Perfiles combinables (se suman al rol; el deny individual sigue prevaleciendo).
+insert into public.profile_permissions (profile_key, permission_key) values
+  ('cajero',     'cash.write'),      ('cajero',     'sales.cancel'),
+  ('cocina',     'kitchen.read'),    ('cocina',     'operations.write'),
+  ('inventario', 'inventory.adjust'),('inventario', 'products.write'),
+  ('inventario', 'suppliers.read'),
+  ('reportes',   'reports.read')
+on conflict do nothing;
+
+insert into public.modules (key, name, description, sector) values
+  ('dashboard',   'Dashboard',              'Indicadores y actividad reciente',        'nucleo'),
+  ('productos',   'Productos y servicios',  'Catálogo, categorías, precios y costos',  'nucleo'),
+  ('inventario',  'Inventario',             'Existencias, movimientos y alertas',      'nucleo'),
+  ('ventas',      'Ventas y POS',           'Punto de venta, tickets e historial',     'nucleo'),
+  ('clientes',    'Clientes',               'Directorio, historial y lealtad',         'nucleo'),
+  ('proveedores', 'Proveedores',            'Directorio y condiciones',                'nucleo'),
+  ('caja',        'Caja',                   'Apertura, cierre y cortes',               'nucleo'),
+  ('reportes',    'Reportes',               'Ventas por periodo y exportaciones',      'nucleo'),
+  ('personal',    'Personal y permisos',    'Membresías, perfiles y permisos',         'nucleo'),
+  ('gastronomia', 'Gastronomía',            'Menú, pedidos, comandas/cocina y mesas',  'gastronomia'),
+  ('agenda',      'Agenda y citas',         'Servicios, salud y belleza',              'servicios'),
+  ('alojamiento', 'Alojamiento',            'Habitaciones y reservaciones',            'alojamiento')
+on conflict (key) do nothing;
+
+insert into public.plans (id, name, price_monthly_mxn, limits) values
+  ('basico',  'Básico',  149, '{"branches": 1, "users": 3,  "products": 200}'::jsonb),
+  ('negocio', 'Negocio', 349, '{"branches": 3, "users": 15, "products": null}'::jsonb),
+  ('pro',     'Pro',     699, '{"branches": null, "users": null, "products": null}'::jsonb)
+on conflict (id) do nothing;
+
+insert into public.plan_modules (plan_id, module_key) values
+  ('basico', 'dashboard'), ('basico', 'productos'), ('basico', 'ventas'),
+  ('basico', 'clientes'),  ('basico', 'caja'),
+  ('negocio', 'dashboard'), ('negocio', 'productos'), ('negocio', 'inventario'),
+  ('negocio', 'ventas'), ('negocio', 'clientes'), ('negocio', 'proveedores'),
+  ('negocio', 'caja'), ('negocio', 'reportes'), ('negocio', 'personal'),
+  ('negocio', 'gastronomia')
+on conflict do nothing;
+
+insert into public.plan_modules (plan_id, module_key)
+select 'pro', key from public.modules
+on conflict do nothing;
+
