@@ -222,3 +222,20 @@ en servidor y guardan snapshot en `operation_items.extras`. Detalle en
   `/superadmin` fuera del registro del panel de tienda (no es un módulo
   de un establecimiento: es el Nivel 3). Detalle:
   `docs/REGISTRO_NEGOCIOS_SUPERADMIN.md`.
+
+## Actualización 29-dic-2026: Bloque C (compras y gastos)
+
+- `compras/`: registrar compra con recepción, saldos por proveedor,
+  abonos y cancelación; `gastos/`: registro rápido, categorías
+  editables, comprobante privado y recurrentes mensuales. Ambos en el
+  registro central con módulo SaaS y permiso propios
+  (`compras.ver` / `gastos.ver`); sin `ownerOnly`, porque un empleado
+  con permiso (perfil inventario) también registra compras.
+- Cálculos puros compartidos en `src/domain/finanzas.ts` (costo
+  promedio ponderado, saldos, rentabilidad por periodo, flujo, CSV),
+  usados por Compras, Gastos, Reportes, Resumen y Proveedores sin que
+  los módulos se importen entre sí. Espejo demo etiquetado en
+  `src/application/finanzas.ts`; en real mandan las RPC de la migración
+  017 tras los `services.ts` de cada módulo.
+- Estilos compartidos del bloque en `src/shared/finanzas.css` (tokens
+  del sistema visual, teléfono primero).

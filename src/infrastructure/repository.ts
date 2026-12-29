@@ -4,7 +4,42 @@
 // Aun así aplica aislamiento por tenant en cada lectura/escritura para que la UI y el
 // dominio se comporten igual que con el backend real.
 import type { DB, Membership, User } from '../domain/types';
+import { DEFAULT_EXPENSE_CATEGORIES } from '../domain/finanzas';
 import { seedDB } from './seed';
+
+/**
+ * Demo guardada antes del Bloque C: completa listas nuevas y activa los
+ * módulos compras/gastos sin borrar lo que la persona ya capturó.
+ */
+export function normalizeDemoDb(db: DB): DB {
+  db.payments ??= [];
+  db.purchases ??= [];
+  db.purchaseItems ??= [];
+  db.purchasePayments ??= [];
+  db.expenseCategories ??= [];
+  db.expenses ??= [];
+  db.recurringExpenses ??= [];
+  for (const tenant of db.tenants) {
+    for (const moduleKey of ['compras', 'gastos']) {
+      if (!db.tenantModules.some((m) => m.tenantId === tenant.id
+          && m.moduleKey === moduleKey)) {
+        db.tenantModules.push({
+          tenantId: tenant.id, moduleKey, contracted: false,
+          activated: true,
+        });
+      }
+    }
+    if (!db.expenseCategories.some((c) => c.tenantId === tenant.id)) {
+      DEFAULT_EXPENSE_CATEGORIES.forEach((name, i) => {
+        db.expenseCategories!.push({
+          id: `expcat-${tenant.id}-${i}`, tenantId: tenant.id, name,
+          sortOrder: i, active: true,
+        });
+      });
+    }
+  }
+  return db;
+}
 
 export interface Repository {
   load(): DB;
@@ -19,7 +54,7 @@ export class LocalStorageRepository implements Repository {
   load(): DB {
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) return JSON.parse(raw) as DB;
+      if (raw) return normalizeDemoDb(JSON.parse(raw) as DB);
     } catch { /* datos corruptos: se regenera la demo */ }
     const db = seedDB();
     this.save(db);

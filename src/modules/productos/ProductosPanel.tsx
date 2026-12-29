@@ -81,7 +81,10 @@ export function AvailabilitySwitch({ available, label, disabled, onToggle }: {
 export function ProductosPanel({ ctx }: { ctx: Ctx }) {
   const { db, tenant } = ctx;
   const user = db.users.find((u) => u.id === ctx.userId)!;
-  const products = scoped(db, user, tenant.id, db.products);
+  // Los insumos no vendibles (Bloque C) no van en el menú/catálogo:
+  // viven en Inventario y Compras.
+  const products = scoped(db, user, tenant.id, db.products)
+    .filter((p) => !p.isSupply);
   const categories = scoped(db, user, tenant.id, db.categories);
   const label = catalogLabel(tenant.sector);
   const food = isFoodSector(tenant.sector);

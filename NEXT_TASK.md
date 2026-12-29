@@ -855,3 +855,27 @@ Antes de seguir con Bloque C/D:
 4. Probar el recorrido completo real: pedido a domicilio y pick up,
    alarma, aceptar/preparar/listo/entregado, cobro, seguimiento,
    rechazo/cancelaciones con motivo.
+
+## Actualización 29-dic-2026 — Bloque C construido en local (sin aplicar)
+
+Compras, gastos y rentabilidad construidos y probados en local
+(migración `20261229001700_compras_gastos_rentabilidad.sql`, 179/179
+unitarias, SQL embebido e `install.sql` en verde; detalle en
+`docs/COMPRAS_GASTOS_RENTABILIDAD.md`). **Pendiente del coordinador/
+agente principal, en orden:**
+
+1. Aplicar la migración 017 a MUSE APP (después de la 016).
+2. Republicar la app y entregar el link.
+3. Verificar con cuentas reales (owner/admin/staff/inventario/cliente/
+   anon): compra en efectivo con caja abierta, compra a crédito y
+   abono, gasto con foto de comprobante privada, gasto recurrente,
+   cancelación de compra/gasto, reporte del mes y aislamiento.
+4. Jordy captura sus primeras compras y gastos reales de Panorama Café
+   (insumos, renta, luz, gas) y revisa la utilidad estimada.
+
+**Siguiente bloque de desarrollo: D — gastronomía avanzada** (recetas e
+ingredientes con costeo usando los costos de compra del Bloque C,
+modificadores operativos, mesas visuales, disponibilidad por horario),
+salvo que Jordy priorice otra cosa. Pendiente anotado sin fingir:
+paginar compras/gastos por periodo en servidor cuando un negocio supere
+los 1,000 registros recientes que hoy carga el panel.

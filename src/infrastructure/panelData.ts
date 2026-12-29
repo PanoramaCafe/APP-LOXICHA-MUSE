@@ -43,6 +43,12 @@ export const DB_TO_UI_PERMISSION: Record<string, string> = {
   'staff.write': 'personal.editar',
   'settings.write': 'configuracion.editar',
   'modules.write': 'modulos.editar',
+  'purchases.read': 'compras.ver',
+  'purchases.write': 'compras.editar',
+  'purchases.cancel': 'compras.cancelar',
+  'expenses.read': 'gastos.ver',
+  'expenses.write': 'gastos.editar',
+  'expenses.cancel': 'gastos.cancelar',
   'operations.read': 'operaciones.ver',
   'operations.write': 'operaciones.editar',
   'kitchen.read': 'cocina.ver',
@@ -284,6 +290,7 @@ export function mapStorePanelToDb(
       active: p.is_active,
       imageUrl: p.image_url ?? undefined,
       featured: p.is_featured === true,
+      isSupply: p.is_supply === true,
       // Precio final = base + delta guardado (la UI nunca ve el delta).
       variants: (data.productVariants ?? [])
         .filter((v) => v.product_id === p.id)
@@ -354,6 +361,9 @@ export function mapStorePanelToDb(
       userId: m.created_by ?? '',
       createdAt: m.created_at,
       branchId: m.branch_id,
+      purchaseId: m.purchase_id ?? undefined,
+      unitCost: m.unit_cost === null || m.unit_cost === undefined
+        ? undefined : num(m.unit_cost),
     })),
     sales,
     cashSessions: data.cashSessions.map((s) => ({
@@ -379,6 +389,10 @@ export function mapStorePanelToDb(
       reason: m.reason ?? '',
       userId: m.created_by ?? '',
       createdAt: m.created_at,
+      operationId: m.operation_id ?? undefined,
+      purchaseId: m.purchase_id ?? undefined,
+      purchasePaymentId: m.purchase_payment_id ?? undefined,
+      expenseId: m.expense_id ?? undefined,
     })),
     operations,
     tenantModules: data.modules.map((m) => ({
@@ -403,6 +417,71 @@ export function mapStorePanelToDb(
       goal: c.goal,
       rewardsRedeemed: c.rewards_redeemed,
       active: c.is_active,
+    })),
+    // Bloque C: cobros y finanzas reales ([] si falta la migración 017;
+    // el aviso lo pone la UI con raw.finanzasAvailable).
+    payments: data.payments.map((pay) => ({
+      id: pay.id,
+      tenantId: store.id,
+      operationId: pay.operation_id,
+      method: (['efectivo', 'tarjeta', 'transferencia'].includes(pay.method)
+        ? pay.method : 'otro') as 'efectivo' | 'tarjeta'
+        | 'transferencia' | 'otro',
+      amount: num(pay.amount),
+      status: (['completado', 'reembolsado', 'cancelado']
+        .includes(pay.status) ? pay.status : 'completado') as
+        'completado' | 'reembolsado' | 'cancelado',
+      createdAt: pay.created_at,
+    })),
+    purchases: (data.purchases ?? []).map((p) => ({
+      id: p.id, tenantId: store.id, branchId: p.branch_id,
+      supplierId: p.supplier_id, folio: p.folio,
+      purchaseDate: p.purchase_date, paymentMethod: p.payment_method,
+      status: p.status, total: num(p.total),
+      amountPaid: num(p.amount_paid),
+      dueDate: p.due_date ?? undefined, invoiceRef: p.invoice_ref ?? '',
+      notes: p.notes ?? '',
+      cancelledAt: p.cancelled_at ?? undefined,
+      cancelReason: p.cancel_reason || undefined,
+      userId: p.created_by ?? '', createdAt: p.created_at,
+    })),
+    purchaseItems: (data.purchaseItems ?? []).map((i) => ({
+      id: i.id, tenantId: store.id, purchaseId: i.purchase_id,
+      productId: i.product_id, productName: i.product_name,
+      unit: i.unit, isSupply: i.is_supply === true,
+      quantity: num(i.quantity), unitCost: num(i.unit_cost),
+      lineTotal: num(i.line_total),
+    })),
+    purchasePayments: (data.purchasePayments ?? []).map((pay) => ({
+      id: pay.id, tenantId: store.id, purchaseId: pay.purchase_id,
+      amount: num(pay.amount), method: pay.method, paidOn: pay.paid_on,
+      notes: pay.notes ?? '', status: pay.status,
+      userId: pay.created_by ?? '', createdAt: pay.created_at,
+    })),
+    expenseCategories: (data.expenseCategories ?? []).map((c) => ({
+      id: c.id, tenantId: store.id, name: c.name,
+      sortOrder: c.sort_order, active: c.is_active,
+    })),
+    expenses: (data.expenses ?? []).map((e) => ({
+      id: e.id, tenantId: store.id, branchId: e.branch_id,
+      categoryId: e.category_id ?? undefined,
+      categoryName: e.category_name, concept: e.concept ?? '',
+      amount: num(e.amount), expenseDate: e.expense_date,
+      paymentMethod: e.payment_method, notes: e.notes ?? '',
+      receiptRef: e.receipt_ref ?? undefined, status: e.status,
+      recurringTemplateId: e.recurring_template_id ?? undefined,
+      periodKey: e.period_key ?? undefined,
+      cancelledAt: e.cancelled_at ?? undefined,
+      cancelReason: e.cancel_reason || undefined,
+      userId: e.created_by ?? '', createdAt: e.created_at,
+    })),
+    recurringExpenses: (data.recurringExpenses ?? []).map((t) => ({
+      id: t.id, tenantId: store.id, branchId: t.branch_id,
+      categoryId: t.category_id ?? undefined,
+      categoryName: t.category_name, concept: t.concept,
+      amount: num(t.amount), paymentMethod: t.payment_method,
+      dayOfMonth: t.day_of_month, notes: t.notes ?? '',
+      active: t.is_active,
     })),
   };
 }

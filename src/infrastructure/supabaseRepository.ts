@@ -22,6 +22,8 @@ export const MODULE_TABLE_MAP: Record<string, string[]> = {
   gastronomia: ['operations', 'operation_items', 'restaurant_tables'],
   clientes: ['customers', 'loyalty_cards', 'loyalty_ledger'],
   proveedores: ['suppliers'],
+  compras: ['purchases', 'purchase_items', 'purchase_payments'],
+  gastos: ['expenses', 'expense_categories', 'recurring_expenses'],
   caja: ['cash_sessions', 'cash_movements'],
   personal: ['store_members', 'permissions', 'role_permissions',
     'profile_permissions', 'store_member_permissions', 'platform_admins',
@@ -67,6 +69,8 @@ export interface ProductRow {
   image_url?: string | null;
   /** Destacado del negocio (migración 014). */
   is_featured?: boolean;
+  /** Insumo no vendible (migración 017); ausente antes de aplicarla. */
+  is_supply?: boolean;
 }
 export interface ProductVariantRow {
   id: string; store_id: string; product_id: string; name: string;
@@ -154,11 +158,60 @@ export interface InventoryMovementRow {
   operation_id: string | null; movement_type: string; quantity_delta: number;
   stock_after: number; reason: string; created_by: string | null;
   created_at: string;
+  /** Compra origen y costo unitario (migración 017). */
+  purchase_id?: string | null; unit_cost?: number | null;
 }
 export interface CashMovementRow {
   id: string; store_id: string; session_id: string;
   operation_id: string | null; movement_type: string; amount: number;
   reason: string; created_by: string | null; created_at: string;
+  /** Origen financiero (migración 017). */
+  purchase_id?: string | null; purchase_payment_id?: string | null;
+  expense_id?: string | null;
+}
+/** Compra a proveedor (migración 017, Bloque C). */
+export interface PurchaseRow {
+  id: string; store_id: string; branch_id: string; supplier_id: string;
+  folio: string; purchase_date: string;
+  payment_method: 'efectivo' | 'transferencia' | 'credito';
+  status: 'registrada' | 'cancelada';
+  total: number; amount_paid: number; due_date: string | null;
+  invoice_ref: string; notes: string;
+  cancelled_at: string | null; cancel_reason: string;
+  created_by: string | null; created_at: string;
+}
+export interface PurchaseItemRow {
+  id: string; store_id: string; purchase_id: string; product_id: string;
+  product_name: string; unit: string; is_supply: boolean;
+  quantity: number; unit_cost: number; line_total: number;
+}
+export interface PurchasePaymentRow {
+  id: string; store_id: string; purchase_id: string; amount: number;
+  method: 'efectivo' | 'transferencia'; paid_on: string; notes: string;
+  status: 'registrado' | 'revertido';
+  created_by: string | null; created_at: string;
+}
+export interface ExpenseCategoryRow {
+  id: string; store_id: string; name: string; sort_order: number;
+  is_active: boolean;
+}
+export interface ExpenseRow {
+  id: string; store_id: string; branch_id: string;
+  category_id: string | null; category_name: string; concept: string;
+  amount: number; expense_date: string;
+  payment_method: 'efectivo' | 'transferencia' | 'tarjeta' | 'otro';
+  notes: string; receipt_ref: string | null;
+  status: 'registrado' | 'cancelado';
+  recurring_template_id: string | null; period_key: string | null;
+  cancelled_at: string | null; cancel_reason: string;
+  created_by: string | null; created_at: string;
+}
+export interface RecurringExpenseRow {
+  id: string; store_id: string; branch_id: string;
+  category_id: string | null; category_name: string; concept: string;
+  amount: number;
+  payment_method: 'efectivo' | 'transferencia' | 'tarjeta' | 'otro';
+  day_of_month: number; notes: string; is_active: boolean;
 }
 export interface LoyaltyCardRow {
   id: string; store_id: string; customer_id: string; stamps: number;
@@ -902,6 +955,15 @@ export interface StorePanelData {
   invitations?: InvitationRow[];
   memberDirectory?: MemberDirectoryRow[];
   personasAvailable?: boolean;
+  /** Bloque C (migración 017). Si aún no está aplicada,
+   * finanzasAvailable=false y el panel avisa sin sustituir por demo. */
+  purchases?: PurchaseRow[];
+  purchaseItems?: PurchaseItemRow[];
+  purchasePayments?: PurchasePaymentRow[];
+  expenseCategories?: ExpenseCategoryRow[];
+  expenses?: ExpenseRow[];
+  recurringExpenses?: RecurringExpenseRow[];
+  finanzasAvailable?: boolean;
 }
 
 /** Invitaciones de la tienda (RLS: solo staff.write). Sin token: solo hash en BD. */
@@ -982,6 +1044,27 @@ export const supabasePanelRepository: SupabasePanelRepository = {
     } catch {
       personasAvailable = false;
     }
+    // Bloque C opcional: sin la migración 017 el panel sigue funcionando
+    // y Compras/Gastos/Reportes avisan en español; nunca demo en su lugar.
+    // Ojo: sin permiso de lectura RLS devuelve [] (no error), así que un
+    // staff sin compras.ver ve listas vacías, no un falso «falta migración».
+    let purchases: PurchaseRow[] = [];
+    let purchaseItems: PurchaseItemRow[] = [];
+    let purchasePayments: PurchasePaymentRow[] = [];
+    let expenseCategories: ExpenseCategoryRow[] = [];
+    let expenses: ExpenseRow[] = [];
+    let recurringExpenses: RecurringExpenseRow[] = [];
+    let finanzasAvailable = true;
+    try {
+      [purchases, purchaseItems, purchasePayments, expenseCategories,
+        expenses, recurringExpenses] = await Promise.all([
+        listPurchases(storeId), listPurchaseItems(storeId),
+        listPurchasePayments(storeId), listExpenseCategories(storeId),
+        listExpenses(storeId), listRecurringExpenses(storeId),
+      ]);
+    } catch {
+      finanzasAvailable = false;
+    }
     return { store, branches, categories, products, inventory, customers,
       suppliers, operations, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
@@ -989,6 +1072,187 @@ export const supabasePanelRepository: SupabasePanelRepository = {
       productVariants, productExtras, productChoiceGroups,
       productChoiceOptions, productChoiceVariantLimits,
       invitations, memberDirectory,
-      personasAvailable };
+      personasAvailable,
+      purchases, purchaseItems, purchasePayments, expenseCategories,
+      expenses, recurringExpenses, finanzasAvailable };
   },
 };
+
+// Bloque C: compras, gastos y rentabilidad (migración 017) -------------------
+export async function listPurchases(
+  storeId: string,
+): Promise<PurchaseRow[]> {
+  return unwrap(await client().from('purchases').select('*')
+    .eq('store_id', storeId).order('purchase_date', { ascending: false })
+    .limit(1000));
+}
+export async function listPurchaseItems(
+  storeId: string,
+): Promise<PurchaseItemRow[]> {
+  return unwrap(await client().from('purchase_items').select('*')
+    .eq('store_id', storeId).limit(5000));
+}
+export async function listPurchasePayments(
+  storeId: string,
+): Promise<PurchasePaymentRow[]> {
+  return unwrap(await client().from('purchase_payments').select('*')
+    .eq('store_id', storeId).order('paid_on', { ascending: false })
+    .limit(1000));
+}
+export async function listExpenseCategories(
+  storeId: string,
+): Promise<ExpenseCategoryRow[]> {
+  return unwrap(await client().from('expense_categories').select('*')
+    .eq('store_id', storeId).order('sort_order').order('name'));
+}
+export async function listExpenses(storeId: string): Promise<ExpenseRow[]> {
+  return unwrap(await client().from('expenses').select('*')
+    .eq('store_id', storeId).order('expense_date', { ascending: false })
+    .limit(1000));
+}
+export async function listRecurringExpenses(
+  storeId: string,
+): Promise<RecurringExpenseRow[]> {
+  return unwrap(await client().from('recurring_expenses').select('*')
+    .eq('store_id', storeId).order('concept'));
+}
+
+export interface PurchaseItemRpcInput {
+  product_id?: string | null; name?: string; unit?: string;
+  is_supply?: boolean; price?: number;
+  quantity: number; unit_cost: number;
+}
+
+/** Compra con recepción inmediata (RPC atómica e idempotente, 017). */
+export async function registerPurchase(input: {
+  storeId: string; branchId: string;
+  supplierId?: string | null; supplierName?: string;
+  purchaseDate: string;
+  paymentMethod: 'efectivo' | 'transferencia' | 'credito';
+  dueDate?: string | null; invoiceRef?: string; notes?: string;
+  items: PurchaseItemRpcInput[]; idempotencyKey: string;
+}): Promise<{
+  purchase_id: string; folio: string; total: number; balance: number;
+  supplier_id: string; cash_movement: boolean;
+  idempotent_replay: boolean;
+}> {
+  return unwrap(await client().rpc('register_purchase', {
+    p_store_id: input.storeId,
+    p_branch_id: input.branchId,
+    p_supplier_id: input.supplierId ?? null,
+    p_supplier_name: input.supplierName ?? null,
+    p_purchase_date: input.purchaseDate,
+    p_payment_method: input.paymentMethod,
+    p_due_date: input.dueDate ?? null,
+    p_invoice_ref: input.invoiceRef ?? '',
+    p_notes: input.notes ?? '',
+    p_items: input.items,
+    p_idempotency_key: input.idempotencyKey,
+  }));
+}
+
+export async function registerPurchasePayment(input: {
+  purchaseId: string; amount: number;
+  method: 'efectivo' | 'transferencia'; paidOn: string;
+  notes?: string; idempotencyKey: string;
+}): Promise<{
+  payment_id: string; purchase_id: string; amount: number;
+  balance: number; idempotent_replay: boolean;
+}> {
+  return unwrap(await client().rpc('register_purchase_payment', {
+    p_purchase_id: input.purchaseId,
+    p_amount: input.amount,
+    p_method: input.method,
+    p_paid_on: input.paidOn,
+    p_notes: input.notes ?? '',
+    p_idempotency_key: input.idempotencyKey,
+  }));
+}
+
+export async function cancelPurchase(
+  purchaseId: string, reason: string,
+): Promise<{ purchase_id: string; folio: string; status: string;
+  cash_reversed: number }> {
+  return unwrap(await client().rpc('cancel_purchase', {
+    p_purchase_id: purchaseId, p_reason: reason,
+  }));
+}
+
+export async function registerExpense(input: {
+  storeId: string; branchId: string;
+  categoryId?: string | null; categoryName?: string; concept?: string;
+  amount: number; expenseDate: string;
+  paymentMethod: 'efectivo' | 'transferencia' | 'tarjeta' | 'otro';
+  notes?: string; receiptRef?: string | null; idempotencyKey: string;
+}): Promise<{ expense_id: string; amount: number;
+  idempotent_replay: boolean }> {
+  return unwrap(await client().rpc('register_expense', {
+    p_store_id: input.storeId,
+    p_branch_id: input.branchId,
+    p_category_id: input.categoryId ?? null,
+    p_category_name: input.categoryName ?? null,
+    p_concept: input.concept ?? '',
+    p_amount: input.amount,
+    p_expense_date: input.expenseDate,
+    p_payment_method: input.paymentMethod,
+    p_notes: input.notes ?? '',
+    p_receipt_ref: input.receiptRef ?? null,
+    p_idempotency_key: input.idempotencyKey,
+  }));
+}
+
+export async function cancelExpense(
+  expenseId: string, reason: string,
+): Promise<{ expense_id: string; status: string;
+  cash_reversed: number }> {
+  return unwrap(await client().rpc('cancel_expense', {
+    p_expense_id: expenseId, p_reason: reason,
+  }));
+}
+
+export async function registerRecurringExpense(
+  templateId: string, periodKey: string,
+): Promise<{ expense_id: string; amount: number; period_key: string;
+  idempotent_replay: boolean }> {
+  return unwrap(await client().rpc('register_recurring_expense', {
+    p_template_id: templateId, p_period_key: periodKey,
+  }));
+}
+
+/** Categoría de gasto: crear/renombrar/desactivar (RLS expenses.write). */
+export async function upsertExpenseCategory(input: {
+  id?: string; storeId: string; name: string;
+  sortOrder?: number; isActive?: boolean;
+}): Promise<ExpenseCategoryRow> {
+  const row: Record<string, unknown> = {
+    store_id: input.storeId, name: input.name,
+    sort_order: input.sortOrder ?? 99,
+    is_active: input.isActive ?? true,
+  };
+  if (input.id) row.id = input.id;
+  return unwrap(await client().from('expense_categories')
+    .upsert(row).select('*').single());
+}
+
+/** Plantilla recurrente: crear/editar/desactivar (RLS expenses.write). */
+export async function upsertRecurringExpense(input: {
+  id?: string; storeId: string; branchId: string;
+  categoryId?: string | null; categoryName: string; concept: string;
+  amount: number;
+  paymentMethod: 'efectivo' | 'transferencia' | 'tarjeta' | 'otro';
+  dayOfMonth: number; notes?: string; isActive?: boolean;
+  createdBy?: string;
+}): Promise<RecurringExpenseRow> {
+  const row: Record<string, unknown> = {
+    store_id: input.storeId, branch_id: input.branchId,
+    category_id: input.categoryId ?? null,
+    category_name: input.categoryName, concept: input.concept,
+    amount: input.amount, payment_method: input.paymentMethod,
+    day_of_month: input.dayOfMonth, notes: input.notes ?? '',
+    is_active: input.isActive ?? true,
+  };
+  if (input.id) row.id = input.id;
+  else if (input.createdBy) row.created_by = input.createdBy;
+  return unwrap(await client().from('recurring_expenses')
+    .upsert(row).select('*').single());
+}

@@ -567,3 +567,36 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 - Pruebas: `tests/importDedupe.test.ts` y
   `supabase/tests/import_dedupe_tests.sql`; 147/147 unitarias, lint
   0 errores, build y SQL embebido en verde. Sin aplicar ni republicar.
+
+## [2026-12-29] — Bloque C: compras, gastos y rentabilidad
+
+**Categoría:** Funcionalidad / finanzas del negocio.
+
+### Cambios realizados
+
+- Módulos nuevos **Compras** y **Gastos** en el registro central
+  (permisos propios `compras.*` / `gastos.*`, incluidos en todos los
+  planes y activados para tiendas existentes por la migración 017).
+- Compras a proveedores con recepción inmediata: inventario de la
+  sucursal con costo promedio ponderado y movimiento trazable, insumo
+  no vendible, proveedor nuevo al vuelo, efectivo con salida de caja
+  (exige caja abierta), transferencia sin caja, crédito con saldo,
+  vencimiento, abonos idempotentes y alerta de vencido; cancelación/
+  devolución que revierte inventario/costo/saldo/caja sin borrar
+  historial.
+- Gastos rápidos con categorías editables y semilla por tienda, foto de
+  comprobante privada en `store-media/comprobantes`, recurrentes
+  mensuales con recordatorio y registro manual idempotente.
+- Reportes de rentabilidad por periodo: ventas, cobros, costo de lo
+  vendido, gastos y utilidad estimada separados; «sin costo
+  registrado», margen por producto/categoría, compras por proveedor,
+  saldos, flujo simple y neto de caja; CSV de reporte/compras/gastos.
+  Tira compacta del mes en Resumen y saldos en Proveedores.
+- Migración `20261229001700_compras_gastos_rentabilidad.sql` (tablas,
+  RLS, RPC atómicas, auditoría, comprobantes privados) e `install.sql`
+  regenerado (00100–01700). **Sin aplicar** a Supabase real ni
+  republicar: lo hace el agente principal tras verificar.
+- Pruebas: 179/179 unitarias (21 nuevas), SQL embebido 001–017 +
+  `compras_gastos_tests.sql` e `install.sql` desde cero en verde, lint
+  0 errores, build con base `/APP-LOXICHA-MUSE/`. Detalle:
+  `docs/COMPRAS_GASTOS_RENTABILIDAD.md`.

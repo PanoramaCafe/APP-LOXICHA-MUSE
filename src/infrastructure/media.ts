@@ -7,14 +7,17 @@
 // temporal; la política de Storage solo deja leer en público las fotos
 // referenciadas por productos/negocios públicos, y subir/borrar solo a
 // miembros con permiso de esa tienda (products.write / settings.write).
+// Los comprobantes de gasto (Bloque C) viven en <tienda>/comprobantes/…:
+// solo expenses.write sube y solo expenses.read lee; nunca son públicos.
 //
 // Sin dependencias: la compresión/redimensión usa canvas del navegador.
 import { supabase } from '../lib/supabase';
 
 export const MEDIA_BUCKET = 'store-media';
-export type MediaKind = 'productos' | 'categorias' | 'portada' | 'logo';
+export type MediaKind =
+  'productos' | 'categorias' | 'portada' | 'logo' | 'comprobantes';
 export const MEDIA_KINDS: MediaKind[] = [
-  'productos', 'categorias', 'portada', 'logo',
+  'productos', 'categorias', 'portada', 'logo', 'comprobantes',
 ];
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // antes de comprimir
@@ -81,6 +84,7 @@ export function scaledDimensions(
 
 const MAX_SIDE: Record<MediaKind, number> = {
   productos: 1000, categorias: 600, portada: 1400, logo: 600,
+  comprobantes: 1400,
 };
 
 /**

@@ -1,0 +1,63 @@
+/* Bloque C: compras, gastos y rentabilidad. Compacto y teléfono primero,
+   con los tokens del sistema visual (docs/SISTEMA_VISUAL.md). */
+.finanzas-strip {
+  display: flex; flex-wrap: wrap; gap: var(--e2) var(--e5);
+  align-items: center;
+}
+.finanzas-strip .dato { display: flex; flex-direction: column; gap: 2px; }
+.finanzas-strip .dato span {
+  font-size: var(--texto-xs); color: var(--tinta-tenue);
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.finanzas-strip .dato strong { font-size: var(--texto-lg); color: var(--cafe-900); }
+.finanzas-strip .dato strong.negativo { color: var(--rojo); }
+
+.compra-linea {
+  border: 1px solid var(--linea-suave); border-radius: var(--radio);
+  padding: var(--e3); display: flex; flex-direction: column; gap: var(--e3);
+  background: var(--cafe-50);
+}
+.compra-linea .linea-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: var(--e3);
+}
+@media (min-width: 640px) {
+  .compra-linea .linea-grid { grid-template-columns: 1fr 1fr 1fr; }
+}
+.linea-total { font-weight: 700; color: var(--cafe-900); }
+
+.lista-finanzas { display: flex; flex-direction: column; }
+.fila-finanzas {
+  display: flex; flex-wrap: wrap; gap: var(--e1) var(--e4);
+  align-items: center; justify-content: space-between;
+  padding: var(--e3) 0; border-bottom: 1px solid var(--linea-suave);
+}
+.fila-finanzas:last-child { border-bottom: none; }
+.fila-finanzas .principal { min-width: 0; flex: 1 1 220px; }
+.fila-finanzas .principal strong { color: var(--cafe-900); }
+.fila-finanzas .monto {
+  font-weight: 700; color: var(--cafe-900);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.fila-finanzas .acciones { display: flex; gap: var(--e2); flex-wrap: wrap; }
+.fila-finanzas.cancelada { opacity: 0.6; }
+
+.saldo-alerta {
+  background: var(--ambar-fondo); color: #7a4d00;
+  border-radius: var(--radio); padding: var(--e3) var(--e4);
+  display: flex; gap: var(--e2); align-items: flex-start;
+  font-size: var(--texto-sm);
+}
+.saldo-alerta.vencido { background: var(--rojo-fondo); color: var(--rojo); }
+
+.chips-categoria { display: flex; flex-wrap: wrap; gap: var(--e2); }
+.chips-categoria button { border-radius: 999px; min-height: var(--toque); }
+.chips-categoria button.activa {
+  background: var(--cafe-800); border-color: var(--cafe-800); color: #fff;
+}
+
+.detalle-compra {
+  background: var(--cafe-50); border-radius: var(--radio);
+  padding: var(--e3) var(--e4); margin: var(--e2) 0 var(--e3);
+  font-size: var(--texto-sm);
+}
+.detalle-compra p { margin: var(--e1) 0; }

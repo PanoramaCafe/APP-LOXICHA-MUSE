@@ -101,6 +101,12 @@ export function createSale(db: DB, input: CreateSaleInput): Sale {
     }
   }
   db.sales.unshift(sale);
+  // Cobro registrado (Bloque C): cobros ≠ ventas en el reporte.
+  (db.payments ??= []).unshift({
+    id: uid(), tenantId: input.tenantId, operationId: sale.id,
+    method: input.paymentMethod, amount: total, status: 'completado',
+    createdAt: nowISO(),
+  });
   const open = db.cashSessions.find((c) => c.tenantId === input.tenantId && c.status === 'abierta');
   if (open && input.paymentMethod === 'efectivo')
     db.cashMovements.unshift({ id: uid(), tenantId: input.tenantId, sessionId: open.id,

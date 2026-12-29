@@ -9,6 +9,8 @@ export const PERMISSIONS = [
   'dashboard.ver', 'productos.ver', 'productos.editar', 'inventario.ver', 'inventario.ajustar',
   'ventas.ver', 'ventas.crear', 'ventas.cancelar', 'clientes.ver', 'clientes.editar',
   'proveedores.ver', 'proveedores.editar', 'caja.ver', 'caja.operar', 'reportes.ver',
+  'compras.ver', 'compras.editar', 'compras.cancelar',
+  'gastos.ver', 'gastos.editar', 'gastos.cancelar',
   'personal.ver', 'personal.editar', 'configuracion.editar', 'modulos.editar',
   'operaciones.ver', 'operaciones.editar', 'cocina.ver', 'planes.ver',
 ] as const;
@@ -25,8 +27,12 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
 export const PROFILE_PERMISSIONS: Record<string, Permission[]> = {
   cajero: ['caja.operar', 'ventas.cancelar'],
   cocina: ['cocina.ver', 'operaciones.editar'],
-  inventario: ['inventario.ajustar', 'productos.editar', 'proveedores.ver'],
-  reportes: ['reportes.ver'],
+  // Inventario recibe mercancía (compras) y puede dar de alta proveedores;
+  // reportes solo lee compras/gastos para la rentabilidad. Cancelar compras
+  // o gastos queda en owner/admin o concesión individual (Bloque C).
+  inventario: ['inventario.ajustar', 'productos.editar', 'proveedores.ver',
+    'proveedores.editar', 'compras.ver', 'compras.editar'],
+  reportes: ['reportes.ver', 'compras.ver', 'gastos.ver'],
 };
 export const PROFILE_NAMES = Object.keys(PROFILE_PERMISSIONS);
 

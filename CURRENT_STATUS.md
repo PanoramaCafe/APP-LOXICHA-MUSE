@@ -1340,3 +1340,58 @@ superadministrador y aprobar el primer negocio:
 principal: aplicar 016 a MUSE APP, insertar a Jordy en
 `platform_admins` (SQL del documento), republicar y probar el recorrido
 real (solicitud → aceptar → enlace → menú desde cero).
+
+## Actualización 29-dic-2026 (Bloque C compras/gastos/rentabilidad, sin aplicar/republicar)
+
+Bloque C construido en local con migración
+`20261229001700_compras_gastos_rentabilidad.sql` **sin aplicar** a
+Supabase real y sin republicar: el coordinador verifica y el agente
+principal aplica la 017 a MUSE APP y republica. Detalle completo,
+paso a paso para el dueño, fórmula y límites:
+`docs/COMPRAS_GASTOS_RENTABILIDAD.md`.
+
+- **Compras** (módulo nuevo): proveedor existente o nuevo al vuelo,
+  fecha, renglones con cantidad/costo/total, forma de pago efectivo de
+  caja (exige caja abierta y genera salida), transferencia o crédito
+  con vencimiento opcional y folio de factura/nota. Recepción inmediata
+  que alimenta el inventario de la sucursal con **costo promedio
+  ponderado** y movimiento trazable ligado a la compra; insumo nuevo no
+  vendible (`products.is_supply`, fuera de menú/POS/vista pública) o
+  producto vendible con precio. Crédito con saldo por proveedor,
+  abonos idempotentes y alerta de vencido. Cancelación/devolución con
+  motivo: revierte inventario, costo, saldo y abonos y regresa el
+  efectivo a la caja abierta, sin borrar historial; si la mercancía ya
+  se vendió/usó se rechaza explicándolo.
+- **Gastos** (módulo nuevo): registro rápido con categorías sencillas
+  editables (semilla renta/luz/agua/gas/nómina/transporte/mantenimiento/
+  otros por tienda), monto, fecha, forma de pago, nota y foto de
+  comprobante privada opcional en `store-media/<tienda>/comprobantes/`
+  (solo permiso de gastos; nunca pública). Recurrentes mensuales como
+  plantilla + recordatorio «Toca registrar» con registro manual
+  idempotente del periodo; nada se cobra solo. Cancelación con reversa
+  de caja e historial conservado.
+- **Rentabilidad** en Reportes (y tira del mes en Resumen): ventas,
+  cobros, costo de lo vendido, gastos y **utilidad estimada** separados
+  sin confundir; «sin costo registrado» por producto y utilidad
+  incompleta cuando falta costo; margen por producto/categoría,
+  productos más vendidos, compras por proveedor, saldos por pagar,
+  flujo simple y neto de caja; CSV de reporte, compras y gastos. Las
+  compras no se restan en la utilidad (doble conteo). Límites: costo
+  promedio vigente (no histórico por venta) y sin costo de
+  extras/recetas hasta el Bloque D.
+- **Permisos/módulos**: `compras.ver/editar/cancelar` y
+  `gastos.ver/editar/cancelar` propios (owner/admin todo; perfil
+  inventario compra sin cancelar; perfil reportes solo lee); módulos
+  SaaS compras/gastos en todos los planes y activados para tiendas
+  existentes por la migración. RLS deny-by-default, RPC atómicas
+  idempotentes, auditoría, aislamiento entre negocios y del
+  superadministrador. Sin la 017, la app no se rompe y avisa en español;
+  la demo trae ejemplos etiquetados.
+- Verificado en local: 179/179 pruebas unitarias (21 nuevas), lint
+  0 errores (1 aviso previo en `useAuthStore`), build con base
+  `/APP-LOXICHA-MUSE/`, SQL embebido migraciones 001–017 + todas las
+  pruebas (incl. `compras_gastos_tests.sql`) e `install.sql` desde cero
+  en verde, preview 200 en raíz/demo/marketplace. Siguiente paso:
+  aplicar 017, republicar, verificar con cuentas reales y que Jordy
+  capture sus primeras compras/gastos; después Bloque D (recetas y
+  costeo).

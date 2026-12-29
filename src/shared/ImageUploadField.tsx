@@ -14,7 +14,7 @@ import './imageUpload.css';
 
 export function ImageUploadField({
   label, help, value, onChange, storeId, kind, demo, icon = 'foto',
-  wide = false,
+  wide = false, allowUrl = true,
 }: {
   label: string;
   help?: string;
@@ -28,6 +28,8 @@ export function ImageUploadField({
   icon?: string;
   /** Portada: vista previa ancha. */
   wide?: boolean;
+  /** false para comprobantes privados: solo subida, sin URL pública. */
+  allowUrl?: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -94,6 +96,7 @@ export function ImageUploadField({
           Demostración: la foto se guarda solo en este navegador.
         </small>
       )}
+      {allowUrl && (
       <details className="image-upload-url">
         <summary>o pega la dirección (URL) de una foto</summary>
         <input
@@ -109,6 +112,7 @@ export function ImageUploadField({
           }}
         />
       </details>
+      )}
       {error && (
         <p className="image-upload-error" role="alert">{error}</p>
       )}

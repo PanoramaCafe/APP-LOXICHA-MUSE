@@ -9,6 +9,8 @@ export const MODULES: ModuleDef[] = [
   { key: 'ventas', name: 'Ventas y POS', description: 'Punto de venta, tickets e historial', sector: 'nucleo' },
   { key: 'clientes', name: 'Clientes', description: 'Directorio e historial', sector: 'nucleo' },
   { key: 'proveedores', name: 'Proveedores', description: 'Directorio y condiciones', sector: 'nucleo' },
+  { key: 'compras', name: 'Compras', description: 'Compras a proveedores, recepción, costos y saldos', sector: 'nucleo' },
+  { key: 'gastos', name: 'Gastos', description: 'Gastos del negocio, categorías y recurrentes', sector: 'nucleo' },
   { key: 'caja', name: 'Caja', description: 'Apertura, cierre y cortes', sector: 'nucleo' },
   { key: 'reportes', name: 'Reportes', description: 'Ventas por periodo y exportaciones', sector: 'nucleo' },
   { key: 'personal', name: 'Personal y permisos', description: 'Membresías, perfiles y permisos', sector: 'nucleo' },
@@ -18,8 +20,8 @@ export const MODULES: ModuleDef[] = [
 ];
 
 export const PLANS: Plan[] = [
-  { id: 'basico', name: 'Básico', priceMonthly: 149, includedModules: ['dashboard', 'productos', 'ventas', 'clientes', 'caja'], limits: '1 sucursal · 3 usuarios · 200 productos' },
-  { id: 'negocio', name: 'Negocio', priceMonthly: 349, includedModules: ['dashboard', 'productos', 'inventario', 'ventas', 'clientes', 'proveedores', 'caja', 'reportes', 'personal', 'gastronomia'], limits: '3 sucursales · 15 usuarios · productos ilimitados' },
+  { id: 'basico', name: 'Básico', priceMonthly: 149, includedModules: ['dashboard', 'productos', 'ventas', 'clientes', 'caja', 'compras', 'gastos'], limits: '1 sucursal · 3 usuarios · 200 productos' },
+  { id: 'negocio', name: 'Negocio', priceMonthly: 349, includedModules: ['dashboard', 'productos', 'inventario', 'ventas', 'clientes', 'proveedores', 'compras', 'gastos', 'caja', 'reportes', 'personal', 'gastronomia'], limits: '3 sucursales · 15 usuarios · productos ilimitados' },
   { id: 'pro', name: 'Pro', priceMonthly: 699, includedModules: MODULES.map((m) => m.key), limits: 'Sucursales y usuarios según contrato' },
 ];
 // Precios de referencia para diseño del catálogo; NO son cobros reales ni oferta comercial vigente.

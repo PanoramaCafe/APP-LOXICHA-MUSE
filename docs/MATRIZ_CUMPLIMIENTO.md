@@ -174,3 +174,20 @@ real). Siguen faltando del §14: usuarios globales, límites aplicados,
 estadísticas generales, soporte/incidencias y configuración global de
 planes/precios desde la app. Detalle: `docs/REGISTRO_NEGOCIOS_SUPERADMIN.md`
 y estado vigente en `CURRENT_STATUS.md`.
+
+## Actualización 29-dic-2026 (Bloque C compras/gastos/rentabilidad)
+
+La tabla de arriba es la auditoría del 28-dic y se conserva como
+historial. El Bloque C cierra en local (migración 017 sin aplicar) lo
+que la tabla marcaba como faltante en §6.8/§6.9: compras a proveedores
+con recepción que alimenta inventario con costo promedio ponderado,
+insumos no vendibles, crédito con saldos/abonos/vencimiento,
+cancelación/devolución con reversa, gastos con categorías editables y
+comprobante privado, recurrentes mensuales con recordatorio, y
+reportes que distinguen ventas, cobros, costo de lo vendido, gastos y
+utilidad estimada (con «sin costo registrado» cuando falta costo),
+margen por producto/categoría, flujo simple y CSV. Sigue parcial:
+órdenes de compra previas a la recepción no existen (recepción
+inmediata), el costo es promedio vigente y no histórico por venta, y el
+costeo de recetas/extras es el Bloque D. Detalle:
+`docs/COMPRAS_GASTOS_RENTABILIDAD.md`.

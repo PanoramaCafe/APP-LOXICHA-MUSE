@@ -9,6 +9,8 @@ const PATHS: Record<string, React.ReactNode> = {
   lealtad: (<><path d="M12 20.5 4.8 13a4.6 4.6 0 0 1 6.5-6.5l.7.7.7-.7a4.6 4.6 0 0 1 6.5 6.5z" /></>),
   proveedores: (<><path d="M3 7h11v10H3zM14 10h4l3 3v4h-7" /><circle cx="7" cy="19" r="1.8" /><circle cx="17" cy="19" r="1.8" /></>),
   caja: (<><rect x="3" y="6" width="18" height="12" rx="2" /><circle cx="12" cy="12" r="3" /><path d="M6 9.5h.01M18 14.5h.01" /></>),
+  compras: (<><path d="M3.5 5h2l2.2 11.2a1.8 1.8 0 0 0 1.8 1.4h7.9a1.8 1.8 0 0 0 1.8-1.4L20.5 8H6" /><circle cx="10" cy="20.4" r="1.1" /><circle cx="17" cy="20.4" r="1.1" /></>),
+  gastos: (<><path d="M6 3.5h12V21l-2-1.6-2 1.6-2-1.6-2 1.6-2-1.6L6 21z" /><path d="M9.5 8.5h5M9.5 12h5" /></>),
   reportes: (<><path d="M4 20V10M10 20V4M16 20v-8M21 20H3" /></>),
   personal: (<><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.8-3.4 3.6-5.2 7-5.2s6.2 1.8 7 5.2" /></>),
   planes: (<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /></>),

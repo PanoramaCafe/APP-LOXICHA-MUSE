@@ -1,0 +1,1 @@
+export { ComprasPanel } from './ComprasPanel';

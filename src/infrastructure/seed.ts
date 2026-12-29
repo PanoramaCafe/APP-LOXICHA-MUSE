@@ -104,6 +104,7 @@ export function seedDB(): DB {
         { id: 'x-torta-chorizo', tenantId: T1, productId: 'p-tortas', name: 'chorizo extra', price: 15, available: true, active: true, sortOrder: 0 },
         { id: 'x-torta-queso', tenantId: T1, productId: 'p-tortas', name: 'queso extra', price: 10, available: true, active: true, sortOrder: 1 },
       ] },
+      { id: 'p-cafe-grano', tenantId: T1, categoryId: '', name: 'Café en grano (insumo demo)', description: 'Insumo no vendible de ejemplo', kind: 'producto', sku: 'INS-001', price: 0, cost: 180, stock: 8, minStock: 2, unit: 'kg', available: false, active: true, isSupply: true, variants: [], extras: [] },
       { id: 'p-internet', tenantId: T1, categoryId: 'cat-alimentos', name: 'Renta de mesa con internet 1 h (demo)', description: 'Servicio', kind: 'servicio', sku: 'SER-001', price: 30, cost: 0, stock: 0, minStock: 0, unit: 'h', available: true, active: true, variants: [], extras: [] },
       { id: 'p-cuaderno', tenantId: T2, categoryId: 'cat-papel', name: 'Cuaderno cosido 100 hojas (demo)', description: '', kind: 'producto', sku: 'PAP-001', price: 38, cost: 22, stock: 60, minStock: 12, unit: 'pza', available: true, active: true, variants: [{ id: 'v-cuaderno-rayas', tenantId: T2, productId: 'p-cuaderno', name: 'Rayas', price: 38, available: true, active: true, sortOrder: 0 }, { id: 'v-cuaderno-cuadro', tenantId: T2, productId: 'p-cuaderno', name: 'Cuadro', price: 38, available: true, active: true, sortOrder: 1 }], extras: [] },
     ],
@@ -112,6 +113,7 @@ export function seedDB(): DB {
     ],
     suppliers: [
       { id: 's-1', tenantId: T1, name: 'Café de la región (demo)', contact: '', phone: '', email: '', terms: 'Contado', products: 'Café en grano', active: true },
+      { id: 's-2', tenantId: T1, name: 'Abarrotes del centro (demo)', contact: '', phone: '', email: '', terms: 'Crédito 15 días (demo)', products: 'Insumos (demo)', active: true },
     ],
     movements: [], sales: [], cashSessions: [], cashMovements: [],
     operations: [
@@ -134,11 +136,34 @@ export function seedDB(): DB {
     ],
     tenantModules: [
       ...MODULES.map((m) => ({ tenantId: T1, moduleKey: m.key, contracted: true,
-        activated: ['dashboard', 'productos', 'inventario', 'ventas', 'clientes', 'proveedores', 'caja', 'reportes', 'personal', 'gastronomia'].includes(m.key) })),
+        activated: ['dashboard', 'productos', 'inventario', 'ventas', 'clientes', 'proveedores', 'compras', 'gastos', 'caja', 'reportes', 'personal', 'gastronomia'].includes(m.key) })),
       ...MODULES.map((m) => ({ tenantId: T2, moduleKey: m.key, contracted: false,
-        activated: ['dashboard', 'productos', 'ventas', 'clientes', 'caja'].includes(m.key) })),
+        activated: ['dashboard', 'productos', 'ventas', 'clientes', 'caja', 'compras', 'gastos'].includes(m.key) })),
     ],
     audit: [],
+    // Bloque C (demo etiquetada): compra pagada, compra a crédito con
+    // abono, gastos y plantilla recurrente de ejemplo.
+    payments: [],
+    purchases: [
+      { id: 'pur-demo-1', tenantId: T1, branchId: 'br-1', supplierId: 's-1', folio: 'C-000001', purchaseDate: ago(6).slice(0, 10), paymentMethod: 'transferencia', status: 'registrada', total: 1440, amountPaid: 1440, invoiceRef: '', notes: 'Ejemplo demo', userId: 'u-owner', createdAt: ago(6) },
+      { id: 'pur-demo-2', tenantId: T1, branchId: 'br-1', supplierId: 's-2', folio: 'C-000002', purchaseDate: ago(3).slice(0, 10), paymentMethod: 'credito', status: 'registrada', total: 600, amountPaid: 200, dueDate: ago(-12).slice(0, 10), invoiceRef: '', notes: 'Ejemplo demo a crédito', userId: 'u-owner', createdAt: ago(3) },
+    ],
+    purchaseItems: [
+      { id: 'puri-demo-1', tenantId: T1, purchaseId: 'pur-demo-1', productId: 'p-cafe-grano', productName: 'Café en grano (insumo demo)', unit: 'kg', isSupply: true, quantity: 8, unitCost: 180, lineTotal: 1440 },
+      { id: 'puri-demo-2', tenantId: T1, purchaseId: 'pur-demo-2', productId: 'p-pan', productName: 'Pan dulce (demo)', unit: 'pza', isSupply: false, quantity: 60, unitCost: 10, lineTotal: 600 },
+    ],
+    purchasePayments: [
+      { id: 'purp-demo-1', tenantId: T1, purchaseId: 'pur-demo-2', amount: 200, method: 'transferencia', paidOn: ago(1).slice(0, 10), notes: 'Abono demo', status: 'registrado', userId: 'u-owner', createdAt: ago(1) },
+    ],
+    expenseCategories: ['Renta', 'Luz', 'Agua', 'Gas', 'Nómina', 'Transporte', 'Mantenimiento', 'Otros']
+      .map((name, i) => ({ id: `expcat-demo-${i}`, tenantId: T1, name, sortOrder: i, active: true })),
+    expenses: [
+      { id: 'exp-demo-1', tenantId: T1, branchId: 'br-1', categoryId: 'expcat-demo-3', categoryName: 'Gas', concept: 'Tanque (demo)', amount: 450, expenseDate: ago(2).slice(0, 10), paymentMethod: 'transferencia', notes: 'Ejemplo demo', status: 'registrado', userId: 'u-owner', createdAt: ago(2) },
+      { id: 'exp-demo-2', tenantId: T1, branchId: 'br-1', categoryId: 'expcat-demo-1', categoryName: 'Luz', concept: 'Recibo (demo)', amount: 380, expenseDate: ago(5).slice(0, 10), paymentMethod: 'transferencia', notes: 'Ejemplo demo', status: 'registrado', userId: 'u-owner', createdAt: ago(5) },
+    ],
+    recurringExpenses: [
+      { id: 'recexp-demo-1', tenantId: T1, branchId: 'br-1', categoryId: 'expcat-demo-0', categoryName: 'Renta', concept: 'Renta del local (demo)', amount: 3500, paymentMethod: 'transferencia', dayOfMonth: 1, notes: 'Ejemplo demo', active: true },
+    ],
     loyaltyCards: [
       { id: 'lc-1', tenantId: T1, customerId: 'c-1', stamps: 4, goal: 10, rewardsRedeemed: 0, active: true },
     ],
@@ -150,5 +175,9 @@ export function seedDB(): DB {
     { id: 'sale-demo-2', tenantId: T1, branchId: 'br-1', items: [{ productId: 'p-tlayuda', name: 'Tlayuda (demo)', quantity: 2, unitPrice: 95 }],
       subtotal: 190, discount: 10, tax: 0, total: 180, paymentMethod: 'tarjeta', status: 'confirmada', userId: 'u-staff', createdAt: ago(0, 10), folio: 'V-0002' },
   );
+  db.payments = [
+    { id: 'pay-demo-1', tenantId: T1, operationId: 'sale-demo-1', method: 'efectivo', amount: 135, status: 'completado', createdAt: ago(1) },
+    { id: 'pay-demo-2', tenantId: T1, operationId: 'sale-demo-2', method: 'tarjeta', amount: 180, status: 'completado', createdAt: ago(0, 10) },
+  ];
   return db;
 }

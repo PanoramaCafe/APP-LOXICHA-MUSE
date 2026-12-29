@@ -334,6 +334,11 @@ export function PedidosPanel({ ctx }: { ctx: Ctx }) {
     act((d) => {
       const i = d.operations.findIndex((o) => o.id === op.id);
       d.operations[i] = payOperation(d.operations[i], ctx.userId);
+      // Cobro registrado demo (Bloque C): cobros ≠ ventas en reportes.
+      (d.payments ??= []).unshift({
+        id: uid(), tenantId: tenant.id, operationId: op.id, method,
+        amount: op.total, status: 'completado', createdAt: nowISO(),
+      });
       if (method === 'efectivo' && openCash) {
         d.cashMovements.unshift({
           id: uid(), tenantId: tenant.id, sessionId: openCash.id,

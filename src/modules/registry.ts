@@ -19,6 +19,8 @@ import { PosPanel } from './ventas';
 import { PedidosPanel } from './pedidos';
 import { ClientesPanel, LealtadPanel } from './clientes';
 import { ProveedoresPanel } from './proveedores';
+import { ComprasPanel } from './compras';
+import { GastosPanel } from './gastos';
 import { CajaPanel } from './caja';
 import { ReportesPanel } from './reportes';
 import { PersonalPanel } from './personal';
@@ -33,6 +35,10 @@ export const PANEL_MODULES: PanelModuleDef[] = [
   { id: 'clientes', label: 'Clientes', shortLabel: 'Clientes', icon: 'clientes', moduleKey: 'clientes', permission: 'clientes.ver', component: ClientesPanel },
   { id: 'lealtad', label: 'Lealtad / Sellos', shortLabel: 'Sellos', icon: 'lealtad', moduleKey: 'clientes', permission: 'clientes.ver', component: LealtadPanel },
   { id: 'proveedores', label: 'Proveedores', shortLabel: 'Proveedores', icon: 'proveedores', moduleKey: 'proveedores', permission: 'proveedores.ver', ownerOnly: true, component: ProveedoresPanel },
+  // Bloque C: sin ownerOnly — un empleado con permiso (perfil inventario
+  // o concesión) también registra compras; la BD impone el permiso real.
+  { id: 'compras', label: 'Compras', shortLabel: 'Compras', icon: 'compras', moduleKey: 'compras', permission: 'compras.ver', component: ComprasPanel },
+  { id: 'gastos', label: 'Gastos', shortLabel: 'Gastos', icon: 'gastos', moduleKey: 'gastos', permission: 'gastos.ver', component: GastosPanel },
   { id: 'caja', label: 'Caja', shortLabel: 'Caja', icon: 'caja', moduleKey: 'caja', permission: 'caja.ver', primary: true, component: CajaPanel },
   { id: 'reportes', label: 'Reportes', shortLabel: 'Reportes', icon: 'reportes', moduleKey: 'reportes', permission: 'reportes.ver', ownerOnly: true, component: ReportesPanel },
   { id: 'personal', label: 'Personal', shortLabel: 'Personal', icon: 'personal', moduleKey: 'personal', permission: 'personal.ver', ownerOnly: true, component: PersonalPanel },

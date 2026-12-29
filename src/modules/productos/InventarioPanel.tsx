@@ -6,7 +6,7 @@ import type { PanelContext as Ctx } from '../../shared/panel';
 import { adjustInventory } from '../../application/services';
 import { scoped } from '../../infrastructure/repository';
 import { Icon } from '../../shared/icons';
-import { fmtDate } from '../../shared/panel';
+import { fmtDate, money } from '../../shared/panel';
 import { adjustInventoryRemote } from './services';
 
 export function InventarioPanel({ ctx }: { ctx: Ctx }) {
@@ -37,14 +37,15 @@ export function InventarioPanel({ ctx }: { ctx: Ctx }) {
         }}>
           <h3>Registrar movimiento</h3>
           <label>Producto<select name="productId">{products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.stock} {p.unit})</option>)}</select></label>
-          <label>Tipo<select name="type"><option value="entrada">Entrada / compra</option><option value="salida">Salida</option><option value="ajuste">Ajuste (+)</option><option value="transferencia">Transferencia entre sucursales (entrada)</option></select></label>
+          <label>Tipo<select name="type"><option value="entrada">Entrada (sin compra: para compras usa el módulo Compras)</option><option value="salida">Salida</option><option value="ajuste">Ajuste (+)</option><option value="transferencia">Transferencia entre sucursales (entrada)</option></select></label>
           <label>Cantidad<input name="quantity" type="number" min="0.01" step="0.01" required /></label>
           <label>Motivo<input name="reason" placeholder="Compra a proveedor, merma, conteo…" /></label>
           <button className="primary">Registrar</button>
         </form>
       )}
       <div className="card"><h3>Existencias y alertas</h3>
-        {products.map((p) => <p key={p.id}>{p.name}: <strong>{p.stock} {p.unit}</strong> {p.minStock > 0 && p.stock <= p.minStock && <span className="alert">por debajo del mínimo ({p.minStock})</span>}</p>)}
+        {products.map((p) => <p key={p.id}>{p.name}{p.isSupply ? ' (insumo)' : ''}: <strong>{p.stock} {p.unit}</strong>{p.cost > 0 ? ` · costo promedio ${money(p.cost, tenant.currency)}` : ' · sin costo registrado'} {p.minStock > 0 && p.stock <= p.minStock && <span className="alert">por debajo del mínimo ({p.minStock})</span>}</p>)}
+        {products.length > 0 && <p className="muted small">Valor del inventario a costo promedio: {money(products.reduce((a, p) => a + p.stock * p.cost, 0), tenant.currency)}. El costo promedio se actualiza con cada compra registrada.</p>}
         {products.length === 0 && (
           <div className="empty-state">
             <span className="empty-ico"><Icon name="inventario" size={28} /></span>

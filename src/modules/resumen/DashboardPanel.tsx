@@ -6,6 +6,8 @@ import type { PanelContext as Ctx, PanelTabKey } from '../../shared/panel';
 import { scoped } from '../../infrastructure/repository';
 import { Icon } from '../../shared/icons';
 import { fmtDate, money } from '../../shared/panel';
+import { profitabilityReport } from '../../domain/finanzas';
+import '../../shared/finanzas.css';
 
 export function DashboardPanel({ ctx }: { ctx: Ctx }) {
   const { db, tenant } = ctx;
@@ -24,6 +26,14 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
     return { label: d.toLocaleDateString('es-MX', { weekday: 'short' }), total };
   });
   const max = Math.max(...days.map((d) => d.total), 1);
+  // Bloque C: tira compacta del mes (solo con permiso financiero).
+  const todayLocal = new Date().toLocaleDateString('en-CA');
+  const month = profitabilityReport(
+    db, tenant.id, `${todayLocal.slice(0, 7)}-01`, todayLocal, todayLocal);
+  const canFinance = ctx.canDo('reportes.ver')
+    || ctx.canDo('compras.ver') || ctx.canDo('gastos.ver');
+  const finanzasOff = ctx.source === 'supabase'
+    && ctx.raw?.finanzasAvailable === false;
   const hasSales = sales.length > 0;
   return (
     <section>
@@ -68,6 +78,47 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
           )}
         </div>
       </div>
+      {canFinance && finanzasOff && (
+        <p className="notice warn" role="status">
+          <Icon name="alerta" size={18} />
+          <span>
+            Compras y gastos aún no están activados en el servidor (falta
+            aplicar la migración 017). Cuando se activen, aquí verás
+            gastos y utilidad estimada del mes.
+          </span>
+        </p>
+      )}
+      {canFinance && !finanzasOff && (
+        <div className="card finanzas-strip" aria-label="Resumen del mes">
+          <span className="dato">
+            <span>Ventas del mes</span>
+            <strong>{money(month.sales, tenant.currency)}</strong>
+          </span>
+          <span className="dato">
+            <span>Gastos del mes</span>
+            <strong>{money(month.expenses, tenant.currency)}</strong>
+          </span>
+          <span className="dato">
+            <span>Utilidad estimada</span>
+            <strong className={month.estimatedProfit < 0
+              ? 'negativo' : ''}>
+              {money(month.estimatedProfit, tenant.currency)}
+            </strong>
+          </span>
+          {month.payableBalance > 0 && (
+            <span className="dato">
+              <span>Por pagar a proveedores</span>
+              <strong>{money(month.payableBalance, tenant.currency)}</strong>
+            </span>
+          )}
+          {ctx.onNavigate && (
+            <button type="button" className="kpi-link"
+              onClick={() => ctx.onNavigate?.('reportes')}>
+              Ver reporte
+            </button>
+          )}
+        </div>
+      )}
       <div className="card">
         <h3>Ventas de los últimos 7 días</h3>
         {hasSales ? (

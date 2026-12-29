@@ -104,6 +104,9 @@ export interface Product {
   /** Destacado elegido por el negocio (migración 014): único criterio de
    * la sección «Destacados» del cliente; sin ventas ni calificaciones. */
   featured?: boolean;
+  /** Insumo no vendible (Bloque C): inventario y costo, no se vende ni
+   * se publica. Ausente en datos anteriores = producto vendible. */
+  isSupply?: boolean;
   variants: ProductVariant[];
   extras: ProductExtra[];
   /** Grupos de elección (salsas, sabores…). Opcional por compatibilidad
@@ -113,8 +116,13 @@ export interface Product {
 export interface Customer { id: ID; tenantId: ID; name: string; phone: string; email: string; notes: string; segment: string; active: boolean }
 export interface Supplier { id: ID; tenantId: ID; name: string; contact: string; phone: string; email: string; terms: string; products: string; active: boolean }
 export interface InventoryMovement {
-  id: ID; tenantId: ID; productId: ID; type: 'entrada' | 'salida' | 'ajuste' | 'venta' | 'cancelacion_venta' | 'transferencia';
-  quantity: number; stockAfter: number; reason: string; userId: ID; createdAt: string; branchId?: ID;
+  id: ID; tenantId: ID; productId: ID;
+  type: 'entrada' | 'salida' | 'ajuste' | 'venta' | 'cancelacion_venta'
+    | 'transferencia' | 'compra' | 'devolucion_compra';
+  quantity: number; stockAfter: number; reason: string; userId: ID;
+  createdAt: string; branchId?: ID;
+  /** Compra que originó el movimiento y su costo unitario (Bloque C). */
+  purchaseId?: ID; unitCost?: number;
 }
 export interface SaleItem {
   productId: ID; name: string; quantity: number; unitPrice: number;
@@ -144,6 +152,68 @@ export interface CashMovement {
   id: ID; tenantId: ID; sessionId: ID; type: 'entrada' | 'salida' | 'retiro' | 'venta_efectivo';
   amount: number; reason: string; userId: ID; createdAt: string;
   operationId?: ID;
+  /** Origen financiero (Bloque C): compra, abono o gasto en efectivo. */
+  purchaseId?: ID; purchasePaymentId?: ID; expenseId?: ID;
+}
+/** Cobro registrado de una venta/pedido (payments). Cobro ≠ venta. */
+export interface Payment {
+  id: ID; tenantId: ID; operationId: ID;
+  method: 'efectivo' | 'tarjeta' | 'transferencia' | 'otro';
+  amount: number; status: 'completado' | 'reembolsado' | 'cancelado';
+  createdAt: string;
+}
+/** Compra a proveedor con recepción inmediata (Bloque C). */
+export type PurchasePaymentMethod = 'efectivo' | 'transferencia' | 'credito';
+export interface Purchase {
+  id: ID; tenantId: ID; branchId: ID; supplierId: ID; folio: string;
+  /** Fecha de compra AAAA-MM-DD (la que captura el dueño). */
+  purchaseDate: string;
+  paymentMethod: PurchasePaymentMethod;
+  status: 'registrada' | 'cancelada';
+  total: number;
+  /** Efectivo/transferencia: total. Crédito: suma de abonos registrados. */
+  amountPaid: number;
+  dueDate?: string; invoiceRef: string; notes: string;
+  cancelledAt?: string; cancelReason?: string;
+  userId: ID; createdAt: string;
+}
+export interface PurchaseItem {
+  id: ID; tenantId: ID; purchaseId: ID; productId: ID;
+  productName: string; unit: string; isSupply: boolean;
+  quantity: number; unitCost: number; lineTotal: number;
+}
+/** Abono a una compra a crédito (registro administrativo). */
+export interface PurchasePayment {
+  id: ID; tenantId: ID; purchaseId: ID; amount: number;
+  method: 'efectivo' | 'transferencia';
+  paidOn: string; notes: string;
+  status: 'registrado' | 'revertido';
+  userId: ID; createdAt: string;
+}
+export interface ExpenseCategory {
+  id: ID; tenantId: ID; name: string; sortOrder: number; active: boolean;
+}
+export type ExpensePaymentMethod =
+  'efectivo' | 'transferencia' | 'tarjeta' | 'otro';
+export interface Expense {
+  id: ID; tenantId: ID; branchId: ID; categoryId?: ID;
+  /** Nombre de categoría al registrar (snapshot). */
+  categoryName: string; concept: string; amount: number;
+  expenseDate: string; paymentMethod: ExpensePaymentMethod;
+  notes: string;
+  /** Comprobante privado: referencia storage://… o data URL solo demo. */
+  receiptRef?: string;
+  status: 'registrado' | 'cancelado';
+  recurringTemplateId?: ID; periodKey?: string;
+  cancelledAt?: string; cancelReason?: string;
+  userId: ID; createdAt: string;
+}
+/** Plantilla de gasto mensual: recordatorio, registro manual del periodo. */
+export interface RecurringExpense {
+  id: ID; tenantId: ID; branchId: ID; categoryId?: ID;
+  categoryName: string; concept: string; amount: number;
+  paymentMethod: ExpensePaymentMethod; dayOfMonth: number;
+  notes: string; active: boolean;
 }
 export type OperationType = 'pedido' | 'reservacion' | 'cita' | 'compra';
 export type OperationStatus = 'solicitada' | 'confirmada' | 'en_ejecucion' | 'lista' | 'finalizada' | 'rechazada' | 'cancelada' | 'vencida';
@@ -179,6 +249,13 @@ export interface DB {
   movements: InventoryMovement[]; sales: Sale[]; cashSessions: CashSession[];
   cashMovements: CashMovement[]; operations: Operation[]; tenantModules: TenantModule[];
   audit: AuditEntry[]; loyaltyCards: LoyaltyCard[];
+  /** Bloque C. Opcionales en datos demo guardados antes de la migración
+   * 017: la carga local los normaliza a listas vacías. */
+  payments?: Payment[];
+  purchases?: Purchase[]; purchaseItems?: PurchaseItem[];
+  purchasePayments?: PurchasePayment[];
+  expenseCategories?: ExpenseCategory[]; expenses?: Expense[];
+  recurringExpenses?: RecurringExpense[];
 }
 
 export const uid = (): ID =>

@@ -841,3 +841,32 @@ La auditoría podrá considerarse cerrada cuando:
   `docs/REGISTRO_NEGOCIOS_SUPERADMIN.md`) y verificar con cuentas reales
   (superadmin/dueño/admin/staff/solicitante/anon) contra PostgREST.
   Seguridad sigue sin certificar.
+
+## Actualización 2026-12-29 — Seguridad de compras/gastos (migración 017, sin aplicar)
+
+- Permisos propios `purchases.read/write/cancel` y
+  `expenses.read/write/cancel`: owner/admin todos; staff ninguno por
+  defecto; perfil inventario registra compras (sin cancelar ni gastos),
+  perfil reportes solo lee; concesión/denegación individual como el
+  resto y la denegación prevalece. El superadministrador no hereda
+  acceso a finanzas de tiendas ajenas (probado en SQL embebido).
+- Compras, renglones, abonos y gastos: RLS deny-by-default con solo
+  lectura por permiso; toda escritura por RPC `security definer` con
+  `search_path` fijo, validación de pertenencia multi-tenant (FK
+  compuestas), montos/fechas acotados, idempotencia y auditoría.
+  Categorías/plantillas por tabla con permiso y sin DELETE.
+- Efectivo (compra, abono, gasto) exige caja abierta de la sucursal y
+  genera movimiento ligado; cancelaciones revierten en la caja abierta
+  actual sin tocar cortes cerrados y conservan historial (abonos
+  revertidos, no borrados).
+- Insumos no vendibles fuera de la vista pública
+  (`marketplace_products` los excluye); comprobantes de gasto en el
+  bucket privado bajo `<tienda>/comprobantes/`, legibles solo con
+  `expenses.read` de esa tienda, nunca públicos y sin poder
+  referenciarse desde fotos públicas (guarda en la 017, probado con
+  owner/staff/otro negocio/anon en Postgres embebido).
+- Sin la migración aplicada, la app avisa en español y no sustituye
+  datos reales por demo. Pendiente: aplicar 017 al proyecto real y
+  verificar RLS/RPC/storage con cuentas reales (owner/admin/staff/
+  inventario/cliente/anon) contra PostgREST. Seguridad sigue sin
+  certificar.

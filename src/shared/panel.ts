@@ -9,7 +9,8 @@ import type { StorePanelData } from '../infrastructure/supabaseRepository';
 
 export type PanelTabKey =
   | 'dashboard' | 'productos' | 'inventario' | 'ventas' | 'gastronomia'
-  | 'clientes' | 'lealtad' | 'proveedores' | 'caja' | 'reportes'
+  | 'clientes' | 'lealtad' | 'proveedores' | 'compras' | 'gastos'
+  | 'caja' | 'reportes'
   | 'personal' | 'planes' | 'configuracion';
 
 export interface PanelContext {
