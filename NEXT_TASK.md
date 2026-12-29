@@ -798,3 +798,14 @@ comercio. Se construye como módulos nuevos (`src/modules/compras`,
 `src/modules/gastos` o similar) siguiendo `docs/ARQUITECTURA_MODULAR.md`,
 con su migración versionada siguiente (010), RLS/RPC y pruebas unitarias +
 SQL en Postgres embebido. Sin pasarela ni cobros simulados.
+
+## Actualización 29-dic-2026 — Primera pantalla de comida (hecha en local)
+
+La raíz `/` es el marketplace de comida con accesos de cliente y negocio
+arriba a la izquierda y los demás giros en bloques (ver
+`CURRENT_STATUS.md`). Pendiente del agente principal: verificar y
+republicar (sin migración nueva). Para poblar la primera pantalla hace
+falta el **menú real de Panorama Café** (productos y precios cargados por
+el negocio en su panel); mientras tanto se muestra el estado vacío
+honesto. El siguiente bloque de desarrollo sigue siendo **C — Compras,
+gastos y rentabilidad**.

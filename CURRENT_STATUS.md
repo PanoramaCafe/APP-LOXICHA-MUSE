@@ -1078,3 +1078,50 @@ MUSE APP, verificar RPC/RLS contra PostgREST con cuentas reales
 (owner/admin/staff/invitado/cliente/anon), republicar y probar una
 invitación real de Panorama Café y una cuenta de cliente. Siguiente
 bloque: C (compras, gastos y rentabilidad).
+
+## Actualización 29-dic-2026 — Primera pantalla: marketplace de comida
+
+Decisión de producto de Jordy: la ruta raíz `/` ya no es la portada
+institucional; es el **marketplace de comida** para activar la decisión
+rápida del cliente.
+
+- **Arriba a la izquierda**, dos accesos táctiles: «Entrar» (cliente, a
+  `/cuenta`; con sesión dice «Mi cuenta») y «Soy negocio» (dueño/
+  administrador, al login de negocio existente en `/panel/:slug`; con
+  sesión y membresía dice «Mi negocio» y lleva a su panel).
+- Buscador prominente «¿Qué se te antoja hoy?», chips desde las
+  **categorías reales** de productos de comida (sin categorías, no hay
+  chips inventados) y sección principal de **productos** de
+  establecimientos de comida: foto real si existe o inicial, precio,
+  tienda, localidad, abierto/cerrado, abiertas primero. «Ver y agregar»
+  lleva a la tienda pública con `?producto=` y el producto queda en el
+  carrito si la tienda acepta solicitudes; si está cerrada o no acepta,
+  solo se ve el catálogo.
+- Después: establecimientos de comida (tarjetas con favorito). Más
+  abajo, **bloques de otros giros** (comercio, servicios, salud y
+  belleza, alojamiento, entretenimiento) que llevan a
+  `/marketplace?grupo=…`; el buscador general encuentra «dentista» u
+  «hotel» por giro/términos estructurados (`SECTOR_GROUPS` en
+  `src/infrastructure/marketplace.ts`, con `FOOD_SECTORS` =
+  cafetería/restaurante/comida/bar).
+- **Sin migración nueva**: las vistas `marketplace_*` ya exponen
+  `store_id` y solo columnas públicas; productos/categorías entre tiendas
+  se cruzan en el cliente con su tienda. No se amplió la exposición (sin
+  costos, stock, SKU ni datos internos; anon sigue sin tablas base).
+- Hoy Panorama Café no tiene productos reales cargados: la sección de
+  comida lo dice honestamente («Aún no hay comida publicada»), muestra el
+  establecimiento y el camino del dueño para cargar su menú. En demo,
+  comida de ejemplo etiquetada. Error real: reintento en español, sin
+  sustituir por demo.
+- `/marketplace` (todos los giros, con `?q=` y `?grupo=`), 
+  `/marketplace/:slug`, `/cuenta`, login de negocio y `/panel/:slug`
+  intactos. Componente nuevo `FoodHomePage` en el módulo marketplace.
+- Verificaciones: **60/60 pruebas** (8 nuevas en `tests/foodHome.test.ts`:
+  giros de comida, solo productos de comida abiertas primero, chips/
+  categorías, búsqueda, bloques dentista/hotel, acceso de negocio,
+  `?producto=`, demo etiquetada), lint 0 errores (1 warning preexistente
+  en `useAuthStore`), build `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` correcto,
+  preview local `/`, `/marketplace`, `/marketplace?grupo=salud`,
+  `/cuenta`, `/demo` → 200. Sin push ni republicación: lo hace el agente
+  principal. Siguiente bloque sigue siendo C (compras/gastos/rentabilidad)
+  y cargar el menú real de Panorama Café para poblar la primera pantalla.

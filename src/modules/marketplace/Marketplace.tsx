@@ -5,13 +5,14 @@
 // directa verificada por el negocio). En demo el envío es simulado y se
 // etiqueta como demostración que no guarda nada real.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
   activePromotions, addToCart, canRequestFromStore, cartCount, cartTotal,
   demoMarketCatalog, DEMO_MARKET_STORES, fetchMarketCatalog,
   fetchMarketStores, fetchPublicRequestStatus, filterMarketStores,
-  marketMunicipalities, marketSectors, PAYMENT_METHOD_DESCRIPTIONS,
+  initialCartForProduct, marketMunicipalities, marketSectors,
+  PAYMENT_METHOD_DESCRIPTIONS, sectorGroup,
   PAYMENT_METHOD_LABELS, sectorLabel, setCartQuantity, submitPublicRequest,
   validatePublicRequest, type CartLine, type MarketCatalog,
   type MarketProduct, type MarketStore, type PublicPaymentMethod,
@@ -23,21 +24,8 @@ import {
   FavoriteButton, getMyCustomerProfile, useFavorites,
   type FavoritesState,
 } from '../cuenta-cliente';
+import { friendlyError, money } from './format';
 import './Marketplace.css';
-
-const money = (value: number): string =>
-  value.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
-
-function friendlyError(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  if (/marketplace_|create_public_request|get_public_request_status|relation|does not exist|schema cache/i.test(message)) {
-    return 'El marketplace aún no está activado en el servidor. Inténtalo más tarde.';
-  }
-  if (/fetch|network|failed/i.test(message)) {
-    return 'No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.';
-  }
-  return 'No se pudieron cargar las tiendas. Inténtalo de nuevo.';
-}
 
 /** Errores de la RPC: ya vienen en español y accionables; se conservan. */
 function friendlyRequestError(error: unknown): string {
@@ -77,7 +65,7 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
   reembolsada: 'Reembolsado',
 };
 
-function StoreBadge({ store }: { store: MarketStore }) {
+export function StoreBadge({ store }: { store: MarketStore }) {
   return (
     <span className={`market-open-badge ${store.isOpen ? 'open' : 'closed'}`}>
       <span aria-hidden="true" className="market-dot" />
@@ -86,7 +74,7 @@ function StoreBadge({ store }: { store: MarketStore }) {
   );
 }
 
-function StoreCard({ store, favorites, onNeedsLogin }: {
+export function StoreCard({ store, favorites, onNeedsLogin }: {
   store: MarketStore;
   favorites: FavoritesState;
   onNeedsLogin: () => void;
@@ -128,6 +116,22 @@ function StoreCard({ store, favorites, onNeedsLogin }: {
 }
 
 export function MarketplacePage() {
+  const [searchParams] = useSearchParams();
+  // key por parámetros: llegar desde un bloque de giro o una búsqueda de
+  // la primera pantalla reinicia los filtros con esos valores.
+  return (
+    <MarketplaceInner
+      key={searchParams.toString()}
+      paramQuery={searchParams.get('q') ?? ''}
+      paramGroup={searchParams.get('grupo')}
+    />
+  );
+}
+
+function MarketplaceInner({ paramQuery, paramGroup }: {
+  paramQuery: string;
+  paramGroup: string | null;
+}) {
   const demo = !isSupabaseConfigured;
   const favorites = useFavorites();
   const navigate = useNavigate();
@@ -137,7 +141,9 @@ export function MarketplacePage() {
   const [attempt, setAttempt] = useState(0);
   const stores = demo ? DEMO_MARKET_STORES : (result.attempt === attempt ? result.stores : null);
   const error = demo || result.attempt !== attempt ? null : result.error;
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(paramQuery);
+  const [group, setGroup] = useState<string | null>(
+    sectorGroup(paramGroup) ? paramGroup : null);
   const [sector, setSector] = useState<string | null>(null);
   const [municipality, setMunicipality] = useState<string | null>(null);
   const [onlyOpen, setOnlyOpen] = useState(false);
@@ -152,22 +158,25 @@ export function MarketplacePage() {
   }, [demo, attempt]);
 
   const visible = useMemo(
-    () => (stores ? filterMarketStores(stores, { query, sector, municipality, onlyOpen }) : []),
-    [stores, query, sector, municipality, onlyOpen],
+    () => (stores
+      ? filterMarketStores(stores, { query, sector, group, municipality, onlyOpen })
+      : []),
+    [stores, query, sector, group, municipality, onlyOpen],
   );
+  const activeGroup = sectorGroup(group);
   const openCount = stores?.filter((s) => s.isOpen).length ?? 0;
 
   return (
     <main className="market-page">
       <header className="market-header">
         <div className="market-header-row">
-          <Link className="market-back" to="/">← Inicio</Link>
+          <Link className="market-back" to="/">← Comida</Link>
           {demo && <span className="market-demo-badge">Demostración · tiendas de ejemplo</span>}
           <Link className="market-account-link" to="/cuenta">
             <Icon name="personal" size={18} /> Mi cuenta
           </Link>
         </div>
-        <h1>Tiendas cerca de ti</h1>
+        <h1>{activeGroup ? activeGroup.label : 'Tiendas cerca de ti'}</h1>
         <p className="market-subtitle">
           {stores
             ? openCount > 0
@@ -190,9 +199,17 @@ export function MarketplacePage() {
       {stores && stores.length > 0 && (
         <>
           <div className="market-chips" role="group" aria-label="Filtrar por giro">
-            <button type="button" className={!sector ? 'active' : ''} onClick={() => setSector(null)}>
+            <button
+              type="button" className={!sector && !group ? 'active' : ''}
+              onClick={() => { setSector(null); setGroup(null); }}
+            >
               Todos
             </button>
+            {activeGroup && (
+              <button type="button" className="active" onClick={() => setGroup(null)}>
+                {activeGroup.label} ×
+              </button>
+            )}
             {marketSectors(stores).map((value) => (
               <button
                 key={value} type="button"
@@ -254,12 +271,14 @@ export function MarketplacePage() {
           <p>
             {stores.length === 0
               ? 'Todavía ningún negocio activó su tienda pública. Vuelve pronto: cada negocio decide cuándo aparecer aquí.'
-              : 'Ninguna tienda coincide con tu búsqueda. Prueba con otro giro o municipio.'}
+              : activeGroup
+                ? `Aún no hay negocios de ${activeGroup.label.toLowerCase()} en tu zona. Prueba con otro giro o vuelve pronto.`
+                : 'Ninguna tienda coincide con tu búsqueda. Prueba con otro giro o municipio.'}
           </p>
           {stores.length > 0 && (
             <button
               type="button" className="market-primary-btn"
-              onClick={() => { setQuery(''); setSector(null); setMunicipality(null); setOnlyOpen(false); }}
+              onClick={() => { setQuery(''); setSector(null); setGroup(null); setMunicipality(null); setOnlyOpen(false); }}
             >
               Ver todas las tiendas
             </button>
@@ -276,7 +295,7 @@ export function MarketplacePage() {
 
       <footer className="market-footer">
         <p>¿Tienes un negocio? Activa tu tienda pública desde Configuración en tu panel.</p>
-        <Link to="/">Ir al panel de tu negocio</Link>
+        <Link to="/panel/panorama-cafe">Ir al panel de tu negocio</Link>
       </footer>
     </main>
   );
@@ -327,6 +346,8 @@ function QuantityStepper({
 }
 
 function MarketplaceStoreInner({ slug }: { slug: string }) {
+  const [searchParams] = useSearchParams();
+  const requestedProductId = searchParams.get('producto');
   const demo = !isSupabaseConfigured;
   const favorites = useFavorites();
   const navigate = useNavigate();
@@ -341,7 +362,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   const error = demo || result.key !== key ? null : result.error;
   const [category, setCategory] = useState<string | null>(null);
 
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [cartState, setCartState] = useState<CartLine[] | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [selectedMethod, setSelectedMethod] = useState<PublicPaymentMethod | ''>('');
@@ -358,6 +379,22 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   // Clave de idempotencia ligada al contenido: reintentar lo mismo no
   // duplica; cambiar el carrito/datos genera una clave nueva.
   const idempotencyRef = useRef<{ key: string; fingerprint: string } | null>(null);
+
+  // Llegada desde la primera pantalla (?producto=): el producto queda
+  // agregado si la tienda acepta solicitudes; si no, solo se ve el
+  // catálogo (nada se finge). Es el valor inicial derivado del carrito:
+  // en cuanto la persona lo toca, manda su carrito (cartState).
+  const seededCart = catalog
+    ? initialCartForProduct(catalog, requestedProductId)
+    : [];
+  const cart = cartState ?? seededCart;
+  const setCart = (
+    next: CartLine[] | ((current: CartLine[]) => CartLine[]),
+  ) => {
+    setCartState((current) => (typeof next === 'function'
+      ? next(current ?? seededCart)
+      : next));
+  };
 
   const sessionUserId = session?.user.id ?? null;
   useEffect(() => {

@@ -450,3 +450,23 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   (migraciones + `install.sql` regenerado + pruebas Personas/A/RLS) con
   el nuevo runner `scripts/test-sql.py`. Migración 009 sin aplicar aún a
   Supabase real (pendiente del coordinador, igual que republicar).
+
+## 29-dic-2026 — Primera pantalla: marketplace de comida
+
+- La ruta `/` es ahora el marketplace de comida (`FoodHomePage`, módulo
+  marketplace): productos de establecimientos de comida primero para
+  decisión rápida, buscador «¿Qué se te antoja hoy?», chips de categorías
+  reales, establecimientos de comida después y bloques de otros giros
+  (comercio, servicios, salud/belleza, alojamiento, entretenimiento)
+  hacia `/marketplace?grupo=…`. La portada institucional desaparece como
+  primera pantalla.
+- Arriba a la izquierda: «Entrar»/«Mi cuenta» (cliente, `/cuenta`) y
+  «Soy negocio»/«Mi negocio» (login de negocio existente o su panel si ya
+  hay sesión con membresía).
+- Giros estructurados en `SECTOR_GROUPS`/`FOOD_SECTORS`; búsqueda general
+  encuentra «dentista»/«hotel». Sin migración: el cruce producto↔tienda
+  usa las vistas públicas existentes sin ampliar exposición.
+- Estado vacío honesto sin productos reales (Panorama Café aún sin menú
+  cargado) con camino para el dueño; demo de comida etiquetada.
+- Pruebas: 60/60, lint 0 errores, build con base `/APP-LOXICHA-MUSE/`
+  correcto. Sin push ni republicación (agente principal).

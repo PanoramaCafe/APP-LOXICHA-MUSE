@@ -10,69 +10,10 @@ import { useAuthStore } from "./features/auth/useAuthStore";
 import { StoreRouteGuard } from "./features/auth/StoreRouteGuard";
 import { DashboardLayout } from "./features/store-tablet/DashboardLayout";
 import PanelApp from "./presentation/PanelApp";
-import { MarketplacePage, MarketplaceStorePage } from "./modules/marketplace";
+import { FoodHomePage, MarketplacePage, MarketplaceStorePage } from "./modules/marketplace";
 import { CuentaClientePage } from "./modules/cuenta-cliente";
 import { InvitationAcceptPage } from "./modules/personal";
-import { isSupabaseConfigured } from "./lib/supabase";
-import { Link } from "react-router-dom";
-
 import "./App.css";
-import { Icon } from "./shared/icons";
-
-function HomePage() {
-  return (
-    <main className="home-page">
-      <section className="home-card" aria-labelledby="home-title">
-        <div className="home-mark" aria-hidden="true">AR</div>
-        <h1 id="home-title">APP RESTAURANTE</h1>
-        <p className="home-tagline">
-          Administra tu negocio desde el celular: ventas, productos,
-          inventario, pedidos y caja en un solo lugar.
-        </p>
-        <ul className="home-features">
-          <li>
-            <span className="home-ico"><Icon name="ventas" /></span>
-            <span><strong>Vende rápido</strong>Punto de venta pensado para cobrar en segundos, con ticket imprimible.</span>
-          </li>
-          <li>
-            <span className="home-ico"><Icon name="gastronomia" /></span>
-            <span><strong>Pedidos y cocina</strong>Comandas por mesa o para llevar, con estados claros para tu equipo.</span>
-          </li>
-          <li>
-            <span className="home-ico"><Icon name="inventario" /></span>
-            <span><strong>Control sin complicaciones</strong>Inventario, caja y reportes con números que se entienden de un vistazo.</span>
-          </li>
-        </ul>
-        <div className="home-actions">
-          <Link className="home-btn primary" to="/marketplace">
-            <Icon name="buscar" /> Ver tiendas abiertas
-          </Link>
-          <Link className="home-btn secondary" to="/panel/panorama-cafe">
-            <Icon name="cafe" /> Entrar al panel de Panorama Café
-          </Link>
-          <Link className="home-btn secondary" to="/cuenta">
-            <Icon name="personal" /> Mi cuenta de cliente (opcional)
-          </Link>
-          <Link className="home-btn secondary" to="/demo">
-            Probar la demostración (datos de ejemplo)
-          </Link>
-        </div>
-        <p className="home-note">
-          ¿Tu negocio tiene otra dirección? Entra con el enlace de tu
-          establecimiento, por ejemplo <code>/panel/tu-negocio</code>.
-          La demostración usa datos locales de ejemplo y no toca tu información real.
-        </p>
-        {!isSupabaseConfigured && (
-          <p className="home-warning" role="note">
-            En este entorno no está configurada la conexión con Supabase, así que
-            el panel real no cargará datos. Puedes explorar los módulos en la
-            demostración con datos locales etiquetados.
-          </p>
-        )}
-      </section>
-    </main>
-  );
-}
 
 function StorePanelPage({
   auth,
@@ -122,7 +63,15 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/" element={<HomePage />} />
+      <Route
+        path="/"
+        element={(
+          <FoodHomePage
+            businessHasSession={Boolean(auth.session)}
+            businessMembershipSlugs={auth.memberships.map((m) => m.store.slug)}
+          />
+        )}
+      />
 
       <Route path="/demo" element={<PanelApp forceDemo />} />
       <Route path="/marketplace" element={<MarketplacePage />} />

@@ -111,3 +111,19 @@ real MUSE APP.
   e `install.sql` desde cero. Pendiente del coordinador: aplicar 009 a
   MUSE APP, verificar con cuentas reales y republicar para considerarlo
   hecho en producción. Siguiente bloque: C (compras/gastos/rentabilidad).
+
+## Actualización tras la primera pantalla de comida (29-dic-2026)
+
+- §4 experiencia pública: la raíz `/` es el marketplace de comida
+  (productos de establecimientos de comida primero, decisión rápida,
+  accesos de cliente y negocio arriba a la izquierda) y los demás giros
+  van en bloques hacia `/marketplace?grupo=…`, con búsqueda «dentista»/
+  «hotel» por términos estructurados de giro. Esto adelanta parte de la
+  búsqueda de productos entre tiendas (solo comida, la primera pantalla);
+  siguen faltando destacados, tolerancia ortográfica general, perfil con
+  logotipo/fotos/contacto y lealtad visible en cuenta.
+- Sin migración nueva ni ampliación de exposición pública: se reutilizan
+  las vistas `marketplace_*` existentes. Hoy sin productos reales de
+  Panorama Café, la sección de comida muestra estado vacío honesto.
+- Verificado en local: 60/60 pruebas, lint 0 errores, build con base
+  `/APP-LOXICHA-MUSE/`. Pendiente del agente principal: republicar.

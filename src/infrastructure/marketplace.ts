@@ -84,11 +84,85 @@ export const SECTOR_LABELS: Record<string, string> = {
   hotel: 'Hotel',
   cabanas: 'Cabañas',
   entretenimiento: 'Entretenimiento',
+  comida: 'Comida',
   otro: 'Otro giro',
 };
 
 export const sectorLabel = (sector: string): string =>
   SECTOR_LABELS[sector] ?? (sector ? sector[0].toUpperCase() + sector.slice(1) : 'Negocio');
+
+/**
+ * Grupos de giro del ecosistema (estructurados, no condicionales dispersos).
+ * La primera pantalla es de comida; los demás giros son bloques de
+ * búsqueda más específica. `searchTerms` permite encontrar, por ejemplo,
+ * "dentista" en salud o "hotel" en alojamiento aunque el sector guardado
+ * sea consultorio/cabanas.
+ */
+export interface SectorGroup {
+  id: string;
+  label: string;
+  description: string;
+  sectors: string[];
+  searchTerms: string[];
+}
+
+export const SECTOR_GROUPS: SectorGroup[] = [
+  {
+    id: 'comida', label: 'Comida',
+    description: 'Cafeterías, restaurantes y lugares para comer',
+    sectors: ['cafeteria', 'restaurante', 'comida', 'bar'],
+    searchTerms: ['comida', 'antojitos', 'desayuno'],
+  },
+  {
+    id: 'comercio', label: 'Tiendas y comercio',
+    description: 'Abarrotes, papelería, ropa y tiendas de la comunidad',
+    sectors: ['tienda', 'papeleria', 'abarrotes', 'ropa'],
+    searchTerms: ['tienda', 'comercio', 'despensa'],
+  },
+  {
+    id: 'servicios', label: 'Servicios y profesionales',
+    description: 'Oficios y servicios profesionales',
+    sectors: ['servicios'],
+    searchTerms: ['servicio', 'profesional', 'taller', 'reparacion'],
+  },
+  {
+    id: 'salud', label: 'Salud y belleza',
+    description: 'Consultorios, dentistas, barberías y salones',
+    sectors: ['consultorio', 'barberia', 'salon'],
+    searchTerms: ['dentista', 'dental', 'doctor', 'medico', 'salud', 'belleza'],
+  },
+  {
+    id: 'alojamiento', label: 'Alojamiento y hoteles',
+    description: 'Hoteles, cabañas y hospedaje',
+    sectors: ['hotel', 'cabanas'],
+    searchTerms: ['hospedaje', 'alojamiento', 'habitacion'],
+  },
+  {
+    id: 'entretenimiento', label: 'Entretenimiento y eventos',
+    description: 'Eventos, diversión y actividades',
+    sectors: ['entretenimiento'],
+    searchTerms: ['evento', 'entretenimiento', 'fiesta', 'diversion'],
+  },
+];
+
+export const FOOD_SECTORS: ReadonlySet<string> = new Set(
+  SECTOR_GROUPS.find((g) => g.id === 'comida')?.sectors ?? [],
+);
+
+export const isFoodSector = (sector: string): boolean =>
+  FOOD_SECTORS.has(sector.trim().toLowerCase());
+
+export const sectorGroup = (groupId: string | null | undefined): SectorGroup | null =>
+  SECTOR_GROUPS.find((g) => g.id === groupId) ?? null;
+
+export const groupForSector = (sector: string): SectorGroup | null =>
+  SECTOR_GROUPS.find((g) => g.sectors.includes(sector.trim().toLowerCase())) ?? null;
+
+export const storesInGroup = (stores: MarketStore[], groupId: string): MarketStore[] => {
+  const group = sectorGroup(groupId);
+  if (!group) return [];
+  return sortMarketStores(stores.filter((s) => group.sectors.includes(s.sector)));
+};
 
 export const PAYMENT_METHOD_LABELS: Record<PublicPaymentMethod, string> = {
   efectivo: 'Efectivo en el negocio',
@@ -304,6 +378,7 @@ const normalize = (value: string): string =>
 export interface MarketFilters {
   query?: string;
   sector?: string | null;
+  group?: string | null;
   municipality?: string | null;
   onlyOpen?: boolean;
 }
@@ -324,11 +399,18 @@ export function filterMarketStores(
   return sortMarketStores(stores.filter((store) => {
     if (filters.onlyOpen && !store.isOpen) return false;
     if (filters.sector && store.sector !== filters.sector) return false;
+    if (filters.group) {
+      const group = sectorGroup(filters.group);
+      if (!group || !group.sectors.includes(store.sector)) return false;
+    }
     if (filters.municipality && store.municipality !== filters.municipality) return false;
     if (!query) return true;
+    const group = groupForSector(store.sector);
     const haystack = normalize([
       store.name,
       sectorLabel(store.sector),
+      group?.label ?? '',
+      ...(group?.searchTerms ?? []),
       store.municipality ?? '',
       store.locality ?? '',
       store.description,
@@ -355,6 +437,99 @@ export function activePromotions(
   return promotions.filter((p) =>
     (!p.startsAt || new Date(p.startsAt) <= at)
     && (!p.endsAt || new Date(p.endsAt) >= at));
+}
+
+
+// Marketplace de comida (primera pantalla) -----------------------------------
+
+export interface MarketFoodProduct {
+  product: MarketProduct;
+  store: MarketStore;
+  categoryName: string | null;
+}
+
+/**
+ * Cruza productos públicos con su tienda y categoría. Solo entran productos
+ * de establecimientos de comida (FOOD_SECTORS); la vista ya filtra tiendas
+ * públicas/activas y productos activos/disponibles, sin stock ni costos.
+ */
+export function buildFoodProducts(
+  stores: MarketStore[],
+  products: MarketProduct[],
+  categories: MarketCategory[],
+): MarketFoodProduct[] {
+  const storeById = new Map(stores.map((s) => [s.id, s]));
+  const categoryById = new Map(categories.map((c) => [c.id, c.name]));
+  return products
+    .flatMap((product) => {
+      const store = storeById.get(product.storeId);
+      if (!store || !isFoodSector(store.sector)) return [];
+      return [{
+        product,
+        store,
+        categoryName: product.categoryId
+          ? categoryById.get(product.categoryId) ?? null
+          : null,
+      }];
+    })
+    .sort(sortFoodProducts);
+}
+
+/** Abiertas primero; luego tienda y producto en orden alfabético. */
+export function sortFoodProducts(a: MarketFoodProduct, b: MarketFoodProduct): number {
+  if (a.store.isOpen !== b.store.isOpen) return a.store.isOpen ? -1 : 1;
+  const byStore = a.store.name.localeCompare(b.store.name, 'es');
+  return byStore !== 0 ? byStore : a.product.name.localeCompare(b.product.name, 'es');
+}
+
+export function foodCategories(items: MarketFoodProduct[]): string[] {
+  return [...new Set(items.map((i) => i.categoryName).filter((c): c is string => !!c))]
+    .sort((a, b) => a.localeCompare(b, 'es'));
+}
+
+export function filterFoodProducts(
+  items: MarketFoodProduct[],
+  filters: { query?: string; category?: string | null },
+): MarketFoodProduct[] {
+  const query = normalize(filters.query ?? '');
+  return items.filter((item) => {
+    if (filters.category && item.categoryName !== filters.category) return false;
+    if (!query) return true;
+    const haystack = normalize([
+      item.product.name,
+      item.product.description,
+      item.categoryName ?? '',
+      item.store.name,
+      sectorLabel(item.store.sector),
+      item.store.locality ?? '',
+      item.store.municipality ?? '',
+    ].join(' '));
+    return query.split(/\s+/).every((word) => haystack.includes(word));
+  }).sort(sortFoodProducts);
+}
+
+/** Acceso de negocio de la primera pantalla según sesión/membresía. */
+export function businessAccessLink(input: {
+  hasSession: boolean;
+  membershipSlugs: string[];
+}): { href: string; label: string } {
+  const slug = input.membershipSlugs[0];
+  if (input.hasSession && slug) {
+    return { href: `/panel/${slug}`, label: 'Mi negocio' };
+  }
+  // Sin sesión, /panel/:slug muestra el login de negocio existente.
+  return { href: '/panel/panorama-cafe', label: 'Soy negocio' };
+}
+
+/** Carrito inicial al llegar desde la primera pantalla con ?producto=. */
+export function initialCartForProduct(
+  catalog: MarketCatalog,
+  productId: string | null,
+): CartLine[] {
+  if (!productId || !canRequestFromStore(catalog.store)) return [];
+  return catalog.products.some((p) => p.id === productId)
+    ? [{ productId, quantity: 1 }]
+    : [];
 }
 
 // Mapeo de filas de las vistas públicas -------------------------------------
@@ -429,6 +604,40 @@ export async function fetchMarketStores(): Promise<MarketStore[]> {
     .order('name');
   if (error) throw error;
   return (data ?? []).map((row) => mapMarketStore(row as Row));
+}
+
+
+export interface FoodMarketplaceData {
+  stores: MarketStore[];
+  foodProducts: MarketFoodProduct[];
+}
+
+/**
+ * Primera pantalla: tiendas públicas + productos/categorías públicos entre
+ * tiendas. Las vistas marketplace_* ya exponen store_id y solo columnas
+ * públicas, así que el cruce se hace aquí sin ampliar la exposición de la
+ * base (sin costos, stock, SKU ni datos internos) y sin migración nueva.
+ */
+export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
+  const client = requireClient();
+  const [stores, products, categories] = await Promise.all([
+    fetchMarketStores(),
+    client.from('marketplace_products').select('*').order('name'),
+    client.from('marketplace_categories').select('*').order('sort_order').order('name'),
+  ]);
+  if (products.error) throw products.error;
+  if (categories.error) throw categories.error;
+  return {
+    stores,
+    foodProducts: buildFoodProducts(
+      stores,
+      (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
+      (categories.data ?? []).map((row) => {
+        const r = row as Row;
+        return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order) };
+      }),
+    ),
+  };
 }
 
 export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | null> {
@@ -521,11 +730,68 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     schedule: 'Todos los días, 7:00 a 21:00', isOpen: false,
     acceptsPublicRequests: true, paymentMethods: ['efectivo'],
   },
+  {
+    id: 'demo-dental', slug: 'dental-ejemplo', name: 'Consultorio Dental (ejemplo)',
+    accentColor: null, sector: 'consultorio', municipality: 'San Agustín Loxicha',
+    locality: null, state: 'Oaxaca',
+    description: 'Consultorio de ejemplo para probar la búsqueda de dentista.',
+    schedule: 'Lun a sáb, 9:00 a 18:00', isOpen: true,
+    acceptsPublicRequests: false, paymentMethods: ['efectivo'],
+  },
+  {
+    id: 'demo-hotel', slug: 'hotel-ejemplo', name: 'Hotel del Centro (ejemplo)',
+    accentColor: null, sector: 'hotel', municipality: 'San Agustín Loxicha',
+    locality: null, state: 'Oaxaca',
+    description: 'Hospedaje de ejemplo para probar la búsqueda de hotel.',
+    schedule: 'Recepción todos los días', isOpen: true,
+    acceptsPublicRequests: false, paymentMethods: ['efectivo'],
+  },
 ];
+
+const DEMO_FOOD_CATEGORIES: MarketCategory[] = [
+  { id: 'demo-panorama-cat-bebidas', storeId: 'demo-panorama', name: 'Bebidas', sortOrder: 0 },
+  { id: 'demo-panorama-cat-antojitos', storeId: 'demo-panorama', name: 'Antojitos', sortOrder: 1 },
+];
+
+const DEMO_FOOD_PRODUCTS: MarketProduct[] = [
+  {
+    id: 'demo-panorama-cafe-americano', storeId: 'demo-panorama',
+    categoryId: 'demo-panorama-cat-bebidas', name: 'Café americano (ejemplo)',
+    description: 'Producto de demostración, no es el menú real.',
+    kind: 'producto', price: 35, unit: 'pieza', imageUrl: null,
+  },
+  {
+    id: 'demo-panorama-chocolate', storeId: 'demo-panorama',
+    categoryId: 'demo-panorama-cat-bebidas', name: 'Chocolate caliente (ejemplo)',
+    description: 'Producto de demostración, no es el menú real.',
+    kind: 'producto', price: 45, unit: 'pieza', imageUrl: null,
+  },
+  {
+    id: 'demo-panorama-tlayuda', storeId: 'demo-panorama',
+    categoryId: 'demo-panorama-cat-antojitos', name: 'Tlayuda (ejemplo)',
+    description: 'Producto de demostración, no es el menú real.',
+    kind: 'producto', price: 80, unit: 'pieza', imageUrl: null,
+  },
+];
+
+/** Primera pantalla en demo: comida de ejemplo, siempre etiquetada. */
+export function demoFoodMarketplace(): FoodMarketplaceData {
+  return {
+    stores: DEMO_MARKET_STORES,
+    foodProducts: buildFoodProducts(
+      DEMO_MARKET_STORES, DEMO_FOOD_PRODUCTS, DEMO_FOOD_CATEGORIES),
+  };
+}
 
 export function demoMarketCatalog(slug: string): MarketCatalog | null {
   const store = DEMO_MARKET_STORES.find((s) => s.slug === slug);
   if (!store) return null;
+  if (store.id === 'demo-panorama') {
+    return {
+      store, branches: [], categories: DEMO_FOOD_CATEGORIES,
+      products: DEMO_FOOD_PRODUCTS, promotions: [],
+    };
+  }
   const categories: MarketCategory[] = [
     { id: `${store.id}-cat-1`, storeId: store.id, name: 'Destacados', sortOrder: 0 },
     { id: `${store.id}-cat-2`, storeId: store.id, name: 'General', sortOrder: 1 },
