@@ -714,3 +714,10 @@ La auditoría podrá considerarse cerrada cuando:
 - Probado en PostgreSQL embebido local (aislamiento, deny, anti-escalada,
   venta/idempotencia/cancelación, anon sin acceso). Sigue **sin certificar**
   hasta probarse en el proyecto Supabase real con cuentas por rol.
+
+## 28-dic-2026 — Capa pública del marketplace
+- La visibilidad pública es opt-in por negocio (`stores.is_public`, por defecto `false`); solo quien tiene `settings.write` puede activarla (política `stores_update` existente).
+- El rol `anon` sigue sin acceso a ninguna tabla base. Solo puede leer las vistas `marketplace_stores`, `marketplace_branches`, `marketplace_categories`, `marketplace_products` y `marketplace_promotions`, que exponen únicamente columnas públicas de tiendas visibles y activas: nombre, giro, municipio/localidad, descripción, horario, abierto/cerrado, sucursal (nombre/dirección), categorías, productos disponibles con precio (sin costo, SKU ni stock) y promociones vigentes.
+- Nunca se exponen clientes, ventas, pagos, inventario exacto, costos, personal, suscripciones, configuración ni auditoría. La geografía solo sirve para descubrir negocios.
+- Verificado en Postgres embebido con las 7 migraciones: anon lee solo la tienda pública, el producto disponible y la promoción vigente; el acceso a `stores`, `products`, `customers`, `operations`, `store_members` e `inventory_stock` queda bloqueado. La migración es idempotente al reaplicarse.
+- Pendiente: aplicar la migración al proyecto real MUSE APP y verificar anon contra PostgREST.

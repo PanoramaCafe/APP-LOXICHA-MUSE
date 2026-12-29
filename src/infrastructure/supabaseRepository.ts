@@ -34,6 +34,8 @@ export interface StoreRow {
   sector: string; municipality: string | null; state: string | null;
   currency: string; timezone: string; tax_rate: number; is_active: boolean;
   phone?: string | null; schedule?: string | null;
+  public_description?: string; locality?: string | null;
+  is_public?: boolean; is_open?: boolean;
 }
 export interface BranchRow {
   id: string; store_id: string; name: string; address: string | null;

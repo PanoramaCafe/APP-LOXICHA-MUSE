@@ -1337,6 +1337,10 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
               tax_rate: Number(f.get('taxRate')) / 100,
               schedule: String(f.get('schedule')) || null,
               phone: String(f.get('phone')) || null,
+              public_description: String(f.get('publicDescription') ?? ''),
+              locality: String(f.get('locality') ?? '') || null,
+              is_public: f.get('isPublic') === 'on',
+              is_open: f.get('isOpen') === 'on',
             }), 'Configuración guardada en Supabase solo para este establecimiento.');
             return;
           }
@@ -1345,6 +1349,8 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
               name: String(f.get('name')), sector: String(f.get('sector')), municipality: String(f.get('municipality')),
               state: String(f.get('state')), currency: String(f.get('currency')), timezone: String(f.get('timezone')),
               taxRate: Number(f.get('taxRate')) / 100, schedule: String(f.get('schedule')), phone: String(f.get('phone')),
+              publicDescription: String(f.get('publicDescription') ?? ''), locality: String(f.get('locality') ?? ''),
+              isPublic: f.get('isPublic') === 'on', isOpen: f.get('isOpen') === 'on',
             });
             audit(d, tenant.id, ctx.userId, 'configuracion.editar', tenant.name);
           })) ctx.notify('Configuración guardada solo para este establecimiento.');
@@ -1359,6 +1365,12 @@ function Settings({ ctx, resetDemo }: { ctx: Ctx; resetDemo: () => void }) {
           <label>Impuesto sobre ventas (%)<input name="taxRate" type="number" min="0" max="100" step="0.01" defaultValue={tenant.taxRate * 100} /></label>
           <label>Horario<input name="schedule" defaultValue={tenant.schedule} /></label>
           <label>Teléfono<input name="phone" defaultValue={tenant.phone} /></label>
+          <h3>Tienda pública (marketplace)</h3>
+          <p className="muted small">Si activas la visibilidad, los clientes verán tu negocio, tu catálogo disponible y tus promociones vigentes en «Ver tiendas abiertas», sin necesidad de cuenta. Nunca se muestran costos, inventario, ventas ni clientes.</p>
+          <label className="check"><input type="checkbox" name="isPublic" defaultChecked={!!tenant.isPublic} /> Mostrar mi tienda en el marketplace</label>
+          <label className="check"><input type="checkbox" name="isOpen" defaultChecked={!!tenant.isOpen} /> Mi tienda está abierta ahora</label>
+          <label>Descripción pública<textarea name="publicDescription" maxLength={280} rows={2} defaultValue={tenant.publicDescription ?? ''} placeholder="Ej. Café de especialidad y antojitos en el centro." /></label>
+          <label>Localidad<input name="locality" defaultValue={tenant.locality ?? ''} placeholder="Ej. Centro" /></label>
           <button className="primary">Guardar</button>
         </form>
       ) : <p className="card muted">Sin permiso configuracion.editar.</p>}

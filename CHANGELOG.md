@@ -411,3 +411,9 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 - Formularios con ayudas breves, tablas con desplazamiento controlado e indicación en móvil, confirmaciones antes de acciones destructivas, esqueletos de carga y avisos cerrables.
 - Portada y login rediseñados con identidad de la plataforma y acceso claro al panel y a la demostración etiquetada.
 - Sin cambios en datos reales/demo, permisos, RPC ni rutas. Iconos SVG propios en `src/presentation/icons.tsx`, sin dependencias nuevas.
+
+## 28-dic-2026 — Marketplace público
+- Nueva pantalla pública `/marketplace` y `/marketplace/:slug`: tiendas abiertas, búsqueda, filtros por giro/municipio y catálogo público con promociones vigentes. Sin login; pedidos en línea aún no activos (se indica en pantalla).
+- Migración `20261228000700_marketplace_public.sql`: campos públicos opt-in en tiendas y vistas `marketplace_*` de solo lectura para anon.
+- Configuración del panel: interruptores para mostrar la tienda en el marketplace y marcarla abierta/cerrada, con descripción pública y localidad.
+- Enlace «Ver tiendas abiertas» desde la portada.

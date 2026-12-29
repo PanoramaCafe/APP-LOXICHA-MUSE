@@ -10,6 +10,7 @@ import { useAuthStore } from "./features/auth/useAuthStore";
 import { StoreRouteGuard } from "./features/auth/StoreRouteGuard";
 import { DashboardLayout } from "./features/store-tablet/DashboardLayout";
 import PanelApp from "./presentation/PanelApp";
+import { MarketplacePage, MarketplaceStorePage } from "./presentation/Marketplace";
 import { isSupabaseConfigured } from "./lib/supabase";
 import { Link } from "react-router-dom";
 
@@ -41,7 +42,10 @@ function HomePage() {
           </li>
         </ul>
         <div className="home-actions">
-          <Link className="home-btn primary" to="/panel/panorama-cafe">
+          <Link className="home-btn primary" to="/marketplace">
+            <Icon name="buscar" /> Ver tiendas abiertas
+          </Link>
+          <Link className="home-btn secondary" to="/panel/panorama-cafe">
             <Icon name="cafe" /> Entrar al panel de Panorama Café
           </Link>
           <Link className="home-btn secondary" to="/demo">
@@ -116,6 +120,8 @@ function AppRoutes() {
       <Route path="/" element={<HomePage />} />
 
       <Route path="/demo" element={<PanelApp forceDemo />} />
+      <Route path="/marketplace" element={<MarketplacePage />} />
+      <Route path="/marketplace/:slug" element={<MarketplaceStorePage />} />
 
       <Route
         path="/panel/:slug"

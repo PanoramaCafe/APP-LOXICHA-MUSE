@@ -6,6 +6,7 @@ export interface Tenant {
   id: ID; name: string; sector: string; municipality: string; state: string;
   currency: string; timezone: string; taxRate: number; demo: boolean; planId: ID;
   schedule: string; phone: string;
+  publicDescription?: string; locality?: string; isPublic?: boolean; isOpen?: boolean;
 }
 export interface Branch { id: ID; tenantId: ID; name: string; address: string; active: boolean }
 export interface User { id: ID; name: string; email: string; isSuperAdmin: boolean; active: boolean }

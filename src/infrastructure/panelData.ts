@@ -174,6 +174,10 @@ export function mapStorePanelToDb(
       planId: data.subscription?.plan_id ?? 'basico',
       schedule: store.schedule ?? '',
       phone: store.phone ?? '',
+      publicDescription: store.public_description ?? '',
+      locality: store.locality ?? '',
+      isPublic: store.is_public ?? false,
+      isOpen: store.is_open ?? false,
     }],
     branches: data.branches.map((b) => ({
       id: b.id, tenantId: store.id, name: b.name,
