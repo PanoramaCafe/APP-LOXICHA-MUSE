@@ -229,3 +229,14 @@ reversa de caja al cancelar. Plantillas $0/no disponibles y
 checklist, cancelación del cliente según regla documentada, sin
 pago en línea ni tarjeta. Migración 020 sin aplicar ni republicar.
 Detalle: `docs/ALOJAMIENTO_EVENTOS.md`.
+
+## Actualización tras el Bloque G (29-dic-2026, local sin aplicar)
+
+- §10 planes/módulos y §14 administración global pasan a **parcial
+  avanzado**: planes editables con snapshot de contratación, límites
+  aplicados en servidor, módulos adicionales contratables, cobros de
+  suscripción por registro administrativo sin pasarela, gracia y
+  suspensión por falta de pago, ingresos por mes y solicitudes de
+  ampliación. Precios semilla provisionales sin validar con negocios
+  reales; soporte con acceso trazado e incidencias siguen faltando.
+  Detalle: `docs/PLANES_LIMITES_COBROS.md`.

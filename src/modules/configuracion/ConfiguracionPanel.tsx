@@ -206,7 +206,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
       </div>
 
       <div className="card"><h3>Módulos del establecimiento</h3>
-        <p className="muted small">Contratado y activado son estados distintos; el permiso del usuario es otra capa. Solo el owner (modulos.editar) cambia esto.{ctx.source === 'supabase' ? ' En Supabase, contratar es acción comercial de plataforma; aquí solo activas/desactivas.' : ''}</p>
+        <p className="muted small">Contratado y activado son estados distintos; el permiso del usuario es otra capa. Solo el owner (modulos.editar) cambia esto.{ctx.source === 'supabase' ? ' Aquí activas o desactivas los módulos incluidos en tu plan o contratados como adicionales; para contratar uno nuevo, solicítalo en Planes y módulos.' : ''}</p>
         {MODULES.map((m) => {
           const tm = db.tenantModules.find((x) => x.tenantId === tenant.id && x.moduleKey === m.key);
           const state = moduleState(plan, m.key, !!tm?.contracted, !!tm?.activated);
@@ -220,7 +220,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
                 })} /> contratado</label>
                 <label className="check"><input type="checkbox" disabled={!canModules} checked={!!tm?.activated} onChange={(e) => {
                   if (e.target.checked && !tm?.contracted && !plan.includedModules.includes(m.key))
-                    return ctx.notify('Primero contrata el módulo o cambia a un plan que lo incluya.');
+                    return ctx.notify('Ese módulo no está incluido en tu plan ni contratado como adicional. Solicítalo en Planes y módulos.');
                   if (ctx.runRemote) {
                     void ctx.runRemote(
                       () => setModuleActivated(tenant.id, m.key, e.target.checked),

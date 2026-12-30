@@ -937,3 +937,25 @@ Detalle: `docs/AGENDA_CITAS.md`.
 5. Después, el siguiente bloque prioritario que autorice Jordy.
 
 Detalle: `docs/ALOJAMIENTO_EVENTOS.md`.
+
+## Bloque G construido en local (29-dic-2026) — pendiente coordinador
+
+1. Revisar el Bloque G (planes editables, límites en servidor, módulos
+   adicionales, cobros de suscripción sin pasarela, gracia/suspensión y
+   grandfathering) y la migración
+   `20261229002100_planes_limites_cobros.sql`.
+2. Aplicar la migración 021 al proyecto real (después de la 020; no se
+   aplicó en esta sesión; tampoco hubo push ni republicación). Al
+   aplicarla, Panorama Café y todo establecimiento existente quedan con
+   al menos 30 días vigentes/prueba y límites ≥ uso actual.
+3. Republicar y entregar el enlace directo.
+4. Jordy pone sus precios reales en `/superadmin` → Planes y precios
+   (desmarcar provisional) y cobra el primer mes desde Cobros cuando
+   termine la prueba; verificar en real: precio editado sin afectar a
+   un negocio contratado, pago registrado con recibo visible en el
+   panel del negocio, límite alcanzado, solicitud de ampliación,
+   recordatorio WhatsApp y Panorama Café operando.
+5. Después: Bloque H — PWA, conectividad y endurecimiento (incluye
+   guardas por módulo en tablas internas, hueco documentado).
+
+Detalle: `docs/PLANES_LIMITES_COBROS.md`.

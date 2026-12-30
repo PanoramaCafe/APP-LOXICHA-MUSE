@@ -13,9 +13,15 @@ import { BusinessRequestForm } from './BusinessRequestForm';
 import {
   acceptBusinessRequest, changeStorePlan, createBusinessDirect,
   fetchMyBusinessAccess, listBusinessRequests, listPlatformAudit,
-  listPlatformStores, reissueOwnerInvitation, rejectBusinessRequest,
-  setStoreActive,
+  listPlatformPlans, listPlatformStores, reissueOwnerInvitation,
+  rejectBusinessRequest, setStoreActive,
 } from './services';
+import { AdminCobros } from './AdminCobros';
+import { AdminPlanes } from './AdminPlanes';
+import {
+  STATE_LABELS, formatMoneyMxn, type PlatformPlan,
+  type SubscriptionState,
+} from './suscripciones';
 import {
   AUDIT_LABELS, DEMO_REQUESTS, DEMO_STORES, EMPTY_REQUEST, PLATFORM_PLANS,
   STATUS_LABELS, acceptedWhatsAppMessage, formatDate,
@@ -28,7 +34,8 @@ import {
 import '../../presentation/styles.css';
 import './plataforma.css';
 
-type Tab = 'solicitudes' | 'establecimientos' | 'crear' | 'actividad';
+type Tab = 'solicitudes' | 'establecimientos' | 'crear' | 'planes' | 'cobros' | 'actividad';
+type PlanOption = { id: string; label: string };
 type StatusFilter = RegistrationStatus | 'todas';
 
 interface ActionResult {
@@ -107,9 +114,10 @@ function ResultBox({ result, onClose }: {
   );
 }
 
-function RequestCard({ request, demo, onDone }: {
+function RequestCard({ request, demo, plans, onDone }: {
   request: PlatformRequest;
   demo: boolean;
+  plans: PlanOption[];
   onDone: (result: ActionResult) => Promise<void>;
 }) {
   const [open, setOpen] = useState(request.status === 'pendiente');
@@ -229,7 +237,7 @@ function RequestCard({ request, demo, onDone }: {
                   <label>Plan inicial
                     <select value={planId} disabled={busy}
                       onChange={(e) => setPlanId(e.target.value)}>
-                      {PLATFORM_PLANS.map((p) => (
+                      {plans.map((p) => (
                         <option key={p.id} value={p.id}>{p.label}</option>
                       ))}
                     </select>
@@ -266,9 +274,10 @@ function RequestCard({ request, demo, onDone }: {
   );
 }
 
-function StoreCard({ store, demo, onDone }: {
+function StoreCard({ store, demo, plans, onDone }: {
   store: PlatformStore;
   demo: boolean;
+  plans: PlanOption[];
   onDone: (result: ActionResult | null) => Promise<void>;
 }) {
   const [planId, setPlanId] = useState(store.planId ?? 'basico');
@@ -306,7 +315,11 @@ function StoreCard({ store, demo, onDone }: {
       </div>
       <p className="plataforma-meta">
         Plan: {store.planName ?? 'Sin plan'}
-        {store.subscriptionStatus ? ` (${store.subscriptionStatus === 'trial' ? 'prueba' : store.subscriptionStatus})` : ''}
+        {store.subscriptionState
+          ? ` (${STATE_LABELS[store.subscriptionState as SubscriptionState]
+              ?? store.subscriptionState}`
+            + `${store.periodEnd ? `, vence el ${formatDate(store.periodEnd)}` : ''})`
+          : ''}
         {' · '}Propietario:{' '}
         {store.hasOwner
           ? `${store.ownerName || store.ownerEmail} (${store.ownerEmail})`
@@ -325,7 +338,7 @@ function StoreCard({ store, demo, onDone }: {
           <label>Plan
             <select value={planId} disabled={busy}
               onChange={(e) => setPlanId(e.target.value)}>
-              {PLATFORM_PLANS.map((p) => (
+              {plans.map((p) => (
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>
@@ -416,6 +429,7 @@ export function SuperadminPage() {
     demo ? DEMO_STORES : [],
   );
   const [audit, setAudit] = useState<PlatformAuditEntry[]>([]);
+  const [livePlans, setLivePlans] = useState<PlatformPlan[]>([]);
   const [loadError, setLoadError] = useState('');
   const [result, setResult] = useState<ActionResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -437,6 +451,14 @@ export function SuperadminPage() {
     setRequests(foundRequests);
     setStores(foundStores);
     setAudit(foundAudit);
+    // Planes reales para los selectores; si falta la migración 021 se
+    // conserva el catálogo de referencia y la pestaña Planes avisa.
+    try {
+      const found = await listPlatformPlans();
+      setLivePlans(found.plans);
+    } catch {
+      setLivePlans([]);
+    }
   }, [demo]);
 
   useEffect(() => {
@@ -463,6 +485,13 @@ export function SuperadminPage() {
     todas: requests.length,
   }), [requests]);
 
+  const planOptions: PlanOption[] = livePlans.length > 0
+    ? livePlans.filter((p) => p.isActive).map((p) => ({
+        id: p.id,
+        label: `${p.name} · ${formatMoneyMxn(p.priceMonthlyMxn)}/mes`
+          + (p.isProvisional ? ' (provisional)' : ''),
+      }))
+    : PLATFORM_PLANS.map((p) => ({ id: p.id, label: p.label }));
   const visibleRequests = filter === 'todas'
     ? requests : requests.filter((r) => r.status === filter);
 
@@ -537,8 +566,9 @@ export function SuperadminPage() {
       <h1>Panel del superadministrador</h1>
       <p className="plataforma-intro">
         Aquí aceptas o no aceptas los negocios que quieren registrarse,
-        creas establecimientos y administras planes. No ves ventas,
-        clientes ni caja de ningún negocio: cada establecimiento es privado.
+        creas establecimientos, pones los precios de los planes y
+        registras los cobros de suscripción. No ves ventas, clientes ni
+        caja de ningún negocio: cada establecimiento es privado.
       </p>
       {demo && (
         <p className="notice warn" role="note">
@@ -601,6 +631,8 @@ export function SuperadminPage() {
               ['solicitudes', `Solicitudes (${counts.pendiente} en revisión)`],
               ['establecimientos', `Establecimientos (${stores.length})`],
               ['crear', 'Crear establecimiento'],
+              ['planes', 'Planes y precios'],
+              ['cobros', 'Cobros'],
               ['actividad', 'Actividad'],
             ] as [Tab, string][]).map(([id, label]) => (
               <button key={id} type="button"
@@ -648,7 +680,7 @@ export function SuperadminPage() {
                   <p><Link to="/registra-tu-negocio">Ver el formulario público</Link></p>
                 </section>
               ) : visibleRequests.map((request) => (
-                <RequestCard key={request.id} request={request} demo={demo}
+                <RequestCard key={request.id} request={request} demo={demo} plans={planOptions}
                   onDone={afterAction} />
               ))}
             </section>
@@ -665,7 +697,7 @@ export function SuperadminPage() {
                   </p>
                 </section>
               ) : stores.map((store) => (
-                <StoreCard key={store.id} store={store} demo={demo}
+                <StoreCard key={store.id} store={store} demo={demo} plans={planOptions}
                   onDone={afterAction} />
               ))}
             </section>
@@ -687,7 +719,7 @@ export function SuperadminPage() {
                   <label>Plan inicial
                     <select value={createPlan} disabled={busy}
                       onChange={(e) => setCreatePlan(e.target.value)}>
-                      {PLATFORM_PLANS.map((p) => (
+                      {planOptions.map((p) => (
                         <option key={p.id} value={p.id}>{p.label}</option>
                       ))}
                     </select>
@@ -706,6 +738,10 @@ export function SuperadminPage() {
               </form>
             </section>
           )}
+
+          {tab === 'planes' && <AdminPlanes demo={demo} />}
+
+          {tab === 'cobros' && <AdminCobros demo={demo} />}
 
           {tab === 'actividad' && (
             <section className="card plataforma-audit" aria-label="Actividad de la plataforma">

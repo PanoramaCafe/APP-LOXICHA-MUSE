@@ -929,3 +929,28 @@ La auditoría podrá considerarse cerrada cuando:
 - Migración 020 sin aplicar: pendiente aplicar al proyecto real y
   verificar RLS/RPC con cuentas reales. Seguridad sigue sin
   certificar.
+
+## Bloque G — Planes, límites y cobros de suscripción (29-dic-2026, local)
+
+- Migración 021 (sin aplicar): snapshot de contratación en
+  `store_subscriptions`, precios de adicionales en `modules` con
+  snapshot al contratar, tablas `subscription_payments` y
+  `subscription_requests` con RLS deny-by-default (lectura: negocio lo
+  suyo o plataforma; escritura solo por RPC auditadas).
+- Precios/planes/adicionales ya no se escriben por tabla (políticas y
+  privilegios retirados); solo RPC `platform_*` con
+  `require_platform_admin`. Negocio: `get_my_subscription` exige
+  `plans.read` de su tienda; solicitudes con tope de pendientes.
+- Límites y suspensión impuestos en servidor por triggers (sucursales,
+  usuarios/invitaciones, productos/servicios, operaciones del mes,
+  módulo no contratado, solo lectura y tienda pública oculta tras la
+  gracia). Al cliente público se le responde neutro sin exponer la
+  suscripción. Cobertura exacta y hueco honesto (tablas internas sin
+  guarda por módulo) en `docs/PLANES_LIMITES_COBROS.md`.
+- Superadministrador sin acceso nuevo a datos privados: ve facturación
+  de plataforma y uso agregado, no ventas/clientes/caja. Aislamiento de
+  pagos/solicitudes, no-superadministrador rechazado, grandfathering y
+  reactivación probados en Postgres embebido
+  (`planes_limites_cobros_tests.sql`). Sin pasarela ni datos de tarjeta.
+- Pendiente: aplicar 021 al proyecto real y verificar RLS/RPC con
+  cuentas reales. Seguridad sigue sin certificar.

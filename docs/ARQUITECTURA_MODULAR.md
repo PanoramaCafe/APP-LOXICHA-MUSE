@@ -287,3 +287,16 @@ en servidor y guardan snapshot en `operation_items.extras`. Detalle en
 - Migración 020: tablas con FK compuestas, RLS deny-by-default, RPC
   atómicas anti-sobreventa y vistas públicas curadas. Sin migración,
   el panel avisa en español y no sustituye datos por demo.
+
+## Actualización 29-dic-2026: Bloque G (planes, límites y cobros)
+
+- `plataforma/suscripciones.ts`: lógica pura (estados, vencimientos,
+  límites/uso, validaciones de plan/pago, recordatorio WhatsApp,
+  mapeos, demo etiquetada) probada en `tests/suscripciones.test.ts`.
+- `plataforma/AdminPlanes.tsx` y `plataforma/AdminCobros.tsx`:
+  pestañas del panel `/superadmin`; `plataforma/services.ts` suma la
+  frontera RPC de la migración 021.
+- La vista del negocio vive en `configuracion/PlanesPanel.tsx` (plan,
+  uso, recibos, solicitud de ampliación) con aviso en
+  `configuracion/SubscriptionBanner.tsx` montado por `PanelApp`.
+  Detalle: `docs/PLANES_LIMITES_COBROS.md`.

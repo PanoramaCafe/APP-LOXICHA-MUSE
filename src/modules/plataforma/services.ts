@@ -11,6 +11,15 @@ import {
   type PlatformStore, type ProvisionResult, type RegistrationStatus,
   type RegistrationStatusResult, type RejectedResult, type SubmittedRequest,
 } from './registro';
+import {
+  mapBillingOverview, mapModule, mapMySubscription, mapPayment,
+  mapPaymentResult, mapPlan, mapStoreSubscription,
+  mapSubscriptionRequest,
+  type BillingOverview, type MySubscription, type PaymentResult,
+  type PlatformModule, type PlatformPlan, type PlanFormInput,
+  type StoreSubscription, type SubscriptionPayment,
+  type SubscriptionRequest, type SubscriptionRequestKind,
+} from './suscripciones';
 
 function requireClient() {
   if (!supabase) {
@@ -224,4 +233,178 @@ export async function fetchMyBusinessAccess(): Promise<MyBusinessAccess | null> 
     isPlatformAdmin: adminResult === true,
     memberships,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Bloque G: planes, límites, módulos adicionales y cobros (migración 021).
+// Sin pasarela: el superadministrador registra pagos recibidos fuera de
+// la app; el negocio solo lee su suscripción y solicita ampliaciones.
+// ---------------------------------------------------------------------------
+export async function listPlatformPlans(): Promise<{
+  plans: PlatformPlan[]; modules: PlatformModule[];
+}> {
+  const { data, error } = await requireClient().rpc('platform_list_plans');
+  if (error) throw new Error(friendlyPlatformError(error));
+  const row = asRow(data);
+  return {
+    plans: asRows(row.plans).map(mapPlan),
+    modules: asRows(row.modules).map(mapModule),
+  };
+}
+
+export async function savePlatformPlan(input: PlanFormInput): Promise<void> {
+  const { error } = await requireClient().rpc('platform_save_plan', {
+    p_id: input.id.trim().toLowerCase(),
+    p_name: input.name.trim(),
+    p_description: input.description.trim(),
+    p_price_monthly_mxn: input.priceMonthlyMxn,
+    p_limits: input.limits,
+    p_trial_days: input.trialDays,
+    p_grace_days: input.graceDays,
+    p_is_active: input.isActive,
+    p_is_provisional: input.isProvisional,
+    p_module_keys: input.moduleKeys,
+  });
+  if (error) throw new Error(friendlyPlatformError(error));
+}
+
+export async function saveModuleAddon(input: {
+  moduleKey: string;
+  addonPriceMonthlyMxn: number;
+  isAddon: boolean;
+}): Promise<void> {
+  const { error } = await requireClient().rpc(
+    'platform_save_module_addon', {
+      p_module_key: input.moduleKey,
+      p_addon_price_monthly_mxn: input.addonPriceMonthlyMxn,
+      p_is_addon: input.isAddon,
+    });
+  if (error) throw new Error(friendlyPlatformError(error));
+}
+
+export async function listStoreSubscriptions():
+  Promise<StoreSubscription[]> {
+  const { data, error } = await requireClient().rpc(
+    'platform_list_subscriptions');
+  if (error) throw new Error(friendlyPlatformError(error));
+  return asRows(data).map(mapStoreSubscription);
+}
+
+export async function fetchBillingOverview(): Promise<BillingOverview> {
+  const { data, error } = await requireClient().rpc(
+    'platform_billing_overview');
+  if (error) throw new Error(friendlyPlatformError(error));
+  return mapBillingOverview(asRow(data));
+}
+
+export async function listSubscriptionPayments(
+  storeId: string | null = null, limit = 100,
+): Promise<SubscriptionPayment[]> {
+  const { data, error } = await requireClient().rpc(
+    'platform_list_subscription_payments',
+    { p_store_id: storeId, p_limit: limit });
+  if (error) throw new Error(friendlyPlatformError(error));
+  return asRows(data).map(mapPayment);
+}
+
+export async function recordSubscriptionPayment(input: {
+  storeId: string;
+  amountMxn: number;
+  method: string;
+  paidAt: string;
+  months: number;
+  note: string;
+  confirmRefresh: boolean;
+}): Promise<PaymentResult> {
+  const { data, error } = await requireClient().rpc(
+    'platform_record_subscription_payment', {
+      p_store_id: input.storeId,
+      p_amount_mxn: input.amountMxn,
+      p_method: input.method,
+      p_paid_at: input.paidAt,
+      p_months: input.months,
+      p_note: input.note.trim(),
+      p_confirm_refresh: input.confirmRefresh,
+    });
+  if (error) throw new Error(friendlyPlatformError(error));
+  return mapPaymentResult(asRow(data));
+}
+
+export async function setStoreAddon(input: {
+  storeId: string;
+  moduleKey: string;
+  contracted: boolean;
+  note: string;
+}): Promise<void> {
+  const { error } = await requireClient().rpc('platform_set_store_addon', {
+    p_store_id: input.storeId,
+    p_module_key: input.moduleKey,
+    p_contracted: input.contracted,
+    p_note: input.note.trim(),
+  });
+  if (error) throw new Error(friendlyPlatformError(error));
+}
+
+export async function adjustSubscriptionEnd(input: {
+  storeId: string;
+  newEnd: string;
+  reason: string;
+}): Promise<void> {
+  const { error } = await requireClient().rpc(
+    'platform_adjust_subscription_end', {
+      p_store_id: input.storeId,
+      p_new_end: input.newEnd,
+      p_reason: input.reason.trim(),
+    });
+  if (error) throw new Error(friendlyPlatformError(error));
+}
+
+export async function listSubscriptionRequests(
+  status: 'pendiente' | 'atendida' | 'rechazada' | 'todas' = 'pendiente',
+): Promise<SubscriptionRequest[]> {
+  const { data, error } = await requireClient().rpc(
+    'platform_list_subscription_requests', { p_status: status });
+  if (error) throw new Error(friendlyPlatformError(error));
+  return asRows(data).map(mapSubscriptionRequest);
+}
+
+export async function resolveSubscriptionRequest(input: {
+  requestId: string;
+  status: 'atendida' | 'rechazada';
+  note: string;
+}): Promise<void> {
+  const { error } = await requireClient().rpc(
+    'platform_resolve_subscription_request', {
+      p_request_id: input.requestId,
+      p_status: input.status,
+      p_note: input.note.trim(),
+    });
+  if (error) throw new Error(friendlyPlatformError(error));
+}
+
+/** Suscripción del propio negocio (Planes y módulos del panel). */
+export async function fetchMySubscription(storeId: string):
+  Promise<MySubscription> {
+  const { data, error } = await requireClient().rpc(
+    'get_my_subscription', { p_store_id: storeId });
+  if (error) throw new Error(friendlyPlatformError(error));
+  return mapMySubscription(asRow(data));
+}
+
+export async function requestSubscriptionChange(input: {
+  storeId: string;
+  kind: SubscriptionRequestKind;
+  planId: string | null;
+  moduleKey: string | null;
+  message: string;
+}): Promise<void> {
+  const { error } = await requireClient().rpc(
+    'request_subscription_change', {
+      p_store_id: input.storeId,
+      p_kind: input.kind,
+      p_plan_id: input.planId,
+      p_module_key: input.moduleKey,
+      p_message: input.message.trim(),
+    });
+  if (error) throw new Error(friendlyPlatformError(error));
 }

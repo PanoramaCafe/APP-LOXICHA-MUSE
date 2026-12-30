@@ -17,7 +17,9 @@ import {
   supabasePanelRepository, type StorePanelData,
 } from '../infrastructure/supabaseRepository';
 import { PANEL_MODULES, panelModuleById } from '../modules/registry';
-import { ConfiguracionPanel } from '../modules/configuracion';
+import {
+  ConfiguracionPanel, SubscriptionBanner,
+} from '../modules/configuracion';
 import { PedidosAlarm } from '../modules/pedidos';
 import { nowISO, uid } from '../domain/types';
 import { moduleLabel, moduleShortLabel, type PanelContext, type PanelModuleDef, type PanelTabKey } from '../shared/panel';
@@ -417,6 +419,10 @@ export default function PanelApp({
         </div>
       )}
       <main className="wrap">
+        {isRemote && activeTab !== 'planes' && (
+          <SubscriptionBanner storeId={tenant.id}
+            onOpenPlanes={() => goTab('planes')} />
+        )}
         <ModuleGuard def={activeDef} moduleOn={moduleOn} canDo={canDo}>
           <ActiveModule
             ctx={ctx}

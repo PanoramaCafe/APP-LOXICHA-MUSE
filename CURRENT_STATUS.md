@@ -1484,3 +1484,56 @@ republicar (detalle en `docs/GASTRONOMIA_AVANZADA.md`):
   `alojamiento_eventos_tests.sql` e `install.sql` desde cero en
   verde. Detalle: `docs/ALOJAMIENTO_EVENTOS.md`. Siguiente paso del
   coordinador: revisar, aplicar 020, verificar en real y republicar.
+
+## Bloque G — Administración global SaaS: planes, límites y cobros (29-dic-2026, local)
+
+Construido en local, migración `20261229002100_planes_limites_cobros.sql`
+**sin aplicar**, sin push ni republicar. Detalle y guía para Jordy:
+`docs/PLANES_LIMITES_COBROS.md`.
+
+- **Planes editables por el superadministrador** (`/superadmin` →
+  Planes y precios): crear/editar nombre, descripción, precio mensual,
+  módulos incluidos, límites (sucursales, usuarios, productos/servicios,
+  operaciones por mes; vacío = sin límite), días de prueba y de gracia.
+  Módulos adicionales con precio mensual propio, contratables por
+  establecimiento desde Cobros. Semillas provisionales marcadas
+  (Básico $149, Negocio $349, Pro $699, adicionales $49–$199).
+- **Snapshot de contratación:** editar precios/límites no rompe
+  suscripciones existentes; cada negocio conserva sus condiciones hasta
+  cambiar de plan o renovar (pagar al convertir la prueba o ya vencido).
+  Pagar por adelantado extiende y conserva el precio. Al renovar, si un
+  módulo incluido dejaría de estarlo, el servidor exige confirmación.
+- **Límites en servidor** (triggers/RPC, mensajes en español con cómo
+  ampliar): sucursales, usuarios (invitaciones pendientes cuentan),
+  productos/servicios activos y operaciones del mes; activar/usar
+  módulo no contratado rechazado (agenda/alojamiento/eventos en sus RPC
+  y vistas; productos/servicios/unidades/eventos al crear). Cobertura
+  exacta y hueco honesto (tablas internas sin guarda por módulo) en el
+  documento del bloque.
+- **Vencimiento:** prueba/vigente → gracia configurable (opera con
+  aviso visible en el panel) → suspendida por falta de pago (solo
+  lectura en escrituras principales + tienda pública oculta, sin borrar
+  datos). Al registrar el pago se reactiva. Estado derivado de fechas,
+  sin cron.
+- **Cobros sin pasarela:** superadmin registra pago recibido (monto,
+  efectivo/transferencia/otro, fecha, meses, nota), folio interno
+  `SUS-000001`, extiende vencimiento. Panel Cobros: por vencer/vencidas
+  con filtros, ingresos por mes, historial por negocio y reciente,
+  recordatorio WhatsApp prellenado, ajuste de vencimiento con motivo y
+  solicitudes de ampliación. El negocio ve plan, módulos, límites/uso,
+  vencimiento, recibos y solicita ampliación sin fingir pago en línea.
+- **Grandfathering:** al aplicar 021 todo establecimiento queda con al
+  menos 30 días vigentes/prueba, límites ≥ uso actual y módulos
+  activados incluidos; módulos de giro dejan de figurar como
+  adicionales cobrados. Panorama Café no queda bloqueado.
+- Seguridad: precios/contrataciones/pagos solo por RPC superadmin
+  auditadas; negocio solo lee lo suyo; superadmin sin acceso a datos
+  privados; RLS deny-by-default en pagos/solicitudes; demo etiquetada;
+  sin migración la app avisa en español. `install.sql` regenerado
+  00100–02100.
+- Verificado en local: 274/274 unitarias (18 archivos), SQL embebido
+  001–021 + `planes_limites_cobros_tests.sql` e `install.sql` desde
+  cero, `tsc -b`, lint 0 errores (1 aviso previo), build base
+  `/APP-LOXICHA-MUSE/`. Siguiente paso del coordinador: revisar, aplicar
+  021 tras la 020, republicar, Jordy pone precios reales y cobra el
+  primer mes; verificar en real. Siguiente bloque: H.

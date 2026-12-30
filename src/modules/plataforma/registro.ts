@@ -241,6 +241,9 @@ export interface PlatformStore {
   planId: string | null;
   planName: string | null;
   subscriptionStatus: string | null;
+  subscriptionState: string | null;
+  periodEnd: string | null;
+  ownerPhone: string | null;
   ownerEmail: string | null;
   ownerName: string;
   hasOwner: boolean;
@@ -268,6 +271,16 @@ export const AUDIT_LABELS: Record<string, string> = {
   platform_store_suspend: 'Establecimiento suspendido',
   platform_store_plan_change: 'Plan cambiado',
   platform_owner_invitation_reissue: 'Nuevo enlace de propietario',
+  platform_plan_create: 'Plan creado',
+  platform_plan_update: 'Plan o precio editado',
+  platform_module_addon_update: 'Precio de módulo adicional editado',
+  platform_subscription_payment: 'Pago de suscripción registrado',
+  platform_addon_contract: 'Módulo adicional contratado',
+  platform_addon_remove: 'Módulo adicional retirado',
+  platform_subscription_adjust_end: 'Vencimiento ajustado',
+  subscription_request_create: 'Solicitud de ampliación recibida',
+  platform_subscription_request_resolve: 'Solicitud de ampliación atendida',
+  subscription_grandfathering: 'Suscripción protegida al activar planes',
 };
 
 type Row = Record<string, unknown>;
@@ -375,6 +388,9 @@ export function mapPlatformStore(row: Row): PlatformStore {
     planId: strOrNull(row.plan_id),
     planName: strOrNull(row.plan_name),
     subscriptionStatus: strOrNull(row.subscription_status),
+    subscriptionState: strOrNull(row.subscription_state),
+    periodEnd: strOrNull(row.current_period_end),
+    ownerPhone: strOrNull(row.owner_phone),
     ownerEmail: strOrNull(row.owner_email),
     ownerName: str(row.owner_name),
     hasOwner: bool(row.has_owner),
@@ -400,13 +416,18 @@ export function mapAuditEntry(row: Row): PlatformAuditEntry {
 /** Errores de las RPC: ya vienen en español; se conservan los accionables. */
 export function friendlyPlatformError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
+  // Bloque G (migración 021): planes, límites y cobros.
+  if (/platform_list_plans|platform_save_plan|platform_save_module_addon|platform_list_subscriptions|platform_billing_overview|platform_list_subscription|platform_record_subscription|platform_set_store_addon|platform_adjust_subscription|platform_resolve_subscription|get_my_subscription|request_subscription_change|subscription_payments|subscription_requests/i.test(message)
+      && /does not exist|schema cache|relation|function/i.test(message)) {
+    return 'Planes y cobros aún no están activados en el servidor (falta aplicar la migración 021). No se guardó nada; inténtalo más tarde.';
+  }
   if (/submit_business_registration|platform_|get_business_registration|does not exist|schema cache|relation|business_registration_requests|business_sectors/i.test(message)) {
     return 'Esta función aún no está activada en el servidor (falta aplicar la migración 016). No se guardó nada; inténtalo más tarde.';
   }
   if (/fetch|network|failed/i.test(message)) {
     return 'No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.';
   }
-  if (/solicitud|negocio|correo|teléfono|giro|folio|superadministrador|plan|identificador|motivo|propietario|establecimiento|clave de envío|sesión/i.test(message)) {
+  if (/solicitud|negocio|correo|teléfono|giro|folio|superadministrador|plan|identificador|motivo|propietario|establecimiento|clave de envío|sesión|suscripción|módulo|límite|pago|venc/i.test(message)) {
     return message;
   }
   return 'No se pudo completar la acción. Inténtalo de nuevo.';
@@ -454,6 +475,8 @@ export const DEMO_STORES: PlatformStore[] = [
     municipality: 'San Agustín Loxicha', locality: null,
     isActive: true, isPublic: true, createdAt: '2026-12-28T15:00:00.000Z',
     planId: 'basico', planName: 'Básico', subscriptionStatus: 'trial',
+    subscriptionState: 'prueba', periodEnd: '2027-01-27T15:00:00.000Z',
+    ownerPhone: '9511112233',
     ownerEmail: 'propietario@ejemplo.local', ownerName: 'Propietario (ejemplo)',
     hasOwner: true, pendingOwnerEmail: null,
     hasPendingOwnerInvitation: false, memberCount: 1,

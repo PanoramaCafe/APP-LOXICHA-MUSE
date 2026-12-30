@@ -667,3 +667,27 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   `alojamiento_eventos_tests.sql` e `install.sql` desde cero en
   verde, lint 0 errores, build con base `/APP-LOXICHA-MUSE/`.
   Detalle: `docs/ALOJAMIENTO_EVENTOS.md`.
+
+## [2026-12-29] — Bloque G: administración global SaaS (local, sin aplicar)
+
+- Planes editables por el superadministrador con precios/límites/módulos
+  y snapshot de contratación por establecimiento (editar precios no
+  rompe suscripciones existentes; aplica al cambiar de plan o renovar).
+  Módulos adicionales contratables con precio mensual propio.
+- Límites aplicados en servidor (sucursales, usuarios/invitaciones,
+  productos/servicios, operaciones por mes) y módulo no contratado
+  rechazado, con mensajes en español. Gracia configurable y suspensión
+  por falta de pago: solo lectura + tienda pública oculta, sin borrar
+  datos; pago registrado reactiva. Grandfathering al aplicar: ≥30 días
+  vigentes y límites ≥ uso actual para todo establecimiento existente.
+- Cobros de suscripción sin pasarela: registro administrativo con folio
+  interno, panel Cobros (por vencer/vencidas, ingresos por mes,
+  historial, recordatorio WhatsApp manual, solicitudes de ampliación)
+  y vista del negocio con uso, vencimiento, recibos y solicitud de
+  ampliación. Migración `20261229002100_planes_limites_cobros.sql` e
+  `install.sql` regenerado 00100–02100, **sin aplicar**, sin push ni
+  republicar. Detalle: `docs/PLANES_LIMITES_COBROS.md`.
+- Verificado en local: 274/274 unitarias (18 archivos), SQL embebido
+  001–021 + `planes_limites_cobros_tests.sql` e `install.sql` desde
+  cero, `tsc -b`, lint 0 errores (1 aviso previo), build base
+  `/APP-LOXICHA-MUSE/`.

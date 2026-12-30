@@ -522,3 +522,21 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   display: flex; flex-direction: column; gap: var(--e2);
 }
 .variant-chooser button { min-height: var(--toque); }
+
+/* Bloque G: uso contra límites del plan (panel del negocio) */
+.usage-list { display: grid; gap: var(--e2); margin: var(--e3) 0; }
+.usage-row {
+  display: grid; grid-template-columns: 1fr auto; gap: var(--e2);
+  font-size: var(--texto-sm); color: var(--tinta-suave);
+}
+.usage-bar {
+  grid-column: 1 / -1; display: block; height: 6px;
+  background: var(--cafe-100); border-radius: var(--radio-pill);
+  overflow: hidden;
+}
+.usage-bar > span {
+  display: block; height: 100%; background: var(--cafe-600);
+  border-radius: var(--radio-pill);
+}
+.usage-bar > span.full { background: var(--rojo); }
+.subscription-banner { margin-bottom: var(--e3); }
