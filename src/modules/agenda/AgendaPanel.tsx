@@ -8,7 +8,8 @@ import type { PanelContext as Ctx } from '../../shared/panel';
 import { fmtDate, money } from '../../shared/panel';
 import { audit } from '../../application/services';
 import {
-  OCCUPYING_STATUSES, addDaysKey, appointmentBusinessLabel,
+  OCCUPYING_STATUSES, addDaysKey, agendaChecklist,
+  appointmentBusinessLabel,
   appointmentStatusBadge, availableSlots, canRegisterAppointmentPayment,
   localDateKey, nextAppointmentAction, normalizePhone10,
   validateAppointmentRequest,
@@ -21,7 +22,8 @@ import {
 } from '../../domain/types';
 import { scoped } from '../../infrastructure/repository';
 import {
-  AgendaProfessionals, AgendaRules, AgendaServices, type AgendaData,
+  AgendaArranque, AgendaChecklistCard, AgendaProfessionals,
+  AgendaRules, AgendaServices, type AgendaData,
 } from './AgendaConfig';
 import {
   PAY_METHOD_LABEL, dateKeyOfIso, fmtAppointmentDay, fmtAppointmentWhen,
@@ -121,6 +123,11 @@ export function AgendaPanel({ ctx }: { ctx: Ctx }) {
     return dateKeyOfIso(a.startsAt) === localDateKey(new Date())
       && op && OCCUPYING_STATUSES.has(op.status);
   }).length;
+
+  const checklist = agendaChecklist({
+    tenant, settings: data.settings, services: data.services,
+    professionals: data.professionals, schedules: data.schedules,
+  });
 
   // ---------------------------------------------------------- acciones ----
   const transitionDemo = (
@@ -665,17 +672,27 @@ export function AgendaPanel({ ctx }: { ctx: Ctx }) {
       </nav>
 
       {section === 'servicios' && (
-        <AgendaServices ctx={ctx} data={data} canConfig={canConfig} />
+        <>
+          {data.services.length === 0 && canConfig && (
+            <AgendaArranque ctx={ctx} data={data} />
+          )}
+          <AgendaServices ctx={ctx} data={data} canConfig={canConfig} />
+        </>
       )}
       {section === 'profesionales' && (
         <AgendaProfessionals ctx={ctx} data={data} canConfig={canConfig} />
       )}
       {section === 'reglas' && (
-        <AgendaRules ctx={ctx} data={data} canConfig={canConfig} />
+        <AgendaRules ctx={ctx} data={data} canConfig={canConfig}
+          onGoSection={setSection} />
       )}
 
       {section === 'citas' && (
         <>
+          {!checklist.ready && (
+            <AgendaChecklistCard ctx={ctx} data={data}
+              onGoSection={setSection} />
+          )}
           {newRequests.length > 0 && (
             <p className="notice warn" role="alert">
               Tienes {newRequests.length} cita(s) en línea por aceptar.

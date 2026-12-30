@@ -148,3 +148,27 @@ configurada por el negocio.
 - Sin pasarela de pago: cobro al atender por el negocio.
 - La disponibilidad depende de los horarios que capture el dueño.
 - Alarma solo con el panel abierto y sonido activado por toque.
+
+## Actualización 30-dic-2026 — arranque guiado y plantillas buscables
+
+Tras el reporte de «Integra+» (consultorio que no podía agendar y
+mostraba insignias de comida), el arranque de agenda quedó guiado de
+principio a fin. Detalle en `docs/PERFIL_POR_GIRO.md`.
+
+- Checklist visible en Agenda (primera pantalla de citas si aún no se
+  puede agendar) y tarjeta en Resumen, con botón directo a cada paso:
+  servicios con precio, profesional, horario, asignación, reglas,
+  publicar tienda y activar citas en línea.
+- Tienda publicada sin poder agendar: explicación accionable al dueño
+  con el paso que falta, no callejón sin salida.
+- Con servicios + profesional + horario + asignación, un toque explícito
+  publica (si falta) y activa citas en línea con las reglas guardadas o
+  las sencillas por defecto. Nunca se enciende solo.
+- Plantillas buscables con sinónimos (odontología/dentista/dental,
+  peluquería…): Odontología / dentista, consultorio general, barbería,
+  salón de belleza, taller, veterinaria y asesoría; recomendada según
+  giro arriba y también en Servicios cuando aún no hay ninguno. Todo en
+  $0/no disponible hasta precio real. Sin expediente clínico.
+- Un giro de citas ya no muestra pedidos/pick up/comer dentro en tienda
+  ni panel salvo activación mixta explícita (migración 024, sin
+  aplicar).

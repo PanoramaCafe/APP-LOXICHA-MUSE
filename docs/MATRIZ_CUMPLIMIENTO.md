@@ -253,3 +253,17 @@ Detalle: `docs/ALOJAMIENTO_EVENTOS.md`.
   privilegio + índices, sin aplicar; superficie anon congelada por
   prueba SQL. Guía de lanzamiento para Jordy en
   `docs/LANZAMIENTO_PARA_JORDY.md`.
+
+## Perfil por giro (30-dic-2026, local sin aplicar)
+
+- Multisectorial (§1) y registro/agenda: cada giro nace y se muestra
+  con su capacidad (comida pedidos, comercio catálogo/recoger-envío,
+  citas sin pedidos ni entregas, alojamiento reservaciones,
+  entretenimiento boletos); giro nuevo Odontología/dentista; negocio
+  mixto solo con activación avanzada explícita. Corrección segura de
+  existentes mal configurados en migración 024 (criterio exacto en
+  `docs/PERFIL_POR_GIRO.md`), sin aplicar todavía.
+- Agenda: asistente de arranque visible con botones por paso,
+  activación en un toque y plantillas buscables por sinónimos en
+  $0/no disponibles. Pendiente: aplicar 024, republicar y validar
+  Integra+ agendable con datos reales de Jordy.

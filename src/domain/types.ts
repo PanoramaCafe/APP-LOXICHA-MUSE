@@ -18,6 +18,11 @@ export interface Tenant {
   /** Entrega de pedidos de clientes (migración 011, docs/FLUJO_PEDIDO_CLIENTE.md). */
   offersDelivery?: boolean; deliveryFee?: number; deliveryMinimum?: number;
   deliveryZones?: string; offersPickup?: boolean; offersDineIn?: boolean;
+  /** Capacidades extra activadas conscientemente por un negocio mixto
+   * (ej. un consultorio que también vende productos: ['pedidos']).
+   * undefined = migración 024 sin aplicar; [] = solo su giro.
+   * Ver src/domain/sectorProfile.ts. */
+  extraCapabilities?: string[];
   prepTimeMinutes?: number | null;
   contactPhone?: string; contactWhatsapp?: string;
   /** Fotos de la vista cliente (migración 014): URL https o referencia

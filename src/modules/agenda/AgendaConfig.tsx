@@ -8,9 +8,10 @@ import type { PanelContext as Ctx } from '../../shared/panel';
 import { money } from '../../shared/panel';
 import { audit } from '../../application/services';
 import {
-  AGENDA_TEMPLATES, DEFAULT_AGENDA_SETTINGS, WEEKDAY_LABELS,
-  agendaChecklist, validateAgendaSettings, validateScheduleInput,
-  validateServiceInput,
+  DEFAULT_AGENDA_SETTINGS, WEEKDAY_LABELS, agendaChecklist,
+  agendaTemplateById, recommendedAgendaTemplates,
+  searchAgendaTemplates, validateAgendaSettings,
+  validateScheduleInput, validateServiceInput,
 } from '../../domain/agenda';
 import {
   uid, type AgendaSettings, type AppointmentService, type Professional,
@@ -45,8 +46,12 @@ function ServicePhoto({ service }: { service: AppointmentService }) {
   return <img className="agenda-service-photo" src={src} alt="" loading="lazy" decoding="async" />;
 }
 
-export function AgendaChecklistCard({ ctx, data }: {
+export type AgendaSectionTarget =
+  | 'servicios' | 'profesionales' | 'reglas';
+
+export function AgendaChecklistCard({ ctx, data, onGoSection }: {
   ctx: Ctx; data: AgendaData;
+  onGoSection?: (section: AgendaSectionTarget) => void;
 }) {
   const checklist = agendaChecklist({
     tenant: ctx.tenant,
@@ -55,12 +60,60 @@ export function AgendaChecklistCard({ ctx, data }: {
     professionals: data.professionals,
     schedules: data.schedules,
   });
+  const canConfig = ctx.canDo('agenda.configurar');
+  const needsPublish = !ctx.tenant.isPublic;
+  const canPublish = ctx.canDo('configuracion.editar');
+  const goItem = (target: string) => {
+    if (target === 'configuracion') ctx.onNavigate?.('configuracion');
+    else onGoSection?.(target as AgendaSectionTarget);
+  };
+  // Un toque final, con consentimiento explícito: publica la tienda si
+  // falta y enciende las citas en línea con las reglas ya guardadas o
+  // las sencillas por defecto. Nunca se enciende solo.
+  const activateOnline = () => {
+    const rules = data.settings ?? {
+      tenantId: ctx.tenant.id, ...DEFAULT_AGENDA_SETTINGS,
+    };
+    if (ctx.runRemote) {
+      void ctx.runRemote(async () => {
+        if (needsPublish) {
+          await updateStore(ctx.tenant.id, { is_public: true });
+        }
+        await saveAgendaSettings({
+          storeId: ctx.tenant.id,
+          acceptsOnlineAppointments: true,
+          minNoticeMinutes: rules.minNoticeMinutes,
+          horizonDays: rules.horizonDays,
+          cancelNoticeMinutes: rules.cancelNoticeMinutes,
+        });
+      }, 'Listo: tu tienda ya acepta citas en línea. Pruébala como cliente desde el marketplace.');
+      return;
+    }
+    ctx.mutate((d) => {
+      const tenant = d.tenants.find((t) => t.id === ctx.tenant.id);
+      if (tenant) tenant.isPublic = true;
+      const list = (d.agendaSettings ??= []);
+      const existing = list.find((s) => s.tenantId === ctx.tenant.id);
+      if (existing) existing.acceptsOnlineAppointments = true;
+      else list.push({ ...rules, acceptsOnlineAppointments: true });
+      audit(d, ctx.tenant.id, ctx.userId, 'agenda.en-linea',
+        'Citas en línea activadas (demostración)');
+    });
+    ctx.notify('Listo (demostración): citas en línea activadas.');
+  };
   return (
     <section className="card" aria-label="Checklist de publicación de agenda">
       <h3>Para recibir citas en línea</h3>
-      {checklist.ready
-        ? <p className="notice ok">Tu agenda ya se puede agendar desde tu tienda pública.</p>
-        : <p className="page-intro">Completa estos pasos con tus datos reales. Nada se publica hasta que tú lo enciendas.</p>}
+      {checklist.ready ? (
+        <p className="notice ok">Tu agenda ya se puede agendar desde tu tienda pública.</p>
+      ) : (
+        <p className="page-intro">
+          {ctx.tenant.isPublic
+            ? 'Tu tienda ya se ve en el marketplace, pero todavía no se puede agendar: completa el paso que falta y enciende las citas en línea. '
+            : 'Todavía no se puede agendar en línea: completa estos pasos con tus datos reales. '}
+          Nada se publica hasta que tú lo enciendas.
+        </p>
+      )}
       <ul className="agenda-checklist">
         {checklist.items.map((item) => (
           <li key={item.id}>
@@ -70,20 +123,43 @@ export function AgendaChecklistCard({ ctx, data }: {
             <span>
               <strong>{item.label}</strong>
               <br /><span className="cita-meta">{item.help}</span>
+              {item.status === 'pendiente' && (
+                <>
+                  <br />
+                  <button type="button"
+                    onClick={() => goItem(item.target)}>
+                    {item.actionLabel}
+                  </button>
+                </>
+              )}
             </span>
           </li>
         ))}
       </ul>
-      {!ctx.tenant.isPublic && ctx.onNavigate && (
-        <button type="button" onClick={() => ctx.onNavigate?.('configuracion')}>
-          Ir a Configuración
+      {checklist.canActivateOnline && canConfig
+        && (!needsPublish || canPublish) && (
+        <button type="button" className="primary"
+          onClick={activateOnline}>
+          {needsPublish
+            ? 'Publicar mi tienda y activar citas en línea'
+            : 'Activar citas en línea ahora'}
         </button>
+      )}
+      {checklist.canActivateOnline && needsPublish && !canPublish && (
+        <p className="notice info">
+          Solo falta publicar la tienda y encender las citas: eso lo hace
+          la persona propietaria en Configuración y en Reglas.
+        </p>
       )}
     </section>
   );
 }
-
 export function AgendaArranque({ ctx, data }: { ctx: Ctx; data: AgendaData }) {
+  const [query, setQuery] = useState('');
+  const recommended = recommendedAgendaTemplates(ctx.tenant.sector);
+  const found = searchAgendaTemplates(query);
+  const templates = recommended.filter(
+    (t) => found.some((f) => f.id === t.id));
   const apply = (templateId: string, label: string) => {
     if (ctx.runRemote) {
       void ctx.runRemote(
@@ -92,7 +168,7 @@ export function AgendaArranque({ ctx, data }: { ctx: Ctx; data: AgendaData }) {
       );
       return;
     }
-    const template = AGENDA_TEMPLATES.find((t) => t.id === templateId);
+    const template = agendaTemplateById(templateId);
     if (!template) return;
     ctx.mutate((d) => {
       const existing = new Set((d.appointmentServices ?? [])
@@ -123,10 +199,25 @@ export function AgendaArranque({ ctx, data }: { ctx: Ctx; data: AgendaData }) {
         {data.services.length > 0
           && ' Si ya tienes servicios, solo se agregan los que falten.'}
       </p>
+      <label>Buscar plantilla
+        <input type="search" value={query}
+          placeholder="Ej. odontología, dentista, barbería, taller…"
+          onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      {templates.length === 0 && (
+        <p className="notice info">
+          Ninguna plantilla coincide con «{query}». Prueba con
+          odontología, consultorio, barbería, salón o taller, o crea tu
+          servicio a mano en Servicios.
+        </p>
+      )}
       <div className="agenda-templates">
-        {AGENDA_TEMPLATES.map((template) => (
+        {templates.map((template, index) => (
           <div className="card" key={template.id}>
             <strong>{template.label}</strong>
+            {index === 0 && !query && (
+              <span className="badge ok"> Recomendada para tu giro</span>
+            )}
             <p className="cita-meta">{template.description}</p>
             <p className="cita-meta">
               {template.services.map((s) => s.name).join(' · ')}
@@ -235,7 +326,7 @@ export function AgendaServices({ ctx, data, canConfig }: {
         aparecen como comida ni entran a un carrito.
       </p>
       {services.length === 0 && (
-        <p className="notice info">Todavía no tienes servicios. Crea el primero o usa una plantilla en «Reglas y arranque».</p>
+        <p className="notice info">Todavía no tienes servicios. Usa una plantilla de arriba (ej. Odontología / dentista) o crea el primero abajo.</p>
       )}
       {services.map((service) => (
         <article className="cita-card" key={service.id}>
@@ -732,8 +823,9 @@ export function AgendaProfessionals({ ctx, data, canConfig }: {
   );
 }
 
-export function AgendaRules({ ctx, data, canConfig }: {
+export function AgendaRules({ ctx, data, canConfig, onGoSection }: {
   ctx: Ctx; data: AgendaData; canConfig: boolean;
+  onGoSection?: (section: AgendaSectionTarget) => void;
 }) {
   const current = data.settings ?? {
     tenantId: ctx.tenant.id, ...DEFAULT_AGENDA_SETTINGS,
@@ -804,7 +896,7 @@ export function AgendaRules({ ctx, data, canConfig }: {
 
   return (
     <section aria-label="Reglas de la agenda">
-      <AgendaChecklistCard ctx={ctx} data={data} />
+      <AgendaChecklistCard ctx={ctx} data={data} onGoSection={onGoSection} />
       {canConfig && <AgendaArranque ctx={ctx} data={data} />}
       <form className="card form" aria-label="Reglas de citas"
         onSubmit={(e) => { e.preventDefault(); save(); }}>

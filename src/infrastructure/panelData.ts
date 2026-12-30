@@ -10,6 +10,9 @@ import type { StorePanelData } from './supabaseRepository';
 import {
   normalizeOpeningHours, normalizeOpenOverride,
 } from '../domain/openingHours';
+import {
+  normalizeExtraCapabilities, sectorProfile,
+} from '../domain/sectorProfile';
 
 export type PanelDataSource = 'supabase' | 'demo';
 
@@ -240,7 +243,13 @@ export function mapStorePanelToDb(
       deliveryFee: num(store.delivery_fee),
       deliveryMinimum: num(store.delivery_minimum),
       deliveryZones: store.delivery_zones ?? '',
-      offersPickup: store.offers_pickup ?? true,
+      // Sin columna: defecto de su giro (pick up solo comida/comercio).
+      offersPickup: store.offers_pickup
+        ?? sectorProfile(store.sector).defaults.offersPickup,
+      // undefined = migración 024 sin aplicar (no se manda al guardar).
+      extraCapabilities: store.extra_capabilities === undefined
+        ? undefined
+        : normalizeExtraCapabilities(store.extra_capabilities),
       offersDineIn: store.offers_dine_in ?? false,
       prepTimeMinutes: store.prep_time_minutes ?? null,
       contactPhone: store.contact_phone ?? '',

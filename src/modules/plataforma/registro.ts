@@ -4,31 +4,20 @@
 // antes de enviar y arma los mensajes de WhatsApp (manuales, sin fingir
 // envío de correo: no hay proveedor conectado).
 
+import { SECTOR_OPTIONS } from '../../domain/sectorProfile';
+
 export interface BusinessSector {
   key: string;
   label: string;
   group: string;
 }
 
-/** Catálogo de giros (espejo de public.business_sectors, migración 016). */
-export const BUSINESS_SECTORS: BusinessSector[] = [
-  { key: 'cafeteria', label: 'Cafetería', group: 'Comida' },
-  { key: 'restaurante', label: 'Restaurante', group: 'Comida' },
-  { key: 'comida', label: 'Comida / antojitos', group: 'Comida' },
-  { key: 'bar', label: 'Bar', group: 'Comida' },
-  { key: 'abarrotes', label: 'Abarrotes', group: 'Tiendas y comercio' },
-  { key: 'tienda', label: 'Tienda / comercio', group: 'Tiendas y comercio' },
-  { key: 'papeleria', label: 'Papelería', group: 'Tiendas y comercio' },
-  { key: 'ropa', label: 'Ropa', group: 'Tiendas y comercio' },
-  { key: 'servicios', label: 'Servicios / taller', group: 'Servicios' },
-  { key: 'consultorio', label: 'Consultorio / dentista', group: 'Salud y belleza' },
-  { key: 'barberia', label: 'Barbería', group: 'Salud y belleza' },
-  { key: 'salon', label: 'Salón de belleza', group: 'Salud y belleza' },
-  { key: 'hotel', label: 'Hotel / hospedaje', group: 'Alojamiento' },
-  { key: 'cabanas', label: 'Cabañas', group: 'Alojamiento' },
-  { key: 'entretenimiento', label: 'Entretenimiento / eventos', group: 'Entretenimiento' },
-  { key: 'otro', label: 'Otro giro', group: 'Otro' },
-];
+/**
+ * Catálogo de giros (espejo de public.business_sectors). La lista vive
+ * en domain/sectorProfile.ts, junto a capacidades y valores por giro.
+ */
+export const BUSINESS_SECTORS: BusinessSector[] = SECTOR_OPTIONS;
+
 
 export const sectorLabel = (key: string): string =>
   BUSINESS_SECTORS.find((s) => s.key === key)?.label ?? key;
@@ -140,9 +129,9 @@ export function acceptedWhatsAppMessage(input: {
 }): string {
   const hello = `Hola ${input.ownerName}, tu negocio «${input.storeName}» ya quedó registrado en APP RESTAURANTE.`;
   if (input.invitationLink) {
-    return `${hello} Para entrar como propietario, crea tu cuenta con tu correo desde este enlace de un solo uso: ${input.invitationLink} Al entrar te guiamos para crear tu menú o catálogo paso a paso.`;
+    return `${hello} Para entrar como propietario, crea tu cuenta con tu correo desde este enlace de un solo uso: ${input.invitationLink} Al entrar te guiamos paso a paso según tu giro: menú o catálogo, servicios y citas, reservaciones o boletos.`;
   }
-  return `${hello} Ya puedes entrar con tu correo de siempre desde «Soy negocio» en la app; te guiamos para crear tu menú o catálogo paso a paso.`;
+  return `${hello} Ya puedes entrar con tu correo de siempre desde «Soy negocio» en la app; te guiamos paso a paso según tu giro.`;
 }
 
 export function rejectedWhatsAppMessage(input: {

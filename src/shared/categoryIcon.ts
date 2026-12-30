@@ -40,6 +40,6 @@ export function iconForSector(sector: string | null | undefined): string {
       || text.includes('alojamiento')) return 'alojamiento';
   if (text.includes('entretenimiento') || text.includes('evento')) return 'eventos';
   if (text.includes('salon') || text.includes('barberia')) return 'personal';
-  if (text.includes('consultorio') || text.includes('salud')) return 'ok';
+  if (text.includes('consultorio') || text.includes('odontologia') || text.includes('salud')) return 'ok';
   return 'productos';
 }

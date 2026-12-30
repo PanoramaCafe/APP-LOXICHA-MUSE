@@ -6,19 +6,20 @@
 // Alcance administrativo: servicios, profesionales, horarios y citas.
 // SIN expediente clínico, diagnósticos ni datos sensibles de salud: la
 // nota del cliente y la nota privada son administrativas y cortas.
-import { normalizeSector } from '../shared/catalogLabels';
+import { isAppointmentGroup } from './sectorProfile';
 import type {
   AgendaSettings, Appointment, AppointmentService, Professional,
   ProfessionalBlock, ProfessionalSchedule, PublicPaymentMethod, Tenant,
 } from './types';
 
-/** Giros que nacen con agenda (registro de negocios, migración 016). */
+/** Giros que nacen con agenda (perfil por giro, sectorProfile.ts).
+ * Entretenimiento NO va aquí: su acción principal es boletos. */
 export const AGENDA_SECTORS: ReadonlySet<string> = new Set([
-  'servicios', 'consultorio', 'barberia', 'salon', 'entretenimiento',
+  'servicios', 'odontologia', 'consultorio', 'barberia', 'salon',
 ]);
 
 export const isAgendaSector = (sector: string): boolean =>
-  AGENDA_SECTORS.has(normalizeSector(sector));
+  isAppointmentGroup(sector);
 
 export const WEEKDAY_LABELS: Record<number, string> = {
   1: 'Lunes', 2: 'Martes', 3: 'Miércoles', 4: 'Jueves',
@@ -423,6 +424,8 @@ export interface AgendaTemplate {
   label: string;
   description: string;
   sectorHint: string;
+  /** Sinónimos con los que el dueño busca («odontología», «dentista»). */
+  keywords: string[];
   services: AgendaTemplateService[];
 }
 
@@ -433,10 +436,39 @@ export interface AgendaTemplate {
  */
 export const AGENDA_TEMPLATES: AgendaTemplate[] = [
   {
+    id: 'odontologia',
+    label: 'Odontología / dentista',
+    description: 'Citas dentales administrativas de ejemplo. Sin expediente clínico.',
+    sectorHint: 'odontologia',
+    keywords: ['odontologia', 'dentista', 'dental', 'dientes',
+      'consultorio dental', 'limpieza dental'],
+    services: [
+      { name: 'Consulta / valoración dental', description: 'Primera valoración administrativa.', durationMinutes: 30 },
+      { name: 'Limpieza dental', description: 'Cita de limpieza programada.', durationMinutes: 45 },
+      { name: 'Revisión / valoración de seguimiento', description: 'Cita de revisión programada.', durationMinutes: 30 },
+      { name: 'Tratamiento programado', description: 'Cita de tratamiento ya acordado con el negocio.', durationMinutes: 60 },
+      { name: 'Urgencia (valoración)', description: 'Valoración el mismo día según disponibilidad.', durationMinutes: 30 },
+    ],
+  },
+  {
+    id: 'consultorio-general',
+    label: 'Consultorio general / médico',
+    description: 'Citas administrativas de ejemplo. Sin expediente clínico.',
+    sectorHint: 'odontologia',
+    keywords: ['consultorio', 'medico', 'doctor', 'consulta general', 'salud'],
+    services: [
+      { name: 'Consulta general', description: 'Cita de consulta programada.', durationMinutes: 30 },
+      { name: 'Revisión de seguimiento', description: 'Cita de revisión programada.', durationMinutes: 20 },
+      { name: 'Valoración', description: 'Primera valoración administrativa.', durationMinutes: 30 },
+      { name: 'Urgencia (valoración)', description: 'Valoración el mismo día según disponibilidad.', durationMinutes: 30 },
+    ],
+  },
+  {
     id: 'barberia',
     label: 'Barbería',
     description: 'Cortes, barba y combos con duraciones típicas de ejemplo.',
     sectorHint: 'barberia',
+    keywords: ['barberia', 'barbero', 'corte', 'peluqueria', 'barba'],
     services: [
       { name: 'Corte de cabello', description: 'Corte clásico o degradado.', durationMinutes: 30 },
       { name: 'Arreglo de barba', description: 'Perfilado y arreglo de barba.', durationMinutes: 20 },
@@ -449,6 +481,7 @@ export const AGENDA_TEMPLATES: AgendaTemplate[] = [
     label: 'Salón de belleza',
     description: 'Corte, color, uñas y tratamientos de ejemplo.',
     sectorHint: 'salon',
+    keywords: ['salon', 'belleza', 'estetica', 'peluqueria', 'unas', 'tinte', 'peinado'],
     services: [
       { name: 'Corte de cabello', description: 'Corte y peinado sencillo.', durationMinutes: 45 },
       { name: 'Tinte / color', description: 'Aplicación de color.', durationMinutes: 90 },
@@ -458,22 +491,11 @@ export const AGENDA_TEMPLATES: AgendaTemplate[] = [
     ],
   },
   {
-    id: 'consultorio',
-    label: 'Dentista / consultorio (administrativo)',
-    description: 'Citas administrativas de ejemplo. Sin expediente clínico.',
-    sectorHint: 'consultorio',
-    services: [
-      { name: 'Consulta / valoración', description: 'Primera valoración administrativa.', durationMinutes: 30 },
-      { name: 'Limpieza dental', description: 'Cita de limpieza programada.', durationMinutes: 45 },
-      { name: 'Revisión de seguimiento', description: 'Cita de revisión programada.', durationMinutes: 30 },
-      { name: 'Urgencia (valoración)', description: 'Valoración el mismo día según disponibilidad.', durationMinutes: 30 },
-    ],
-  },
-  {
     id: 'taller',
     label: 'Taller / servicios',
     description: 'Diagnóstico y servicios por cita de ejemplo.',
     sectorHint: 'servicios',
+    keywords: ['taller', 'mecanico', 'reparacion', 'diagnostico', 'servicios'],
     services: [
       { name: 'Diagnóstico / revisión', description: 'Revisión y presupuesto.', durationMinutes: 60 },
       { name: 'Servicio menor', description: 'Trabajo sencillo programado.', durationMinutes: 60 },
@@ -481,24 +503,104 @@ export const AGENDA_TEMPLATES: AgendaTemplate[] = [
       { name: 'Entrega / recogida', description: 'Cita para entregar o recoger.', durationMinutes: 15 },
     ],
   },
+  {
+    id: 'veterinaria',
+    label: 'Veterinaria',
+    description: 'Citas administrativas de ejemplo para mascotas y animales.',
+    sectorHint: 'servicios',
+    keywords: ['veterinaria', 'veterinario', 'mascotas', 'animales'],
+    services: [
+      { name: 'Consulta veterinaria', description: 'Cita de consulta programada.', durationMinutes: 30 },
+      { name: 'Vacunación programada', description: 'Cita de vacunación acordada con el negocio.', durationMinutes: 20 },
+      { name: 'Revisión de seguimiento', description: 'Cita de revisión programada.', durationMinutes: 20 },
+      { name: 'Baño / estética', description: 'Cita de baño o estética programada.', durationMinutes: 60 },
+    ],
+  },
+  {
+    id: 'asesoria',
+    label: 'Asesoría / servicios profesionales',
+    description: 'Sesiones de asesoría por cita de ejemplo.',
+    sectorHint: 'servicios',
+    keywords: ['asesoria', 'consultoria', 'profesional', 'tramites', 'despacho'],
+    services: [
+      { name: 'Primera asesoría', description: 'Sesión inicial de asesoría.', durationMinutes: 60 },
+      { name: 'Sesión de seguimiento', description: 'Sesión de seguimiento programada.', durationMinutes: 45 },
+      { name: 'Revisión de documentos', description: 'Cita para revisar documentos.', durationMinutes: 45 },
+      { name: 'Entrega / firma', description: 'Cita breve de entrega o firma.', durationMinutes: 20 },
+    ],
+  },
 ];
 
 export const agendaTemplateById = (id: string): AgendaTemplate | undefined =>
-  AGENDA_TEMPLATES.find((t) => t.id === id);
+  AGENDA_TEMPLATES.find((t) => t.id === id)
+  // Alias histórico: la plantilla dental se llamaba «consultorio».
+  ?? (id === 'consultorio'
+    ? AGENDA_TEMPLATES.find((t) => t.id === 'odontologia')
+    : undefined);
+
+const normalizeSearch = (value: string): string =>
+  value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/**
+ * Busca plantillas como las nombra el dueño («odontología», «dentista»,
+ * «peluquería»…), sin acentos, en nombre, sinónimos y servicios.
+ */
+export function searchAgendaTemplates(query: string): AgendaTemplate[] {
+  const needle = normalizeSearch(query.trim());
+  if (!needle) return AGENDA_TEMPLATES;
+  return AGENDA_TEMPLATES.filter((template) => normalizeSearch([
+    template.label, template.description, template.sectorHint,
+    ...template.keywords,
+    ...template.services.map((s) => s.name),
+  ].join(' ')).includes(needle));
+}
+
+/**
+ * Plantillas recomendadas para el giro del negocio, primero en el
+ * arranque. Un «consultorio» a secas ve odontología y consultorio
+ * general arriba (Integra+ no encontró la suya).
+ */
+export function recommendedAgendaTemplates(
+  sector: string,
+): AgendaTemplate[] {
+  const key = normalizeSearch(sector.trim()).replace(/[\s-]+/g, '_');
+  const score = (t: AgendaTemplate): number => {
+    if (t.sectorHint === key) return 0;
+    if (key === 'consultorio'
+        && (t.id === 'odontologia' || t.id === 'consultorio-general')) {
+      return 1;
+    }
+    if (key === 'odontologia' && t.id === 'consultorio-general') return 2;
+    return 3;
+  };
+  return [...AGENDA_TEMPLATES].sort((a, b) => score(a) - score(b));
+}
 
 // ------------------------------------------------------------ checklist ----
+
+export type AgendaChecklistTarget =
+  | 'servicios' | 'profesionales' | 'reglas' | 'configuracion';
 
 export interface AgendaChecklistItem {
   id: string;
   label: string;
   help: string;
   status: 'listo' | 'pendiente' | 'opcional';
+  /** Sección del panel donde se resuelve este paso. */
+  target: AgendaChecklistTarget;
+  /** Texto del botón directo a ese paso. */
+  actionLabel: string;
 }
 
 export interface AgendaChecklist {
   items: AgendaChecklistItem[];
   blocking: AgendaChecklistItem[];
   ready: boolean;
+  /**
+   * Todo listo salvo encender las citas en línea: el panel ofrece
+   * activarlo en un toque (nunca se enciende solo sin el dueño).
+   */
+  canActivateOnline: boolean;
 }
 
 /**
@@ -535,18 +637,29 @@ export function agendaChecklist(input: {
           ? 'Tus servicios de ejemplo están en $0: pon tu precio y enciende «Disponible».'
           : pricedOff.length > 0
             ? 'Ya tienen precio: enciende «Disponible» en al menos uno.'
-            : 'Crea tu primer servicio o usa una plantilla de arranque.',
+            : 'Crea tu primer servicio o usa una plantilla de arranque '
+              + '(ej. Odontología / dentista).',
       status: readyServices.length > 0 ? 'listo' : 'pendiente',
+      target: 'servicios', actionLabel: 'Ir a Servicios',
     },
     {
       id: 'profesionales',
-      label: 'Profesional con horario',
+      label: 'Profesional que atiende',
+      help: activeProfessionals.length > 0
+        ? `${activeProfessionals.length} profesional(es) activo(s).`
+        : 'Agrega quién atiende (puedes ser tú); no necesita cuenta.',
+      status: activeProfessionals.length > 0 ? 'listo' : 'pendiente',
+      target: 'profesionales', actionLabel: 'Ir a Profesionales',
+    },
+    {
+      id: 'horario',
+      label: 'Horario semanal del profesional',
       help: withSchedule.length > 0
         ? `${withSchedule.length} profesional(es) con horario semanal.`
-        : activeProfessionals.length > 0
-          ? 'Falta poner el horario semanal de tu profesional.'
-          : 'Agrega quién atiende (puedes ser tú) y su horario.',
+        : 'Enciende los días que trabaja y pon sus horas: sin horario '
+          + 'no hay horas que ofrecer al cliente.',
       status: withSchedule.length > 0 ? 'listo' : 'pendiente',
+      target: 'profesionales', actionLabel: 'Poner horario',
     },
     {
       id: 'asignacion',
@@ -555,6 +668,7 @@ export function agendaChecklist(input: {
         ? 'Al menos un servicio se puede agendar con un profesional.'
         : 'Marca qué servicios realiza cada profesional.',
       status: bookable ? 'listo' : 'pendiente',
+      target: 'profesionales', actionLabel: 'Marcar servicios',
     },
     {
       id: 'reglas',
@@ -562,8 +676,11 @@ export function agendaChecklist(input: {
       help: settings
         ? `Anticipación ${settings.minNoticeMinutes} min · hasta `
           + `${settings.horizonDays} días · pago al atender.`
-        : 'Revisa anticipación, días para agendar y métodos de pago.',
-      status: settings ? 'listo' : 'pendiente',
+        : 'Se usarán reglas sencillas (anticipación 60 min, hasta 30 '
+          + 'días, pago al atender); puedes cambiarlas cuando quieras.',
+      // Las reglas tienen valores sencillos por defecto: no bloquean.
+      status: 'listo',
+      target: 'reglas', actionLabel: 'Revisar reglas',
     },
     {
       id: 'publica',
@@ -572,6 +689,7 @@ export function agendaChecklist(input: {
         ? 'Tu tienda se ve en el marketplace.'
         : 'Activa «Mostrar mi tienda» en Configuración.',
       status: input.tenant.isPublic ? 'listo' : 'pendiente',
+      target: 'configuracion', actionLabel: 'Publicar mi tienda',
     },
     {
       id: 'en-linea',
@@ -581,8 +699,14 @@ export function agendaChecklist(input: {
         : 'Activa «Aceptar citas en línea» cuando estés listo; '
           + 'mientras tanto agendas tú por teléfono o en persona.',
       status: settings?.acceptsOnlineAppointments ? 'listo' : 'pendiente',
+      target: 'reglas', actionLabel: 'Activar citas en línea',
     },
   ];
   const blocking = items.filter((i) => i.status === 'pendiente');
-  return { items, blocking, ready: blocking.length === 0 };
+  return {
+    items, blocking, ready: blocking.length === 0,
+    canActivateOnline: blocking.length > 0
+      && blocking.every((i) => i.id === 'en-linea' || i.id === 'publica')
+      && blocking.some((i) => i.id === 'en-linea'),
+  };
 }

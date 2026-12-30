@@ -1,4 +1,5 @@
-// Etiquetas del catálogo según giro: UN solo lugar decide si la tienda
+// Etiquetas del catálogo según giro (capacidades y valores por giro:
+// src/domain/sectorProfile.ts, fuente única). Aquí solo se decide si la tienda
 // habla de «Menú» (comida) o de «Catálogo» (otros giros). Lo usan el
 // registro del panel, el módulo productos y el marketplace; ningún otro
 // archivo debe dispersar condicionales de giro para esto.

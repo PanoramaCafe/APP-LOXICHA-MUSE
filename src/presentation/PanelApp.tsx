@@ -30,6 +30,9 @@ import { nowISO, uid } from '../domain/types';
 import { moduleLabel, moduleShortLabel, type PanelContext, type PanelModuleDef, type PanelTabKey } from '../shared/panel';
 import { Icon } from '../shared/icons';
 import { friendlyError } from '../shared/friendlyError';
+import {
+  panelTabRelevant, primaryPanelTabs,
+} from '../domain/sectorProfile';
 import './styles.css';
 
 export type { PanelTabKey };
@@ -253,10 +256,22 @@ export default function PanelApp({
   };
 
   // Navegación y guardas salen del registro central de módulos: un módulo
-  // es visible si está activado para la tienda (o no requiere activación)
-  // y el usuario tiene el permiso. Configuración no requiere activación.
+  // es visible si está activado para la tienda (o no requiere activación),
+  // el usuario tiene el permiso Y es relevante para el giro (perfil por
+  // giro: un consultorio no ve Pedidos/Mesas/Alojamiento/Eventos; una
+  // cafetería no ve Agenda salvo que la active como módulo extra).
+  // Configuración no requiere activación: desde ahí se activa lo extra.
+  const capCtx = {
+    sector: tenant.sector,
+    extraCapabilities: tenant.extraCapabilities ?? [],
+    agendaEnabled: moduleOn('agenda'),
+    lodgingEnabled: moduleOn('alojamiento'),
+    eventsEnabled: moduleOn('eventos'),
+  };
   const visible = PANEL_MODULES.filter((def) =>
-    (def.moduleKey === null || moduleOn(def.moduleKey)) && canDo(def.permission));
+    (def.moduleKey === null || moduleOn(def.moduleKey))
+    && canDo(def.permission)
+    && panelTabRelevant(def.id, capCtx));
   // Sin caída silenciosa a otro módulo: si la persona pidió Pedidos y el
   // módulo no está activado o falta permiso, se muestra ESA explicación
   // (antes caía a Resumen y el pedido de la alarma «no se veía»).
@@ -266,7 +281,9 @@ export default function PanelApp({
     ?? visible[0]
     ?? (panelModuleById('configuracion') as PanelModuleDef);
   const activeTab = activeDef.id;
-  const primaryNav = visible.filter((def) => def.primary).slice(0, 4);
+  const primaryNav = primaryPanelTabs(capCtx)
+    .map((id) => visible.find((def) => def.id === id))
+    .filter((def): def is PanelModuleDef => def !== undefined);
   const goTab = (key: PanelTabKey) => { setTab(key); setMoreOpen(false); window.scrollTo({ top: 0 }); };
   const ActiveModule = activeDef.component;
 

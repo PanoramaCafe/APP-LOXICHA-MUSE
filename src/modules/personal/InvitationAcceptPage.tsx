@@ -82,13 +82,14 @@ export function InvitationAcceptPage() {
             {accepted.role === 'owner' ? (
               <>
                 <p>
-                  Como propietario, tu primer paso es crear tu menú o
-                  catálogo: te guiamos con el asistente paso a paso.
+                  Como propietario, en tu resumen te guiamos paso a paso
+                  según tu giro: menú o catálogo, servicios y citas,
+                  reservaciones o boletos.
                 </p>
                 <p>
                   <Link className="primary-link"
-                    to={`/panel/${accepted.storeSlug}?tab=productos`}>
-                    Entrar y crear mi menú
+                    to={`/panel/${accepted.storeSlug}?tab=dashboard`}>
+                    Entrar y configurar mi negocio
                   </Link>
                 </p>
               </>

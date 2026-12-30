@@ -22,6 +22,11 @@ import {
   notificationPermission, pushPrepared,
   requestNotificationPermission, subscribeToPush,
 } from '../pwa';
+import {
+  SECTOR_OPTIONS, normalizeExtraCapabilities, panelTabRelevant,
+  sectorProfile,
+} from '../../domain/sectorProfile';
+import { normalizeSector } from '../../shared/catalogLabels';
 
 export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: () => void }) {
   const { db, tenant } = ctx;
@@ -33,6 +38,40 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
     notificationPermission);
   const [coverImage, setCoverImage] = useState(tenant.coverImageUrl ?? '');
   const [logoImage, setLogoImage] = useState(tenant.logoImageUrl ?? '');
+  // Perfil por giro: la configuración que se ofrece es la del giro.
+  // Pedidos/entregas solo en comida y comercio; otro giro los suma solo
+  // si el dueño activa la capacidad extra (negocio mixto) a propósito.
+  const initialSector = SECTOR_OPTIONS.some(
+    (o) => o.key === normalizeSector(tenant.sector))
+    ? normalizeSector(tenant.sector) : tenant.sector;
+  const [sectorKey, setSectorKey] = useState(initialSector);
+  const [extraOrders, setExtraOrders] = useState(
+    (tenant.extraCapabilities ?? []).includes('pedidos'));
+  const profile = sectorProfile(sectorKey);
+  const ordersByDefault = profile.capabilities.includes('pedidos');
+  const showOrders = ordersByDefault || extraOrders;
+  const fulfillmentAllowed = ordersByDefault
+    ? profile.fulfillmentOptions
+    : (['recoger', 'domicilio'] as const);
+  const moduleOn = (key: string) => db.tenantModules.some(
+    (m) => m.tenantId === tenant.id && m.moduleKey === key && m.activated);
+  const capCtx = {
+    sector: sectorKey,
+    extraCapabilities: extraOrders ? ['pedidos'] : [],
+    agendaEnabled: moduleOn('agenda'),
+    lodgingEnabled: moduleOn('alojamiento'),
+    eventsEnabled: moduleOn('eventos'),
+  };
+  const moduleRelevant = (key: string): boolean => {
+    if (key === 'gastronomia' || key === 'agenda'
+        || key === 'alojamiento' || key === 'eventos'
+        || key === 'productos' || key === 'inventario') {
+      return panelTabRelevant(key, capCtx);
+    }
+    return true;
+  };
+  const relevantModules = MODULES.filter((m) => moduleRelevant(m.key));
+  const advancedModules = MODULES.filter((m) => !moduleRelevant(m.key));
   return (
     <section><h1>Configuración — {tenant.name}</h1>
       {canConfig ? (
@@ -40,9 +79,32 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           e.preventDefault(); const f = new FormData(e.currentTarget);
           const paymentMethods = (['efectivo', 'tarjeta', 'transferencia'] as const)
             .filter((m) => f.get(`pay_${m}`) === 'on');
-          const offersDelivery = f.get('offersDelivery') === 'on';
-          const offersPickup = f.get('offersPickup') === 'on';
-          const offersDineIn = f.get('offersDineIn') === 'on';
+          // Sin capacidad de pedidos (giro o extra activado) todo lo de
+          // pedidos/entregas se apaga al guardar, aunque quedaran
+          // banderas viejas encendidas. «Comer dentro» solo comida.
+          const acceptsOrders = showOrders
+            && f.get('acceptsPublicRequests') === 'on';
+          const offersDelivery = showOrders
+            && fulfillmentAllowed.includes('domicilio')
+            && f.get('offersDelivery') === 'on';
+          const offersPickup = showOrders
+            && fulfillmentAllowed.includes('recoger')
+            && f.get('offersPickup') === 'on';
+          const offersDineIn = profile.group === 'comida'
+            && f.get('offersDineIn') === 'on';
+          const extraCapabilities = [
+            ...normalizeExtraCapabilities(tenant.extraCapabilities)
+              .filter((c) => c !== 'pedidos'),
+            ...(extraOrders && !ordersByDefault ? ['pedidos'] : []),
+          ];
+          if (extraOrders && !ordersByDefault
+              && tenant.extraCapabilities === undefined
+              && ctx.source === 'supabase') {
+            ctx.notify('Activar pedidos como negocio mixto aún no está '
+              + 'disponible en el servidor (falta aplicar la migración '
+              + '024). Desmarca esa opción para guardar el resto.');
+            return;
+          }
           const normalizeContact = (value: string) => {
             let digits = value.replace(/\D/g, '');
             if (digits.length === 12 && digits.startsWith('52')) digits = digits.slice(2);
@@ -51,17 +113,23 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           };
           const contactPhone = normalizeContact(String(f.get('contactPhone') ?? ''));
           const contactWhatsapp = normalizeContact(String(f.get('contactWhatsapp') ?? ''));
-          const deliveryFee = Number(f.get('deliveryFee') || 0);
-          const deliveryMinimum = Number(f.get('deliveryMinimum') || 0);
+          const deliveryFee = f.get('deliveryFee') === null
+            ? (tenant.deliveryFee ?? 0) : Number(f.get('deliveryFee') || 0);
+          const deliveryMinimum = f.get('deliveryMinimum') === null
+            ? (tenant.deliveryMinimum ?? 0)
+            : Number(f.get('deliveryMinimum') || 0);
           const prepRaw = String(f.get('prepTimeMinutes') ?? '').trim();
-          const prepTimeMinutes = prepRaw === '' ? null : Number(prepRaw);
-          if (f.get('acceptsPublicRequests') === 'on' && paymentMethods.length === 0) {
+          const prepTimeMinutes = profile.group !== 'comida' ? null
+            : prepRaw === '' ? null : Number(prepRaw);
+          if (acceptsOrders && paymentMethods.length === 0) {
             ctx.notify('Elige al menos un método de pago para aceptar pedidos en línea.');
             return;
           }
-          if (f.get('acceptsPublicRequests') === 'on'
+          if (acceptsOrders
               && !offersDelivery && !offersPickup && !offersDineIn) {
-            ctx.notify('Activa al menos una forma de entrega: domicilio, pick up o comer dentro.');
+            ctx.notify(profile.group === 'comida'
+              ? 'Activa al menos una forma de entrega: domicilio, pick up o comer dentro.'
+              : 'Activa al menos una forma de entrega: recoger o envío a domicilio.');
             return;
           }
           if ((contactPhone && !/^[0-9]{10}$/.test(contactPhone))
@@ -100,7 +168,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
                 opening_hours: openingHours,
                 open_override: openOverride,
               } : {}),
-              name: String(f.get('name')), sector: String(f.get('sector')),
+              name: String(f.get('name')), sector: sectorKey,
               municipality: String(f.get('municipality')) || null,
               state: String(f.get('state')) || null,
               currency: String(f.get('currency')),
@@ -112,13 +180,17 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
               locality: String(f.get('locality') ?? '') || null,
               is_public: f.get('isPublic') === 'on',
               is_open: f.get('isOpen') === 'on',
-              accepts_public_requests: f.get('acceptsPublicRequests') === 'on',
+              accepts_public_requests: acceptsOrders,
+              ...(tenant.extraCapabilities !== undefined
+                ? { extra_capabilities: extraCapabilities } : {}),
               public_payment_methods: paymentMethods.length > 0
                 ? [...paymentMethods] : ['efectivo'],
               offers_delivery: offersDelivery,
               delivery_fee: deliveryFee,
               delivery_minimum: deliveryMinimum,
-              delivery_zones: String(f.get('deliveryZones') ?? '').trim(),
+              delivery_zones: f.get('deliveryZones') === null
+                ? (tenant.deliveryZones ?? '')
+                : String(f.get('deliveryZones') ?? '').trim(),
               offers_pickup: offersPickup,
               offers_dine_in: offersDineIn,
               prep_time_minutes: prepTimeMinutes,
@@ -144,16 +216,18 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           }
           if (ctx.mutate((d) => {
             Object.assign(d.tenants.find((t) => t.id === tenant.id)!, {
-              name: String(f.get('name')), sector: String(f.get('sector')), municipality: String(f.get('municipality')),
+              name: String(f.get('name')), sector: sectorKey, municipality: String(f.get('municipality')),
               state: String(f.get('state')), currency: String(f.get('currency')), timezone: String(f.get('timezone')),
               taxRate: Number(f.get('taxRate')) / 100, schedule: String(f.get('schedule')), phone: String(f.get('phone')),
               publicDescription: String(f.get('publicDescription') ?? ''), locality: String(f.get('locality') ?? ''),
               isPublic: f.get('isPublic') === 'on', isOpen: f.get('isOpen') === 'on',
-              acceptsPublicRequests: f.get('acceptsPublicRequests') === 'on',
+              acceptsPublicRequests: acceptsOrders, extraCapabilities,
               publicPaymentMethods: paymentMethods.length > 0
                 ? [...paymentMethods] : ['efectivo'],
               offersDelivery, deliveryFee, deliveryMinimum,
-              deliveryZones: String(f.get('deliveryZones') ?? '').trim(),
+              deliveryZones: f.get('deliveryZones') === null
+                ? (tenant.deliveryZones ?? '')
+                : String(f.get('deliveryZones') ?? '').trim(),
               offersPickup, offersDineIn, prepTimeMinutes,
               contactPhone, contactWhatsapp,
               coverImageUrl: coverImage || undefined,
@@ -165,7 +239,24 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
         }} key={tenant.id}>
           <h3>Datos del establecimiento</h3>
           <label>Nombre<input name="name" required defaultValue={tenant.name} /></label>
-          <label>Giro / sector<input name="sector" defaultValue={tenant.sector} /></label>
+          <label>Giro / sector
+            <select name="sector" value={sectorKey}
+              onChange={(e) => setSectorKey(e.target.value)}>
+              {!SECTOR_OPTIONS.some((o) => o.key === sectorKey) && (
+                <option value={sectorKey}>{sectorKey} (actual)</option>
+              )}
+              {[...new Set(SECTOR_OPTIONS.map((o) => o.group))]
+                .map((group) => (
+                  <optgroup key={group} label={group}>
+                    {SECTOR_OPTIONS.filter((o) => o.group === group)
+                      .map((o) => (
+                        <option key={o.key} value={o.key}>{o.label}</option>
+                      ))}
+                  </optgroup>
+                ))}
+            </select>
+          </label>
+          <p className="muted small">Tu giro decide tu acción principal ({profile.primaryActionLabel.toLowerCase()}) y qué módulos y configuración ves. Cambiarlo no borra datos; lo que no sea de tu giro deja de mostrarse salvo que lo actives como negocio mixto.</p>
           <label>Municipio<input name="municipality" defaultValue={tenant.municipality} /></label>
           <label>Estado<input name="state" defaultValue={tenant.state} /></label>
           <label>Moneda<input name="currency" defaultValue={tenant.currency} /></label>
@@ -174,7 +265,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           <label>Horario<input name="schedule" defaultValue={tenant.schedule} /></label>
           <label>Teléfono<input name="phone" defaultValue={tenant.phone} /></label>
           <h3>Tienda pública (marketplace)</h3>
-          <p className="muted small">Si activas la visibilidad, los clientes verán tu negocio, tu catálogo disponible y tus promociones vigentes en «Ver tiendas abiertas», sin necesidad de cuenta. Nunca se muestran costos, inventario, ventas ni clientes.</p>
+          <p className="muted small">Si activas la visibilidad, los clientes verán tu negocio y podrán {profile.primaryActionLabel.toLowerCase()} en línea cuando lo actives, sin necesidad de cuenta. Nunca se muestran costos, inventario, ventas ni clientes.</p>
           <label className="check"><input type="checkbox" name="isPublic" defaultChecked={!!tenant.isPublic} /> Mostrar mi tienda en el marketplace</label>
           <label className="check"><input type="checkbox" name="isOpen" defaultChecked={!!tenant.isOpen} /> Mi tienda está abierta ahora (interruptor simple, manda si no usas horario semanal)</label>
           <h3>Horario semanal</h3>
@@ -249,24 +340,51 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
             icon={iconForSector(tenant.sector)}
           />
           <label>Localidad<input name="locality" defaultValue={tenant.locality ?? ''} placeholder="Ej. Centro" /></label>
-          <h3>Pedidos de clientes (marketplace)</h3>
-          <p className="muted small">Si los aceptas, los clientes arman su carrito desde tu tienda pública, eligen entrega y forma de pago, y el pedido llega a Pedidos como «Orden recibida» con alarma hasta atenderlo. En la app no se cobra nada ni hay pasarela: el cliente paga al recibir y tú registras el cobro. Para recibir pedidos tu tienda también debe estar visible y abierta.</p>
-          <label className="check"><input type="checkbox" name="acceptsPublicRequests" defaultChecked={!!tenant.acceptsPublicRequests} /> Aceptar pedidos en línea</label>
-          <p className="muted small">Formas de entrega que ofreces (el cliente solo ve las activadas):</p>
-          <label className="check"><input type="checkbox" name="offersDelivery" defaultChecked={!!tenant.offersDelivery} /> Envíos a domicilio: sí</label>
-          <label>Costo de envío a domicilio ($)<input name="deliveryFee" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={tenant.deliveryFee ?? 0} /></label>
-          <label>Pedido mínimo para envío ($ en productos, 0 = sin mínimo)<input name="deliveryMinimum" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={tenant.deliveryMinimum ?? 0} /></label>
-          <label>Zonas de reparto<input name="deliveryZones" maxLength={500} defaultValue={tenant.deliveryZones ?? ''} placeholder="Ej. San Agustín Loxicha centro y colonias cercanas" /></label>
-          <label className="check"><input type="checkbox" name="offersPickup" defaultChecked={tenant.offersPickup !== false} /> Pick up / pasar a recoger: sí</label>
-          <label className="check"><input type="checkbox" name="offersDineIn" defaultChecked={!!tenant.offersDineIn} /> Comer dentro del negocio: sí</label>
-          <label>Tiempo estimado de preparación (minutos, opcional)<input name="prepTimeMinutes" type="number" min="1" max="480" step="1" inputMode="numeric" defaultValue={tenant.prepTimeMinutes ?? ''} placeholder="Ej. 20" /></label>
+          <h3>Contacto y métodos de pago</h3>
           <label>Teléfono de contacto para clientes (10 dígitos)<input name="contactPhone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={tenant.contactPhone ?? ''} placeholder="Ej. 951 123 4567" /></label>
           <label>WhatsApp de contacto para clientes (10 dígitos)<input name="contactWhatsapp" type="tel" inputMode="tel" autoComplete="tel" defaultValue={tenant.contactWhatsapp ?? ''} placeholder="Ej. 951 123 4567" /></label>
           <p className="muted small">El teléfono y WhatsApp de contacto se muestran públicamente en tu tienda para los botones de llamada/WhatsApp del cliente. Déjalos vacíos si no quieres mostrarlos.</p>
-          <p className="muted small">Métodos de pago que aceptas para estos pedidos:</p>
-          <label className="check"><input type="checkbox" name="pay_efectivo" defaultChecked={(tenant.publicPaymentMethods ?? ['efectivo']).includes('efectivo')} /> Efectivo al recibir el pedido</label>
+          <p className="muted small">Métodos de pago que aceptas (pedidos, citas, reservaciones o boletos, según tu giro). En la app no se cobra nada ni hay pasarela: el cliente paga en tu negocio y tú registras el cobro.</p>
+          <label className="check"><input type="checkbox" name="pay_efectivo" defaultChecked={(tenant.publicPaymentMethods ?? ['efectivo']).includes('efectivo')} /> Efectivo en el negocio</label>
           <label className="check"><input type="checkbox" name="pay_tarjeta" defaultChecked={(tenant.publicPaymentMethods ?? []).includes('tarjeta')} /> Tarjeta en la terminal de mi negocio</label>
           <label className="check"><input type="checkbox" name="pay_transferencia" defaultChecked={(tenant.publicPaymentMethods ?? []).includes('transferencia')} /> Transferencia directa a mi negocio (yo la verifico)</label>
+          {showOrders ? (
+            <>
+              <h3>Pedidos de clientes (marketplace)</h3>
+              {!ordersByDefault && (
+                <p className="muted small">Tu giro ({profile.label.toLowerCase()}) no vende por pedidos de nacimiento: esto está encendido porque activaste la capacidad extra de negocio mixto. Si la apagas, tu tienda deja de mostrar pedidos, pick up y envíos (no se borra ningún dato).</p>
+              )}
+              <p className="muted small">Si los aceptas, los clientes arman su carrito desde tu tienda pública, eligen entrega y forma de pago, y el pedido llega a Pedidos con alarma hasta atenderlo. Para recibir pedidos tu tienda también debe estar visible y abierta.</p>
+              <label className="check"><input type="checkbox" name="acceptsPublicRequests" defaultChecked={!!tenant.acceptsPublicRequests} /> Aceptar pedidos en línea</label>
+              <p className="muted small">Formas de entrega que ofreces (el cliente solo ve las activadas):</p>
+              {fulfillmentAllowed.includes('domicilio') && (
+                <>
+                  <label className="check"><input type="checkbox" name="offersDelivery" defaultChecked={!!tenant.offersDelivery} /> {profile.group === 'comida' ? 'Envíos a domicilio: sí' : 'Envío a domicilio: sí'}</label>
+                  <label>Costo de envío a domicilio ($)<input name="deliveryFee" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={tenant.deliveryFee ?? 0} /></label>
+                  <label>Pedido mínimo para envío ($ en productos, 0 = sin mínimo)<input name="deliveryMinimum" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={tenant.deliveryMinimum ?? 0} /></label>
+                  <label>Zonas de reparto<input name="deliveryZones" maxLength={500} defaultValue={tenant.deliveryZones ?? ''} placeholder="Ej. San Agustín Loxicha centro y colonias cercanas" /></label>
+                </>
+              )}
+              {fulfillmentAllowed.includes('recoger') && (
+                <label className="check"><input type="checkbox" name="offersPickup" defaultChecked={tenant.offersPickup ?? profile.defaults.offersPickup} /> {profile.group === 'comida' ? 'Pick up / pasar a recoger: sí' : 'Recoger en el negocio: sí'}</label>
+              )}
+              {profile.group === 'comida' && (
+                <>
+                  <label className="check"><input type="checkbox" name="offersDineIn" defaultChecked={!!tenant.offersDineIn} /> Comer dentro del negocio: sí</label>
+                  <label>Tiempo estimado de preparación (minutos, opcional)<input name="prepTimeMinutes" type="number" min="1" max="480" step="1" inputMode="numeric" defaultValue={tenant.prepTimeMinutes ?? ''} placeholder="Ej. 20" /></label>
+                </>
+              )}
+              {!ordersByDefault && (
+                <label className="check"><input type="checkbox" checked={extraOrders} onChange={(e) => setExtraOrders(e.target.checked)} /> También vendo productos con pedidos en línea (negocio mixto)</label>
+              )}
+            </>
+          ) : (
+            <details>
+              <summary>¿También vendes productos? (negocio mixto, avanzado)</summary>
+              <p className="muted small">Tu giro ({profile.label.toLowerCase()}) trabaja con {profile.primaryActionLabel.toLowerCase()}, no con pedidos: por eso aquí no se ofrecen entregas, pick up ni comer dentro, y tu tienda pública tampoco los muestra. Solo si además vendes productos con pedidos en línea, activa esta capacidad extra y guarda; después enciende el módulo Gastronomía/Pedidos en «Módulos del establecimiento».</p>
+              <label className="check"><input type="checkbox" checked={extraOrders} onChange={(e) => setExtraOrders(e.target.checked)} /> También vendo productos con pedidos en línea (negocio mixto)</label>
+            </details>
+          )}
           <button className="primary">Guardar</button>
         </form>
       ) : <p className="card muted">Sin permiso configuracion.editar.</p>}
@@ -291,7 +409,8 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
 
       <div className="card"><h3>Módulos del establecimiento</h3>
         <p className="muted small">Contratado y activado son estados distintos; el permiso del usuario es otra capa. Solo el owner (modulos.editar) cambia esto.{ctx.source === 'supabase' ? ' Aquí activas o desactivas los módulos incluidos en tu plan o contratados como adicionales; para contratar uno nuevo, solicítalo en Planes y módulos.' : ''}</p>
-        {MODULES.map((m) => {
+        <h4>Módulos de tu giro ({profile.label.toLowerCase()})</h4>
+        {relevantModules.map((m) => {
           const tm = db.tenantModules.find((x) => x.tenantId === tenant.id && x.moduleKey === m.key);
           const state = moduleState(plan, m.key, !!tm?.contracted, !!tm?.activated);
           return (
@@ -322,6 +441,43 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
               </span></div>
           );
         })}
+        {advancedModules.length > 0 && (
+          <details>
+            <summary>Activar otro módulo (negocio mixto, avanzado)</summary>
+            <p className="muted small">Solo si tu negocio también hace otra cosa: ej. una cafetería que agenda citas activa Agenda; un consultorio que vende productos activa Gastronomía/Pedidos y además marca la capacidad extra de pedidos arriba. Lo que no actives no se muestra en tu panel ni en tu tienda.</p>
+        {advancedModules.map((m) => {
+          const tm = db.tenantModules.find((x) => x.tenantId === tenant.id && x.moduleKey === m.key);
+          const state = moduleState(plan, m.key, !!tm?.contracted, !!tm?.activated);
+          return (
+            <div key={m.key} className="row spread"><span>{m.name} <span className="badge">{state}</span></span>
+              <span className="row">
+                <label className="check"><input type="checkbox" disabled={!canModules || ctx.source === 'supabase'} checked={!!tm?.contracted} onChange={(e) => ctx.mutate((d) => {
+                  let x = d.tenantModules.find((y) => y.tenantId === tenant.id && y.moduleKey === m.key);
+                  if (!x) { x = { tenantId: tenant.id, moduleKey: m.key, contracted: false, activated: false }; d.tenantModules.push(x); }
+                  x.contracted = e.target.checked; if (!e.target.checked && !plan.includedModules.includes(m.key)) x.activated = false;
+                })} /> contratado</label>
+                <label className="check"><input type="checkbox" disabled={!canModules} checked={!!tm?.activated} onChange={(e) => {
+                  if (e.target.checked && !tm?.contracted && !plan.includedModules.includes(m.key))
+                    return ctx.notify('Ese módulo no está incluido en tu plan ni contratado como adicional. Solicítalo en Planes y módulos.');
+                  if (ctx.runRemote) {
+                    void ctx.runRemote(
+                      () => setModuleActivated(tenant.id, m.key, e.target.checked),
+                      e.target.checked ? `Módulo ${m.name} activado.` : `Módulo ${m.name} desactivado.`,
+                    );
+                    return;
+                  }
+                  ctx.mutate((d) => {
+                    let x = d.tenantModules.find((y) => y.tenantId === tenant.id && y.moduleKey === m.key);
+                    if (!x) { x = { tenantId: tenant.id, moduleKey: m.key, contracted: false, activated: false }; d.tenantModules.push(x); }
+                    x.activated = e.target.checked;
+                    audit(d, tenant.id, ctx.userId, e.target.checked ? 'modulo.activar' : 'modulo.desactivar', m.key);
+                  });
+                }} /> activado</label>
+              </span></div>
+          );
+        })}
+          </details>
+        )}
       </div>
 
       <RespaldoPanel ctx={ctx} />

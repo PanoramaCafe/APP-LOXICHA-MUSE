@@ -176,7 +176,7 @@ describe('checkout: entrega ofrecida, domicilio, mínimo y envío', () => {
     })).toContain('Escribe un teléfono válido de 10 dígitos.');
   });
 
-  it('mapea entrega/contacto de la vista; sin migración solo recoger', () => {
+  it('mapea entrega/contacto; sin columnas, default según giro', () => {
     const mapped = mapMarketStore({
       id: '1', slug: 'panorama-cafe', name: 'Panorama Café',
       is_open: true, accepts_public_requests: true,
@@ -189,13 +189,21 @@ describe('checkout: entrega ofrecida, domicilio, mínimo y envío', () => {
     expect(mapped.offersDelivery).toBe(true);
     expect(mapped.deliveryFee).toBe(25);
     expect(mapped.contactWhatsapp).toBe('9510000000');
+    // Vista vieja sin columnas de entrega: comida nace con pick up;
+    // un giro de citas (o desconocido) ya NO hereda pick up de comida.
     const legacy = mapMarketStore({
-      id: '1', slug: 'x', name: 'X', is_open: true,
+      id: '1', slug: 'x', name: 'X', sector: 'cafeteria', is_open: true,
       accepts_public_requests: true,
     });
     expect(legacy.offersDelivery).toBe(false);
     expect(legacy.offersPickup).toBe(true);
     expect(legacy.contactPhone).toBeNull();
+    const legacyDental = mapMarketStore({
+      id: '2', slug: 'integra', name: 'Integra+', sector: 'consultorio',
+      is_open: true, accepts_public_requests: true,
+    });
+    expect(legacyDental.offersPickup).toBe(false);
+    expect(legacyDental.offersDineIn).toBe(false);
   });
 
   it('seguimiento mapea productos/notas/entrega sin contacto del cliente', () => {

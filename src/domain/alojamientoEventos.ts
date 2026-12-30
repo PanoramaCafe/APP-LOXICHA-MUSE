@@ -9,7 +9,7 @@
 // (folio, seguimiento, alarma, cobro/caja, historial y cliente se
 // reutilizan). Sin pasarela ni datos de tarjeta: anticipo/cobro/saldo se
 // registran administrativamente por el negocio.
-import { normalizeSector } from '../shared/catalogLabels';
+import { isEventGroup, isLodgingGroup } from './sectorProfile';
 import { normalizePhone10 } from './agenda';
 import type {
   EventItem, EventOrder, EventSession, EventSettings, EventTicket,
@@ -28,9 +28,9 @@ export const EVENT_SECTORS: ReadonlySet<string> = new Set([
   'entretenimiento',
 ]);
 export const isLodgingSector = (sector: string): boolean =>
-  LODGING_SECTORS.has(normalizeSector(sector));
+  isLodgingGroup(sector);
 export const isEventSector = (sector: string): boolean =>
-  EVENT_SECTORS.has(normalizeSector(sector));
+  isEventGroup(sector);
 
 /** Estados de operación que ocupan unidad/cupo (solicitada ya aparta). */
 export const OCCUPYING_STATUSES: ReadonlySet<string> = new Set([

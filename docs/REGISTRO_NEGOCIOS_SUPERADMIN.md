@@ -217,3 +217,34 @@ Para quitar un superadministrador (operación de servidor):
   `/superadmin` y `?tab=` en `/panel/:slug`.
 - Pruebas: `tests/plataforma.test.ts` y
   `supabase/tests/registro_negocios_tests.sql`.
+
+
+## Actualización Bloque G (29-dic-2026)
+
+El panel del superadministrador suma las pestañas **Planes y precios** y
+**Cobros** (planes editables, módulos adicionales, registro de pagos de
+suscripción sin pasarela, vencimientos, ingresos y solicitudes de
+ampliación; detalle en `docs/PLANES_LIMITES_COBROS.md`). Los módulos del
+giro al aceptar un negocio nacen **incluidos en el snapshot de su
+suscripción** y activados, ya no como «contratados»: no se cobran como
+adicionales por sorpresa. Al aplicar la migración 021, todo
+establecimiento existente queda con al menos 30 días vigentes/prueba y
+límites compatibles con su uso (grandfathering).
+
+## Actualización 30-dic-2026 — alta coherente con el giro
+
+- Catálogo de giros desde la fuente única de perfil por giro
+  (`src/domain/sectorProfile.ts` / `business_sectors`), con giro nuevo
+  **Odontología / dentista** y consultorio como «Consultorio general /
+  médico».
+- Al aceptar una solicitud, dar de alta manual o crear tienda propia,
+  el negocio nace con los valores de su giro: un consultorio sin
+  pedidos, domicilio, pick up ni comer dentro y con Agenda activada;
+  comida/comercio con pick up de nacimiento. El snapshot conserva
+  plan+giro, pero las especialidades ajenas al giro quedan incluidas sin
+  activar hasta que el dueño las encienda como negocio mixto.
+- El propietario nuevo aterriza en Resumen con arranque según su giro
+  (menú/catálogo, servicios y citas, reservaciones o boletos), no en
+  «crear tu menú» para todos. Mensaje de aceptación actualizado igual.
+- Corrección de existentes mal configurados y criterio exacto en
+  `docs/PERFIL_POR_GIRO.md` (migración 024, sin aplicar).

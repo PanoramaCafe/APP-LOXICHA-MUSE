@@ -54,6 +54,8 @@ export interface StoreRow {
   offers_delivery?: boolean; delivery_fee?: number;
   delivery_minimum?: number; delivery_zones?: string;
   offers_pickup?: boolean; offers_dine_in?: boolean;
+  /** Capacidades extra de negocio mixto (migración 024). */
+  extra_capabilities?: string[];
   prep_time_minutes?: number | null;
   contact_phone?: string | null; contact_whatsapp?: string | null;
   /** Portada/logo vista cliente (migración 014). */

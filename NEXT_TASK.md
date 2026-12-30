@@ -1013,3 +1013,30 @@ aplicar**, sin push ni republicar en esta sesión.
 4. Pendientes que no cambian: precios reales de planes, horario/fotos/
    entregas de Panorama Café, precios dudosos del menú, servidor VAPID
    para push con app cerrada, validación piloto con negocio real.
+
+## Perfil por giro (30-dic-2026, local sin aplicar/republicar)
+
+Construido tras el reporte real de «Integra+». Detalle, matriz por giro,
+criterio de corrección y procedimiento para Jordy:
+`docs/PERFIL_POR_GIRO.md`.
+
+1. Agente principal: verificar (unitarias, lint, build base
+   `/APP-LOXICHA-MUSE/`, SQL embebido + `--install-sql`) y aplicar la
+   migración **024** (`20261230002400_perfil_por_giro.sql`) al proyecto
+   real MUSE APP, después de la 023.
+2. Republicar subiendo **todo `dist/`** (raíz + `icons/` + `assets/`)
+   según `docs/PUBLICACION_Y_RENDIMIENTO.md`; no solo el HTML.
+3. Comprobar Integra+ en real: si cumplía el criterio (consultorio sin
+   operaciones de pedido ni catálogo con precios), la migración ya le
+   apagó pedidos/domicilio/pick up/comer dentro y desactivó Pedidos; su
+   tienda ya no debe mostrar insignias de comida. Si tenía catálogo con
+   precio u operaciones de pedido, quedó como mixto: revisar a mano con
+   Jordy si de verdad vende productos antes de apagar nada.
+4. Guiar a Jordy con el procedimiento de `docs/PERFIL_POR_GIRO.md`:
+   plantilla Odontología → precio real y encender un servicio →
+   profesional y horario reales → botón «Publicar mi tienda y activar
+   citas en línea» → probar como cliente y aceptar la cita en Agenda.
+   No inventar servicios, precios, profesional ni horario.
+5. Verificar también Panorama Café intacto (pedidos/pick up/comer
+   dentro según su configuración) y que una cafetería sin módulo Agenda
+   activado no muestra citas.

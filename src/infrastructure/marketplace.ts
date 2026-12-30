@@ -27,6 +27,10 @@ import {
 } from '../domain/openingHours';
 import { rankBySearch, searchScore } from '../domain/searchText';
 import { offlineSubmitError } from '../domain/pwaPolicy';
+import {
+  hasCapability, normalizeExtraCapabilities, sectorProfile,
+  visibleFulfillments,
+} from '../domain/sectorProfile';
 
 export type { DayHours, OpenOverride };
 
@@ -37,6 +41,9 @@ export {
 export type { FulfillmentType };
 
 export { FOOD_SECTORS, isFoodSector };
+export {
+  hasCapability, sectorProfile,
+} from '../domain/sectorProfile';
 
 export type { PublicPaymentMethod };
 
@@ -68,6 +75,10 @@ export interface MarketStore {
   deliveryZones: string;
   offersPickup: boolean;
   offersDineIn: boolean;
+  /** Capacidades extra de negocio mixto (migración 024); ausente = solo
+   * su giro. Un consultorio sin 'pedidos' aquí no muestra pedidos,
+   * pick up ni comer dentro aunque queden banderas viejas encendidas. */
+  extraCapabilities?: string[];
   prepTimeMinutes: number | null;
   contactPhone: string | null;
   contactWhatsapp: string | null;
@@ -117,11 +128,9 @@ export const canBuyTickets = (store: MarketStore): boolean =>
 
 /** Formas de entrega que esta tienda ofrece, en orden de presentación. */
 export function offeredFulfillments(store: MarketStore): FulfillmentType[] {
-  const offered: FulfillmentType[] = [];
-  if (store.offersDelivery) offered.push('domicilio');
-  if (store.offersPickup) offered.push('recoger');
-  if (store.offersDineIn) offered.push('comer_dentro');
-  return offered;
+  // Perfil por giro: sin capacidad de pedidos (de nacimiento o mixta
+  // activada) no hay entregas que mostrar; «comer dentro» solo comida.
+  return visibleFulfillments(store);
 }
 
 export const storeOffersFulfillment = (
@@ -347,7 +356,8 @@ export const SECTOR_LABELS: Record<string, string> = {
   abarrotes: 'Abarrotes',
   ropa: 'Ropa',
   servicios: 'Servicios',
-  consultorio: 'Consultorio',
+  odontologia: 'Odontología / dentista',
+  consultorio: 'Consultorio general',
   barberia: 'Barbería',
   salon: 'Salón de belleza',
   hotel: 'Hotel',
@@ -398,8 +408,8 @@ export const SECTOR_GROUPS: SectorGroup[] = [
   {
     id: 'salud', label: 'Salud y belleza',
     description: 'Consultorios, dentistas, barberías y salones',
-    sectors: ['consultorio', 'barberia', 'salon'],
-    searchTerms: ['dentista', 'dental', 'doctor', 'medico', 'salud', 'belleza'],
+    sectors: ['odontologia', 'consultorio', 'barberia', 'salon'],
+    searchTerms: ['dentista', 'odontologia', 'dental', 'doctor', 'medico', 'salud', 'belleza'],
   },
   {
     id: 'alojamiento', label: 'Alojamiento y hoteles',
@@ -456,7 +466,8 @@ export function normalizePaymentMethods(value: unknown): PublicPaymentMethod[] {
 
 /** ¿Se puede enviar una solicitud a esta tienda ahora mismo? */
 export function canRequestFromStore(store: MarketStore): boolean {
-  return store.isOpen && store.acceptsPublicRequests
+  return hasCapability(store, 'pedidos')
+    && store.isOpen && store.acceptsPublicRequests
     && store.paymentMethods.length > 0
     && offeredFulfillments(store).length > 0;
 }
@@ -849,7 +860,8 @@ export function validatePublicRequest(input: PublicRequestInput): string[] {
   const errors: string[] = [];
   if (!input.store.isOpen) {
     errors.push('La tienda está cerrada en este momento.');
-  } else if (!input.store.acceptsPublicRequests) {
+  } else if (!hasCapability(input.store, 'pedidos')
+      || !input.store.acceptsPublicRequests) {
     errors.push('Esta tienda aún no acepta pedidos en línea.');
   }
   if (input.cart.length === 0) {
@@ -1453,8 +1465,14 @@ export function mapMarketStore(row: Row): MarketStore {
     deliveryFee: Math.max(0, num(row.delivery_fee)),
     deliveryMinimum: Math.max(0, num(row.delivery_minimum)),
     deliveryZones: str(row.delivery_zones),
-    offersPickup: row.offers_pickup !== false,
+    // Sin columna (vista vieja): el defecto es el de su giro, no pick up
+    // para todos (un consultorio no ofrece recoger nada).
+    offersPickup: row.offers_pickup === undefined
+      ? sectorProfile(str(row.sector) || 'otro').defaults.offersPickup
+      : row.offers_pickup === true,
     offersDineIn: row.offers_dine_in === true,
+    extraCapabilities: normalizeExtraCapabilities(
+      row.extra_capabilities),
     prepTimeMinutes: row.prep_time_minutes === null
         || row.prep_time_minutes === undefined
       ? null : num(row.prep_time_minutes),
@@ -2111,7 +2129,7 @@ export const DEMO_MARKET_STORES: MarketStore[] = [
     schedule: 'Lun a sáb, 9:00 a 18:00', isOpen: true,
     acceptsPublicRequests: false, paymentMethods: ['efectivo'],
     offersDelivery: false, deliveryFee: 0, deliveryMinimum: 0,
-    deliveryZones: '', offersPickup: true, offersDineIn: false,
+    deliveryZones: '', offersPickup: false, offersDineIn: false,
     prepTimeMinutes: null, contactPhone: null, contactWhatsapp: null,
     coverImageUrl: null, logoImageUrl: null,
   },

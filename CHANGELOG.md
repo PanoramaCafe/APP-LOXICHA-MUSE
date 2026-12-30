@@ -752,3 +752,25 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 - Migración 023 sin aplicar (mínimo privilegio en triggers + índices
   FK), `install.sql` regenerado y superficie anon congelada por
   prueba SQL. Guía `docs/LANZAMIENTO_PARA_JORDY.md`.
+
+## 30-dic-2026 — Perfil por giro y arranque de agenda (local)
+
+- Reporte «Integra+»: consultorio con insignias de comida y sin poder
+  agendar; sin plantilla de odontología encontrable. Causa raíz: no
+  había perfil por giro (pick up nacía encendido para todos, la
+  configuración ofrecía entregas de comida a cualquier giro, el plan
+  activaba especialidades ajenas, la tienda/panel no filtraban por giro
+  y el checklist de agenda vivía enterrado sin botones).
+- `src/domain/sectorProfile.ts` como fuente única + espejo SQL en
+  migración 024; giro nuevo Odontología/dentista; alta/aceptación/demo
+  coherentes; tienda, panel, resumen y configuración por giro; negocio
+  mixto solo con activación avanzada explícita
+  (`extra_capabilities`/módulo).
+- Migración 024 sin aplicar: corrección segura e idempotente de
+  existentes mal configurados (criterio en `docs/PERFIL_POR_GIRO.md`),
+  defensa en servidor para pedidos, vista pública con
+  `extra_capabilities`, plantillas de servicios expandidas.
+  `install.sql` regenerado 00100–02400.
+- Asistente de arranque de agenda visible con botones por paso y
+  activación en un toque; plantillas buscables por sinónimos en
+  $0/no disponibles; propietario nuevo guiado según su giro.

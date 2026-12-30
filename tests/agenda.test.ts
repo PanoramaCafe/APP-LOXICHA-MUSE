@@ -1,11 +1,12 @@
 // Bloque E: agenda y citas (lógica pura + demo + permisos + payload).
 import { describe, expect, it } from 'vitest';
 import {
-  AGENDA_TEMPLATES, agendaChecklist, availableSlots,
-  customerCanCancelAppointment, dateAtMinutes, isAgendaSector,
-  nextAppointmentAction, normalizePhone10, professionalSlots,
-  rangesOverlap, slotStepMinutes, validateAppointmentRequest,
-  validateServiceInput,
+  AGENDA_TEMPLATES, agendaChecklist, agendaTemplateById,
+  availableSlots, customerCanCancelAppointment, dateAtMinutes,
+  isAgendaSector, nextAppointmentAction, normalizePhone10,
+  professionalSlots, rangesOverlap,
+  recommendedAgendaTemplates, searchAgendaTemplates,
+  slotStepMinutes, validateAppointmentRequest, validateServiceInput,
 } from '../src/domain/agenda';
 import { canTransitionFor } from '../src/domain/operations';
 import type {
@@ -197,9 +198,32 @@ describe('validación y plantillas', () => {
     }).length).toBe(2);
   });
 
-  it('plantillas de los 4 giros, sin precios inventados', () => {
-    expect(AGENDA_TEMPLATES.map((t) => t.id)).toEqual(
-      ['barberia', 'salon', 'consultorio', 'taller']);
+  it('plantillas buscables con odontología explícita, sin precios', () => {
+    expect(AGENDA_TEMPLATES.map((t) => t.id)).toEqual([
+      'odontologia', 'consultorio-general', 'barberia', 'salon',
+      'taller', 'veterinaria', 'asesoria',
+    ]);
+    const odonto = agendaTemplateById('odontologia');
+    expect(odonto?.label).toContain('Odontología');
+    expect(odonto?.services.map((x) => x.name)).toContain(
+      'Limpieza dental');
+    // Alias histórico de la plantilla dental.
+    expect(agendaTemplateById('consultorio')?.id).toBe('odontologia');
+    for (const query of ['odontología', 'odontologia', 'dentista',
+      'dental']) {
+      expect(searchAgendaTemplates(query).map((t) => t.id),
+        query).toContain('odontologia');
+    }
+    expect(searchAgendaTemplates('peluquería').map((t) => t.id))
+      .toContain('salon');
+    // Para un consultorio, odontología y consultorio general van arriba.
+    expect(recommendedAgendaTemplates('consultorio')
+      .slice(0, 2).map((t) => t.id))
+      .toEqual(['odontologia', 'consultorio-general']);
+    expect(recommendedAgendaTemplates('odontologia')[0].id)
+      .toBe('odontologia');
+    expect(isAgendaSector('odontologia')).toBe(true);
+    expect(isAgendaSector('entretenimiento')).toBe(false);
     for (const template of AGENDA_TEMPLATES) {
       expect(template.services.length).toBeGreaterThan(0);
       for (const s of template.services) {
@@ -218,6 +242,34 @@ describe('validación y plantillas', () => {
       settings: null,
     });
     expect(empty.ready).toBe(false);
+    expect(empty.canActivateOnline).toBe(false);
+    // Cada paso pendiente trae botón directo a su sección.
+    for (const item of empty.items) {
+      expect(item.actionLabel.length).toBeGreaterThan(0);
+      expect(item.target.length).toBeGreaterThan(0);
+    }
+    expect(empty.items.map((i) => i.id)).toContain('horario');
+    // Completo salvo encender en línea (y publicar): un toque claro.
+    const casi = agendaChecklist({
+      tenant: { isPublic: false, publicPaymentMethods: ['efectivo'] },
+      services: [service],
+      professionals: [pro('p1', 'Uno', 0)],
+      schedules: [schedule('p1')],
+      settings: null,
+    });
+    expect(casi.ready).toBe(false);
+    expect(casi.canActivateOnline).toBe(true);
+    expect(casi.blocking.map((i) => i.id).sort())
+      .toEqual(['en-linea', 'publica']);
+    // Sin horario no hay activación de un toque.
+    const sinHorario = agendaChecklist({
+      tenant: { isPublic: true, publicPaymentMethods: ['efectivo'] },
+      services: [service],
+      professionals: [pro('p1', 'Uno', 0)],
+      schedules: [],
+      settings: null,
+    });
+    expect(sinHorario.canActivateOnline).toBe(false);
     const ready = agendaChecklist({
       tenant: { isPublic: true, publicPaymentMethods: ['efectivo'] },
       services: [service],
@@ -229,6 +281,7 @@ describe('validación y plantillas', () => {
       },
     });
     expect(ready.ready).toBe(true);
+    expect(ready.canActivateOnline).toBe(false);
   });
 });
 

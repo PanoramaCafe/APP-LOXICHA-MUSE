@@ -19,7 +19,7 @@ import {
   fetchMarketStores, filterMarketStores, FULFILLMENT_LABELS,
   FULFILLMENT_SHORT_LABELS, initialCartForProduct, loadStoredCart,
   marketMunicipalities, marketSectors, marketFromPrice,
-  featuredProducts, offeredFulfillments,
+  featuredProducts, hasCapability, offeredFulfillments,
   PAYMENT_METHOD_DESCRIPTIONS, saveStoredCart,
   searchMarketItems, searchScore,
   MARKET_SEARCH_KIND_LABEL,
@@ -799,7 +799,11 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   const agenda = catalog.agenda
     ?? { available: false, services: [], professionals: [] };
   const bookable = canBookAppointments(store);
-  const agendaSector = isAgendaSector(store.sector);
+  // Sección de citas: giro de citas, o negocio mixto que activó agenda.
+  // Una cafetería sin agenda activada no muestra nada de citas.
+  const agendaSector = isAgendaSector(store.sector)
+    || store.agendaEnabled === true
+    || hasCapability(store, 'citas');
   // Bloque F: giro de alojamiento/eventos = «Reservar»/«Comprar
   // boletos» en vez de carrito; otro giro con el módulo conserva su
   // catálogo/carrito y suma la sección nueva.
@@ -810,10 +814,17 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   };
   const reservable = canReserveLodging(store);
   const ticketable = canBuyTickets(store);
-  const lodgingSector = isLodgingSector(store.sector);
-  const eventSector = isEventSector(store.sector);
-  const bookingSector = agendaSector || lodgingSector || eventSector;
-  const showCatalog = !bookingSector || catalog.products.length > 0;
+  const lodgingSector = isLodgingSector(store.sector)
+    || store.lodgingEnabled === true
+    || hasCapability(store, 'reservaciones');
+  const eventSector = isEventSector(store.sector)
+    || store.eventsEnabled === true
+    || hasCapability(store, 'boletos');
+  // Catálogo/carrito solo con capacidad de pedidos o catálogo (giro o
+  // mixto activado): un consultorio no muestra productos ni pedidos
+  // aunque queden banderas o productos viejos sin activar el extra.
+  const showCatalog = hasCapability(store, 'pedidos')
+    || hasCapability(store, 'catalogo');
   const paymentMethod: PublicPaymentMethod = selectedMethod
     && store.paymentMethods.includes(selectedMethod)
     ? selectedMethod
@@ -1006,7 +1017,8 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
               {store.schedule ? ` · ${store.schedule}` : ''}
             </p>
             <p className="market-store-chips">
-              {store.isOpen && store.prepTimeMinutes !== null && (
+              {store.isOpen && hasCapability(store, 'pedidos')
+                && store.prepTimeMinutes !== null && (
                 <span className="market-chip">
                   <Icon name="reloj" size={15} />
                   Preparación aprox. {store.prepTimeMinutes} min
@@ -1018,12 +1030,18 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
               {bookable && (
                 <span className="market-chip">Agendar cita en línea</span>
               )}
+              {reservable && (
+                <span className="market-chip">Reservar en línea</span>
+              )}
+              {ticketable && (
+                <span className="market-chip">Comprar boletos en línea</span>
+              )}
               {offered.map((f) => (
                 <span key={f} className="market-chip">
                   {FULFILLMENT_SHORT_LABELS[f]}
                 </span>
               ))}
-              {store.offersDelivery && (
+              {offered.includes('domicilio') && (
                 <span className="market-chip">
                   Envío {money(store.deliveryFee)}
                   {store.deliveryMinimum > 0
@@ -1036,7 +1054,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         {store.description && (
           <p className="market-store-desc">{store.description}</p>
         )}
-        {store.offersDelivery && store.deliveryZones && (
+        {offered.includes('domicilio') && store.deliveryZones && (
           <p className="market-delivery-info">
             Zonas de reparto: {store.deliveryZones}
           </p>
@@ -1066,7 +1084,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
         {demo && <span className="market-demo-badge">Demostración · tienda de ejemplo</span>}
       </header>
 
-      {!canOrder && showCatalog
+      {!canOrder && showCatalog && hasCapability(store, 'pedidos')
         && !(agendaSector && bookable)
         && !(lodgingSector && reservable)
         && !(eventSector && ticketable) && (

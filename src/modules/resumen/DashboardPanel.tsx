@@ -7,6 +7,10 @@ import { scoped } from '../../infrastructure/repository';
 import { Icon } from '../../shared/icons';
 import { fmtDate, money } from '../../shared/panel';
 import { profitabilityReport } from '../../domain/finanzas';
+import {
+  hasCapability, panelTabRelevant, sectorProfile,
+} from '../../domain/sectorProfile';
+import { agendaChecklist } from '../../domain/agenda';
 import '../../shared/finanzas.css';
 
 export function DashboardPanel({ ctx }: { ctx: Ctx }) {
@@ -90,12 +94,53 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
   const finanzasOff = ctx.source === 'supabase'
     && ctx.raw?.finanzasAvailable === false;
   const hasSales = sales.length > 0;
+  // Perfil por giro: accesos y tarjetas según la capacidad principal.
+  const profile = sectorProfile(tenant.sector);
+  const capCtx = {
+    sector: tenant.sector,
+    extraCapabilities: tenant.extraCapabilities ?? [],
+    agendaEnabled: agendaOn,
+    lodgingEnabled: lodgingOn,
+    eventsEnabled: eventsOn,
+  };
+  const ordersCapable = hasCapability(capCtx, 'pedidos');
+  const catalogCapable = hasCapability(capCtx, 'catalogo')
+    || ordersCapable;
+  const primaryTab = (profile.group === 'citas' ? 'agenda'
+    : profile.group === 'alojamiento' ? 'alojamiento'
+      : profile.group === 'entretenimiento' ? 'eventos'
+        : profile.group === 'otro' ? 'productos'
+          : 'gastronomia') as PanelTabKey;
+  const quickActions = ([
+    [primaryTab, profile.primaryActionLabel.replace(' en línea', '')],
+    ['ventas', 'Vender'],
+    [catalogCapable ? 'productos' : 'clientes',
+      catalogCapable
+        ? (profile.group === 'comida' ? 'Menú' : 'Catálogo')
+        : 'Clientes'],
+    ['caja', 'Caja'],
+  ] as [PanelTabKey, string][])
+    .filter(([key], i, all) => all.findIndex(([k]) => k === key) === i
+      && panelTabRelevant(key, capCtx));
+  const agendaSetup = (profile.group === 'citas' || agendaOn)
+    ? agendaChecklist({
+      tenant,
+      settings: (db.agendaSettings ?? [])
+        .find((x) => x.tenantId === tenant.id) ?? null,
+      services: scoped(db, user, tenant.id, db.appointmentServices ?? []),
+      professionals: scoped(db, user, tenant.id, db.professionals ?? []),
+      schedules: scoped(
+        db, user, tenant.id, db.professionalSchedules ?? []),
+    })
+    : null;
+  const sellableProducts = scoped(db, user, tenant.id, db.products)
+    .filter((x) => x.active && !x.isSupply && x.price > 0).length;
   return (
     <section>
       <h1>Resumen</h1>
       {ctx.onNavigate && (
         <div className="quick-grid" role="group" aria-label="Accesos rápidos">
-          {([['ventas', 'Vender'], ['gastronomia', 'Pedidos'], ['productos', 'Productos'], ['caja', 'Caja']] as [PanelTabKey, string][]).map(([key, label]) => (
+          {quickActions.map(([key, label]) => (
             <button key={key} type="button" className="quick-action" onClick={() => ctx.onNavigate?.(key)}>
               <span className="qa-ico"><Icon name={key} size={20} /></span>
               {label}
@@ -114,11 +159,14 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
           <p className="kpi">{money(sales.reduce((a, s) => a + s.total, 0), tenant.currency)}</p>
           <p className="muted small">Histórico; no son utilidades.</p>
         </div>
+        {ordersCapable && (
         <div className="card kpi-card ambar">
           <p className="kpi-label"><Icon name="gastronomia" size={18} /> Pedidos en curso</p>
           <p className="kpi">{pendingOps.length}</p>
           <p className="muted small">{pendingOps.length > 0 ? 'Revísalos en Pedidos.' : 'Sin pedidos pendientes.'}</p>
         </div>
+        )}
+        {catalogCapable && (
         <div className="card kpi-card ambar">
           <p className="kpi-label"><Icon name="inventario" size={18} /> Stock por acabarse</p>
           <p className="kpi">{low.length}</p>
@@ -132,7 +180,41 @@ export function DashboardPanel({ ctx }: { ctx: Ctx }) {
             </button>
           )}
         </div>
+        )}
       </div>
+      {agendaSetup && !agendaSetup.ready && ctx.onNavigate && (
+        <div className="card" aria-label="Arranque de agenda">
+          <h3><Icon name="agenda" size={18} /> Para recibir citas en línea</h3>
+          <p className="muted small">
+            {tenant.isPublic
+              ? 'Tu tienda ya se ve, pero todavía no se puede agendar. '
+              : 'Todavía no se puede agendar en línea. '}
+            Siguiente paso: {agendaSetup.blocking[0]?.label.toLowerCase()}
+            {' — '}{agendaSetup.blocking[0]?.help}
+          </p>
+          <button type="button" className="primary"
+            onClick={() => ctx.onNavigate?.('agenda')}>
+            Completar mi agenda paso a paso
+          </button>
+        </div>
+      )}
+      {catalogCapable && sellableProducts === 0 && ctx.onNavigate && (
+        <div className="card" aria-label="Arranque de catálogo">
+          <h3>
+            {profile.group === 'comida'
+              ? 'Crea tu menú paso a paso' : 'Crea tu catálogo paso a paso'}
+          </h3>
+          <p className="muted small">
+            Aún no tienes productos con precio. Empieza con una plantilla
+            de tu giro o agrega el primero; nada se publica hasta que tú
+            lo enciendas.
+          </p>
+          <button type="button" className="primary"
+            onClick={() => ctx.onNavigate?.('productos')}>
+            Empezar ahora
+          </button>
+        </div>
+      )}
       {agendaOn && (
         <div className="card" aria-label="Citas de hoy">
           <h3><Icon name="agenda" size={18} /> Citas de hoy</h3>

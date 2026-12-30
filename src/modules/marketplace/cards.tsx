@@ -5,8 +5,8 @@
 import { Link } from 'react-router-dom';
 import {
   canBookAppointments, canBuyTickets, canReserveLodging,
-  FULFILLMENT_SHORT_LABELS, offeredFulfillments, sectorLabel,
-  type MarketProduct, type MarketStore,
+  FULFILLMENT_SHORT_LABELS, hasCapability, offeredFulfillments,
+  sectorLabel, type MarketProduct, type MarketStore,
 } from './services';
 import { FavoriteButton } from '../cuenta-cliente/FavoriteButton';
 import type { FavoritesState } from '../cuenta-cliente/hooks';
@@ -47,7 +47,8 @@ export function StoreCard({ store, favorites, onNeedsLogin }: {
           </span>
           <span className="market-store-meta">
             {sectorLabel(store.sector)}{place ? ` · ${place}` : ''}
-            {store.isOpen && store.prepTimeMinutes !== null
+            {store.isOpen && hasCapability(store, 'pedidos')
+              && store.prepTimeMinutes !== null
               ? ` · Preparación aprox. ${store.prepTimeMinutes} min` : ''}
           </span>
           {store.description && <span className="market-store-desc">{store.description}</span>}
@@ -72,7 +73,8 @@ export function StoreCard({ store, favorites, onNeedsLogin }: {
               Comprar boletos en línea
             </span>
           )}
-          {store.isOpen && store.acceptsPublicRequests && (
+          {store.isOpen && hasCapability(store, 'pedidos')
+            && store.acceptsPublicRequests && (
             <span className="market-requests-badge">
               Acepta pedidos en línea
               {offeredFulfillments(store).length > 0

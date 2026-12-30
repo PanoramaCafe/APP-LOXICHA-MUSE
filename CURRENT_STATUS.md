@@ -1598,3 +1598,43 @@ HTML único: se sube todo `dist/`, incluido `assets/`).
 - Verificación local: ver reporte de la sesión (unitarias, lint,
   build, SQL embebido e install.sql). Sin push, sin aplicar
   migraciones, sin tocar Supabase real, sin republicar.
+
+## Actualización 30-dic-2026 — Perfil por giro + citas probables (local sin aplicar/republicar)
+
+Reporte real de Jordy: «Integra+» (consultorio) no permitía agendar
+como cliente y mostraba «Acepta pedidos en línea», «Pick up» y «Comer
+dentro»; no encontró plantilla de odontología. Causa raíz y detalle
+completo en `docs/PERFIL_POR_GIRO.md`.
+
+- **Fuente única por giro** (`src/domain/sectorProfile.ts` + espejo SQL
+  en migración 024): comida pedidos/pick up-domicilio-comer dentro según
+  configure; comercio catálogo/recoger-envío sin comer dentro;
+  servicios/salud-belleza/consultorio citas sin pedidos ni entregas;
+  alojamiento reservaciones; entretenimiento boletos. Giro nuevo
+  explícito **Odontología / dentista**. Publicar/abrir/aceptar en línea
+  siguen opt-in.
+- **Alta coherente** (registro superadmin, alta manual,
+  `create_store_with_owner`, demo): nace con valores de su giro; el
+  snapshot conserva plan+giro pero solo se activan núcleo + especialidad
+  del giro. Tienda pública, primera pantalla, panel, barra inferior,
+  resumen y configuración solo muestran lo del giro; lo extra es
+  activación avanzada explícita de negocio mixto
+  (`stores.extra_capabilities` o módulo especializado).
+- **Corrección de existentes** en la migración 024, idempotente y sin
+  borrar datos: apaga pedidos/entregas solo en giros de
+  citas/alojamiento/eventos sin operaciones de pedido ni catálogo con
+  precios; con evidencia se respeta como mixto. Integra+ queda
+  corregido por la migración si cumple el criterio. El servidor rechaza
+  pedidos sin capacidad de pedidos y «comer dentro» fuera de comida.
+- **Citas probables**: asistente de arranque visible en Agenda y
+  Resumen con botón por paso, explicación accionable si la tienda está
+  publicada sin poder agendar, activación en un toque explícito al
+  completar servicios+profesional+horario, plantillas buscables con
+  sinónimos (odontología/dentista, consultorio general, barbería, salón,
+  taller, veterinaria, asesoría) en $0/no disponibles, sin expediente
+  clínico. Propietario nuevo aterriza en Resumen según su giro.
+- Migración `20261230002400_perfil_por_giro.sql` **sin aplicar**;
+  `install.sql` regenerado 00100–02400. Sin push, sin tocar Supabase
+  real, sin republicar: el agente principal verifica, aplica, comprueba
+  Integra+ y republica todo `dist/`. Procedimiento para Jordy en
+  `docs/PERFIL_POR_GIRO.md`.

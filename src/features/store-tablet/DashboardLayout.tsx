@@ -1,5 +1,5 @@
 import "./DashboardLayout.css";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PanelApp, { type PanelTabKey } from "../../presentation/PanelApp";
 import { Icon } from "../../shared/icons";
@@ -7,6 +7,10 @@ import { panelModuleById } from "../../modules/registry";
 import { moduleLabel, moduleShortLabel, type PanelModuleDef } from "../../shared/panel";
 import { PedidosAlarm } from "../../modules/pedidos/PedidosAlarm";
 import { NAV_ORDER } from "./navOrder";
+import {
+  panelTabRelevant, primaryPanelTabs, type CapabilityContext,
+} from "../../domain/sectorProfile";
+import { supabase } from "../../lib/supabase";
 
 export type PanelTab = PanelTabKey;
 
@@ -59,10 +63,52 @@ export function DashboardLayout({
   const [focusOperationId, setFocusOperationId] = useState<string | null>(null);
 
   const isOwnerOrAdmin = userRole === "owner" || userRole === "admin";
+  // Perfil por giro: la navegación solo muestra lo relevante para este
+  // negocio (un consultorio no ve Pedidos/Mesas/Alojamiento/Eventos).
+  // Lo extra de un negocio mixto aparece cuando su capacidad/módulo está
+  // activado de verdad; se lee en una consulta chica y, si aún no está
+  // la migración 024, manda solo el giro (sin romper el panel).
+  const [fetchedCap, setFetchedCap] = useState<{
+    storeId: string; ctx: Omit<CapabilityContext, 'sector'>;
+  } | null>(null);
+  const capCtx: CapabilityContext = {
+    sector: storeSector,
+    ...(fetchedCap?.storeId === storeId
+      ? fetchedCap.ctx : { extraCapabilities: [] }),
+  };
+  useEffect(() => {
+    if (!supabase) return;
+    let cancelled = false;
+    void (async () => {
+      const [modulesRes, storeRes] = await Promise.all([
+        supabase.from("store_modules")
+          .select("module_key, activated").eq("store_id", storeId),
+        supabase.from("stores")
+          .select("extra_capabilities").eq("id", storeId).maybeSingle(),
+      ]);
+      if (cancelled) return;
+      const on = (key: string) => (modulesRes.data ?? []).some(
+        (m) => m.module_key === key && m.activated);
+      setFetchedCap({
+        storeId,
+        ctx: {
+          extraCapabilities: Array.isArray(storeRes.data?.extra_capabilities)
+            ? storeRes.data.extra_capabilities : [],
+          agendaEnabled: on("agenda"),
+          lodgingEnabled: on("alojamiento"),
+          eventsEnabled: on("eventos"),
+        },
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [storeId, storeSector]);
   const visibleItems = NAV_ITEMS.filter(
-    (item) => !item.ownerOnly || isOwnerOrAdmin
+    (item) => (!item.ownerOnly || isOwnerOrAdmin)
+      && panelTabRelevant(item.id, capCtx)
   );
-  const primaryItems = visibleItems.filter((item) => item.primary).slice(0, 4);
+  const primaryItems = primaryPanelTabs(capCtx)
+    .map((id) => visibleItems.find((item) => item.id === id))
+    .filter((item): item is PanelModuleDef => item !== undefined);
   const moreItems = visibleItems.filter((item) => !item.primary);
   const activeInMore = moreItems.some((item) => item.id === activeTab);
 
