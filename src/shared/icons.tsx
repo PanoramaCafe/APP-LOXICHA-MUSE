@@ -24,6 +24,7 @@ const PATHS: Record<string, React.ReactNode> = {
   tarjeta: (<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /></>),
   transferencia: (<><path d="M4 8h13M13.5 4.5 17 8l-3.5 3.5M20 16H7M10.5 12.5 7 16l3.5 3.5" /></>),
   atras: (<><path d="M15 5l-7 7 7 7" /></>),
+  flecha: (<><path d="M4.5 12h15M13.5 6l6 6-6 6" /></>),
   chevron: (<><path d="m6 9 6 6 6-6" /></>),
   // Iconos de comida/categoría (propios, mismo trazo): sin foto se muestra
   // el icono de su categoría, nunca una letra.

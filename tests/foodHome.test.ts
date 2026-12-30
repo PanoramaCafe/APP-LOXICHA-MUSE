@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildFoodProducts, businessAccessLink, demoFoodMarketplace,
-  filterFoodProducts, filterMarketStores, foodCategories,
-  initialCartForProduct, isFoodSector, storesInGroup,
+  filterFoodProducts, filterHomeFoodProducts, filterHomeStores,
+  filterMarketStores, foodCategories, HOME_MODES,
+  initialCartForProduct, isFoodSector, predominantZone, sectorGroup,
+  storeActionChips, storeMatchesHomeFilters, storesInGroup,
   type MarketCategory, type MarketProduct, type MarketStore,
 } from '../src/infrastructure/marketplace';
 
@@ -109,6 +111,101 @@ describe('primera pantalla: marketplace de comida', () => {
     expect(initialCartForProduct(open, null)).toEqual([]);
     const closed = { ...open, store: { ...STORES[0], isOpen: false } };
     expect(initialCartForProduct(closed, 'p-cafe')).toEqual([]);
+  });
+
+  it('modos por giro: servicios incluye salud y eventos es corto', () => {
+    expect(HOME_MODES.map((m) => m.label))
+      .toEqual(['Comida', 'Servicios', 'Alojamiento', 'Eventos']);
+    expect(HOME_MODES[0].href).toBe('/');
+    // Un consultorio (Integra+) se encuentra en Servicios, no solo en salud.
+    expect(storesInGroup(STORES, 'servicios').map((s) => s.slug))
+      .toEqual(['dental']);
+    expect(filterMarketStores(STORES, { group: 'servicios' })
+      .map((s) => s.slug)).toEqual(['dental']);
+    expect(sectorGroup('eventos')?.sectors).toEqual(['entretenimiento']);
+    expect(sectorGroup('salud')?.label).toBe('Salud y belleza');
+    expect(sectorGroup('no-existe')).toBeNull();
+  });
+
+  it('zona predominante de los negocios publicados, sin inventar', () => {
+    expect(predominantZone(STORES)).toBe('San Agustín Loxicha');
+    expect(predominantZone([
+      store({ slug: 'a', municipality: 'San Bartolomé Loxicha' }),
+      store({ slug: 'b', municipality: 'San Agustín Loxicha' }),
+      store({ slug: 'c', municipality: 'San Bartolomé Loxicha' }),
+    ])).toBe('San Bartolomé Loxicha');
+    // Empate: orden alfabético; sin municipio manda la localidad.
+    expect(predominantZone([
+      store({ slug: 'a', municipality: null, locality: 'Zimatlán' }),
+      store({ slug: 'b', municipality: null, locality: 'Ayoquezco' }),
+    ])).toBe('Ayoquezco');
+    expect(predominantZone([])).toBeNull();
+    expect(predominantZone([
+      store({ slug: 'a', municipality: null, locality: null }),
+    ])).toBeNull();
+  });
+
+  it('filtros en píldoras sobre negocios y comida, con datos reales', () => {
+    const cafe = STORES[0]; // abierto, acepta pedidos, pick up
+    const dental = {
+      ...STORES[2], agendaEnabled: true, acceptsOnlineAppointments: true,
+      // Banderas viejas de comida en un consultorio: no crean pedidos.
+      acceptsPublicRequests: true, offersPickup: true, offersDineIn: true,
+    };
+    const closed = STORES[1];
+    expect(storeMatchesHomeFilters(cafe, ['abiertos', 'pedidos', 'recoger']))
+      .toBe(true);
+    expect(storeMatchesHomeFilters(cafe, ['cita'])).toBe(false);
+    expect(storeMatchesHomeFilters(dental, ['cita'])).toBe(true);
+    expect(storeMatchesHomeFilters(dental, ['pedidos'])).toBe(false);
+    expect(storeMatchesHomeFilters(dental, ['recoger'])).toBe(false);
+    expect(storeMatchesHomeFilters(closed, ['abiertos'])).toBe(false);
+    expect(storeMatchesHomeFilters(closed, ['pedidos'])).toBe(false);
+    expect(storeMatchesHomeFilters(cafe, [])).toBe(true);
+    // Comunidad: todos los giros, filtrados por píldora y búsqueda.
+    const all = [cafe, closed, dental, STORES[3], STORES[4]];
+    expect(filterHomeStores(all, { homeFilters: ['cita'] })
+      .map((s) => s.slug)).toEqual(['dental']);
+    expect(filterHomeStores(all, { homeFilters: ['abiertos'] })
+      .map((s) => s.slug)).not.toContain('tacos');
+    expect(filterHomeStores(all, { query: 'hotel' })
+      .map((s) => s.slug)).toEqual(['hotel']);
+    // Comida para ti: la píldora de cita deja la comida fuera.
+    const items = buildFoodProducts(STORES, PRODUCTS, CATEGORIES);
+    expect(filterHomeFoodProducts(items, { homeFilters: ['recoger'] })
+      .map((i) => i.product.id)).toEqual(['p-cafe']);
+    expect(filterHomeFoodProducts(items, { homeFilters: ['cita'] }))
+      .toEqual([]);
+    expect(filterHomeFoodProducts(items, { category: 'Tacos' })
+      .map((i) => i.product.id)).toEqual(['p-taco']);
+  });
+
+  it('chips de acción por giro: solo lo que hoy se puede hacer', () => {
+    expect(storeActionChips(STORES[0]))
+      .toEqual(['Acepta pedidos · Pick up']);
+    expect(storeActionChips({
+      ...STORES[0], offersDelivery: true, offersDineIn: true,
+    })).toEqual(['Acepta pedidos · Domicilio · Pick up · Comer dentro']);
+    // Cerrado: sin chip de pedidos, la insignia Cerrado lo dice.
+    expect(storeActionChips(STORES[1])).toEqual([]);
+    // Consultorio con agenda: Agendar cita, nunca pedidos/pick up.
+    expect(storeActionChips({
+      ...STORES[2], agendaEnabled: true, acceptsOnlineAppointments: true,
+      acceptsPublicRequests: true, offersPickup: true,
+    })).toEqual(['Agendar cita']);
+    // Consultorio sin agenda en línea: sin chip (no se inventa).
+    expect(storeActionChips(STORES[2])).toEqual([]);
+    expect(storeActionChips({
+      ...STORES[3], lodgingEnabled: true, acceptsOnlineLodging: true,
+    })).toEqual(['Reservar']);
+    expect(storeActionChips(store({
+      slug: 'foro', sector: 'entretenimiento',
+      eventsEnabled: true, acceptsOnlineEvents: true,
+    }))).toEqual(['Boletos']);
+    // Mixto explícito: su acción principal va primero.
+    expect(storeActionChips({
+      ...STORES[0], agendaEnabled: true, acceptsOnlineAppointments: true,
+    })).toEqual(['Acepta pedidos · Pick up', 'Agendar cita']);
   });
 
   it('demo de comida etiquetada como ejemplo', () => {

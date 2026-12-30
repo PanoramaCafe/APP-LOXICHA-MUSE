@@ -1011,3 +1011,215 @@
   border: 1px solid var(--linea); border-radius: var(--radio-sm);
   background: var(--papel); color: var(--tinta);
 }
+
+/* ============================================================
+   Primera pantalla aprobada por Jordy (30-dic-2026): zona arriba,
+   modos por giro, categorías grandes, filtros en píldoras,
+   «Negocios de tu comunidad», «Comida para ti» y buscar flotante
+   abajo con carrito. Solo .food-home / clases home-* y community-*:
+   el panel del negocio y la tienda no cambian.
+   ============================================================ */
+.food-home {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+.food-zone {
+  display: flex; align-items: center; gap: var(--e1);
+  flex: 1; min-width: 0; min-height: var(--toque);
+  color: var(--cafe-800);
+}
+.food-zone svg { flex: none; }
+.food-zone-text {
+  display: flex; flex-direction: column; line-height: 1.15; min-width: 0;
+}
+.food-zone-text small { color: var(--tinta-suave); font-size: var(--texto-xs); }
+.food-zone-text strong {
+  color: var(--cafe-950); font-size: var(--texto-base);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.food-access { flex: none; flex-wrap: nowrap; }
+.food-access-btn { white-space: nowrap; }
+.food-demo-row { margin: var(--e2) 0 0; }
+
+/* Modos por giro: pestañas con icono, activo con línea terracota */
+.home-modes {
+  display: flex; margin-top: var(--e1);
+  border-bottom: 1px solid var(--linea-suave);
+}
+.home-mode {
+  flex: 1; min-width: 0; min-height: 56px;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2px;
+  padding: var(--e1);
+  color: var(--tinta-suave); text-decoration: none;
+  font-size: var(--texto-xs); font-weight: 700;
+  border-bottom: 3px solid transparent; margin-bottom: -1px;
+}
+.home-mode span { white-space: nowrap; }
+.home-mode:hover { color: var(--cafe-900); }
+.home-mode.active {
+  color: var(--cafe-800);
+  border-bottom-color: var(--cafe-800);
+}
+@media (min-width: 560px) {
+  .home-mode {
+    flex-direction: row; gap: var(--e2);
+    min-height: 52px; font-size: var(--texto-sm);
+  }
+}
+
+/* Categorías visuales grandes (solo reales, como antes) */
+.home-categories { padding: var(--e3) 2px var(--e1); }
+.food-home .market-category-chip {
+  min-width: 88px; max-width: 104px;
+  font-size: var(--texto-sm); white-space: normal;
+}
+.food-home .market-category-chip > span:last-child {
+  text-align: center; line-height: 1.2;
+}
+.food-home .market-category-art {
+  width: 64px; height: 64px; border-radius: 18px;
+}
+
+/* Filtros en píldoras con datos reales */
+.home-filters {
+  display: flex; gap: var(--e2); overflow-x: auto;
+  scrollbar-width: none; padding: var(--e2) 2px;
+}
+.home-filters::-webkit-scrollbar { display: none; }
+.home-filter-pill {
+  flex: none; display: inline-flex; align-items: center; gap: var(--e1);
+  min-height: var(--toque); padding: 0 var(--e3);
+  border: 1px solid var(--linea); border-radius: var(--radio-pill);
+  background: var(--papel); color: var(--tinta);
+  font: inherit; font-size: var(--texto-sm); font-weight: 700;
+  cursor: pointer; white-space: nowrap;
+}
+.home-filter-pill svg { color: var(--cafe-800); flex: none; }
+.home-filter-pill.active {
+  background: var(--cafe-800); border-color: var(--cafe-800); color: #fff;
+}
+.home-filter-pill.active svg { color: #fff; }
+
+/* Encabezado de sección con flecha / ver todo */
+.home-section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--e3);
+}
+.home-section-head .market-section-title { min-width: 0; }
+.home-see-all {
+  flex: none; display: inline-flex; align-items: center; gap: var(--e1);
+  min-height: var(--toque); margin-top: var(--e3);
+  color: var(--cafe-800); font-weight: 700; font-size: var(--texto-sm);
+  text-decoration: none; white-space: nowrap;
+}
+
+/* Negocios de tu comunidad: tarjetas horizontales de todos los giros */
+.community-carousel {
+  display: flex; gap: var(--e3); overflow-x: auto;
+  scrollbar-width: none; padding: var(--e1) 2px var(--e3);
+  scroll-snap-type: x proximity;
+}
+.community-carousel::-webkit-scrollbar { display: none; }
+.community-card {
+  position: relative; flex: none; scroll-snap-align: start;
+  width: min(280px, 84vw);
+  background: var(--papel); border: 1px solid var(--linea-suave);
+  border-radius: 16px; box-shadow: var(--sombra-sm); overflow: hidden;
+}
+.community-main {
+  display: flex; flex-direction: column; height: 100%;
+  color: inherit; text-decoration: none;
+}
+.community-cover {
+  position: relative; flex: none; height: 116px;
+  background: var(--cafe-100); color: var(--cafe-800);
+  display: grid; place-items: center; overflow: hidden;
+}
+.community-cover-icon {
+  width: 72px; height: 72px; border-radius: 50%;
+  background: var(--papel); color: var(--cafe-800);
+  border: 1px solid var(--cafe-500); box-shadow: var(--sombra-sm);
+  display: grid; place-items: center;
+}
+.community-cover img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.community-badge { position: absolute; top: var(--e2); left: var(--e2); z-index: 1; }
+.community-favorite-slot {
+  position: absolute; top: var(--e1); right: var(--e1); z-index: 2;
+}
+.community-body {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: var(--e3); min-width: 0;
+}
+.community-name {
+  color: var(--cafe-950); font-size: var(--texto-base); line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden;
+}
+.community-body .market-store-meta,
+.community-body .market-store-schedule {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.community-chips {
+  display: flex; flex-wrap: wrap; gap: var(--e1); margin-top: var(--e2);
+}
+
+/* Buscar flotante abajo + carrito flotante (sin tapar contenido) */
+.home-floating-spacer { height: var(--e4); }
+.home-floating {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  max-width: 880px; margin: 0 auto;
+  padding: 0 var(--e4) calc(var(--e3) + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+.home-floating-row {
+  display: flex; gap: var(--e2); align-items: stretch;
+  pointer-events: auto;
+}
+.home-floating-search {
+  flex: 1; min-width: 0;
+  box-shadow: var(--sombra);
+}
+.home-floating-cart {
+  position: relative; flex: none;
+  width: 52px; min-height: 52px; border-radius: var(--radio-pill);
+  background: var(--cafe-800); color: #fff;
+  display: grid; place-items: center; text-decoration: none;
+  box-shadow: var(--sombra);
+}
+.home-floating-cart:hover { background: var(--cafe-950); color: #fff; }
+.home-cart-count {
+  position: absolute; top: -4px; right: -4px;
+  min-width: 22px; height: 22px; padding: 0 var(--e1);
+  border-radius: var(--radio-pill); background: var(--verde); color: #fff;
+  border: 2px solid var(--papel);
+  display: grid; place-items: center;
+  font-size: var(--texto-xs); font-weight: 800;
+}
+.home-search-all {
+  pointer-events: auto;
+  background: var(--papel); border: 1px solid var(--linea-suave);
+  border-radius: var(--radio); box-shadow: var(--sombra-sm);
+  padding: var(--e2) var(--e3); margin: 0 0 var(--e2);
+}
+.home-search-all a {
+  display: inline-flex; align-items: center; min-height: var(--toque);
+}
+
+@media (max-width: 560px) {
+  /* La zona manda a la izquierda también en teléfono. */
+  .food-home .food-topbar { justify-content: space-between; }
+  .home-floating { padding-left: var(--e3); padding-right: var(--e3); }
+}
+@media (max-width: 430px) {
+  .food-access { gap: var(--e1); }
+  .food-access-btn { padding: 0 var(--e2); font-size: var(--texto-xs); }
+  .food-access-btn svg { display: none; }
+  .food-zone-text strong { font-size: var(--texto-sm); }
+  /* «Alojamiento» completo en 320px sin desbordar su pestaña. */
+  .home-mode { padding: var(--e1) 2px; font-size: 0.78rem; }
+  .food-home .market-category-chip { min-width: 80px; }
+  .food-home .market-category-art { width: 60px; height: 60px; }
+}

@@ -105,3 +105,72 @@ consigue tras aplicar 012/013/014 y republicar, en este orden:
   de elecciones anterior): Escape y toque fuera cierran.
 - La primera pantalla carga productos de todas las tiendas de comida
   (como antes); con muchos negocios habrá que paginar.
+
+## Primera pantalla aprobada por Jordy (30-dic-2026, local sin republicar)
+
+Jordy aprobó aplicar esta propuesta visual en la primera pantalla
+(`/`); quedó construida en local, **sin push ni republicar** (el agente
+principal republica y verifica en vivo, incluidos Panorama Café e
+Integra+ reales). El panel del negocio y la lógica de
+pedidos/citas no cambian; solo datos reales, sin inventar
+calificaciones, descuentos, tiempos ni fotos.
+
+Orden de la pantalla (`src/modules/marketplace/FoodHomePage.tsx`):
+
+- **Arriba**: zona con pin a la izquierda — municipio/localidad
+  predominante de los negocios publicados (`predominantZone`; con los
+  negocios actuales, San Agustín Loxicha; mientras carga o sin datos
+  dice «Tu zona», nunca un lugar inventado) — y Entrar / Soy negocio a
+  la derecha, con el comportamiento de sesión de siempre (Mi cuenta /
+  Mi negocio).
+- **Modos por giro** en pestañas con icono propio: Comida (activo en
+  `/`, línea terracota), Servicios, Alojamiento y Eventos, que llevan
+  al marketplace filtrado por grupo. «Servicios» reúne servicios +
+  salud y belleza para que un consultorio como Integra+ se encuentre
+  ahí (`?grupo=salud` sigue funcionando) y «Eventos» es el nombre
+  corto de entretenimiento (`sectorGroup` en
+  `src/infrastructure/marketplace.ts`). Comercio no tiene pestaña (la
+  propuesta aprobó cuatro): sus negocios salen en la comunidad y en
+  «Ver todo».
+- **Categorías visuales grandes** con icono, solo categorías reales de
+  comida con productos disponibles (+ «Todo»); tocar filtra la comida
+  como antes.
+- **Filtros en píldoras** funcionales y combinables (AND) sobre
+  negocios y comida mostrados: Abiertos ahora, Acepta pedidos, Para
+  recoger y Agendar cita (`storeMatchesHomeFilters`). Pedidos/recoger
+  exigen poder pedir ahora mismo según perfil por giro (un
+  consultorio nunca cumple por banderas viejas); cita es la agenda en
+  línea real aunque el local esté cerrado.
+- **«Negocios de tu comunidad»** con flecha/ver todo
+  (`/marketplace`): tarjetas horizontales de **todos los giros**
+  publicados con portada real o bloque cálido con icono del giro,
+  insignia Abierto/Cerrado real, nombre, giro/localidad, horario real
+  si existe y chip de acción real según perfil por giro
+  (`storeActionChips`: «Acepta pedidos · Pick up», «Agendar cita»,
+  «Reservar», «Boletos»; cerrado o sin acción en línea = sin chip).
+  Rendimiento: no se descarga nada extra, porque
+  `fetchFoodMarketplace` ya traía todas las tiendas públicas y solo
+  acota el catálogo a comida paginado; eso no cambió.
+- **Promociones y Destacados** solo reales, como antes, integrados
+  entre la comunidad y la comida; se ocultan al buscar/filtrar.
+- **«Comida para ti»** con flecha/ver todo (establecimientos de
+  comida): lista compacta nombre, negocio/precio desde y botón «+»
+  que lleva a la tienda con el producto abierto (agrega o abre el
+  selector según opciones/elecciones, como hoy).
+- **Buscar flotante abajo** «¿Qué se te antoja hoy?» con **carrito
+  flotante**: con pedido guardado lleva a esa tienda con su conteo;
+  sin pedido, el botón baja a «Comida para ti». Espaciador,
+  `safe-area` y ancho centrado (880px) para no tapar contenido en
+  teléfono ni escritorio. La búsqueda sigue como hoy, incluido el
+  enlace a buscar en todos los giros sobre la barra flotante.
+- Responsivo pensado para 320/360/390/430/tablet/escritorio, táctil
+  ≥44px, iconos SVG propios (nuevo `flecha`), sin degradados ni
+  marcas/colores ajenos.
+
+Verificación local de esta entrega: `npm test` 327/327 (22 archivos;
+4 pruebas nuevas en `tests/foodHome.test.ts`: modos/alias de grupo,
+zona predominante, filtros y chips por giro), `npm run lint` 0
+errores y `VITE_BASE_PATH=/APP-LOXICHA-MUSE/ npm run build` verde.
+Pendiente del agente principal: republicar y verificar en vivo en
+teléfono (zona, pestañas, filtros, comunidad con Panorama Café e
+Integra+, buscar/carrito flotantes).

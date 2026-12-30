@@ -1653,3 +1653,25 @@ verificación final y qué hacer si algo sale mal. Huecos honestos
 documentados: crear giros y cambiar el giro de un negocio existente
 siguen requiriendo código/migración, no hay botón en el panel. Solo
 documentación; sin cambios de código.
+
+## Actualización 30-dic-2026 — Primera pantalla aprobada por Jordy (local sin republicar)
+
+Jordy aprobó la propuesta visual de la primera pantalla y quedó
+aplicada en local (detalle en `docs/REDISENO_CLIENTE.md`): zona real
+predominante con pin + Entrar/Soy negocio a la derecha (Mi cuenta/Mi
+negocio con sesión), modos por giro Comida/Servicios/Alojamiento/
+Eventos (activo con línea terracota; Servicios incluye salud para que
+Integra+ se encuentre ahí), categorías reales grandes, filtros en
+píldoras funcionales (Abiertos ahora/Acepta pedidos/Para recoger/
+Agendar cita), «Negocios de tu comunidad» con todos los giros y chip
+de acción real por perfil, promociones/destacados solo reales,
+«Comida para ti» con «+» como hoy y buscar flotante abajo con carrito
+flotante. Sin descarga extra: las tiendas de todos los giros ya
+llegaban y el catálogo sigue acotado a comida paginado. Panel y
+lógica de pedidos/citas intactos.
+
+- Verificación local: `npm test` 327/327 (22 archivos, 4 nuevas),
+  lint 0 errores, build `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` verde.
+- Sin push, sin migraciones, sin tocar datos reales ni republicar:
+  el agente principal republica y verifica en vivo (Panorama Café e
+  Integra+ en la comunidad, filtros y barra flotante en teléfono).

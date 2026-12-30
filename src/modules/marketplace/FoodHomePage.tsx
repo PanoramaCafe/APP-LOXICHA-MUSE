@@ -1,24 +1,29 @@
-// Primera pantalla (/): marketplace de comida. Lo primero que ve el
-// cliente son productos de establecimientos de comida para decidir rápido;
-// los demás giros van en bloques más abajo (búsqueda más específica).
-// Arriba a la izquierda: acceso de cliente y de dueño/administrador.
-// Sin Supabase: comida de ejemplo etiquetada. Error real: reintento en
-// español, nunca se sustituye por demo.
+// Primera pantalla (/): propuesta visual aprobada por Jordy el
+// 30-dic-2026 (docs/REDISENO_CLIENTE.md). Arriba la zona real de los
+// negocios publicados y Entrar / Soy negocio a la derecha; modos por
+// giro (Comida activo aquí, Servicios/Alojamiento/Eventos filtran el
+// marketplace); categorías reales grandes; filtros en píldoras con
+// hechos reales; «Negocios de tu comunidad» con todos los giros (las
+// tiendas ya llegan completas en fetchFoodMarketplace, solo el
+// catálogo se acota a comida: sin descarga extra); promociones y
+// destacados solo reales; «Comida para ti»; buscar flotante abajo con
+// carrito flotante. Sin inventar calificaciones, tiempos ni fotos.
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import {
-  businessAccessLink, canRequestFromStore, demoFoodMarketplace,
-  fetchFoodMarketplace, filterFoodProducts, filterMarketStores,
-  foodCategories, isFoodSector, marketFromPrice, SECTOR_GROUPS,
-  sortMarketStores, storesInGroup,
-  type FoodMarketplaceData, type MarketFoodProduct,
+  businessAccessLink, canRequestFromStore, cartCount,
+  demoFoodMarketplace, fetchFoodMarketplace, filterHomeFoodProducts,
+  filterHomeStores, foodCategories, HOME_FILTERS, HOME_MODES,
+  isFoodSector, loadStoredCart, marketFromPrice, predominantZone,
+  type FoodMarketplaceData, type HomeFilterId, type MarketFoodProduct,
+  type StoredCart,
 } from './services';
 import { Icon } from '../../shared/icons';
 import { useSession } from '../../shared/auth';
 import { useFavorites } from '../cuenta-cliente/hooks';
 import {
-  MarketSkeleton, ProductThumb, PromoCarousel, StoreCard,
+  CommunityStoreCard, MarketSkeleton, ProductThumb, PromoCarousel,
 } from './cards';
 import { iconForCategory } from '../../shared/categoryIcon';
 import { activeChoiceGroups } from '../../domain/choiceGroups';
@@ -88,6 +93,22 @@ function FoodProductCard({ item }: { item: MarketFoodProduct }) {
   );
 }
 
+/** Título de sección con «Ver todo» y flecha a la derecha. */
+function SectionHead({ title, href, linkLabel }: {
+  title: string;
+  href: string;
+  linkLabel: string;
+}) {
+  return (
+    <div className="home-section-head">
+      <h2 className="market-section-title">{title}</h2>
+      <Link className="home-see-all" to={href} aria-label={linkLabel}>
+        Ver todo <Icon name="flecha" size={18} />
+      </Link>
+    </div>
+  );
+}
+
 export function FoodHomePage({
   businessHasSession, businessMembershipSlugs,
 }: FoodHomePageProps) {
@@ -104,6 +125,20 @@ export function FoodHomePage({
   const error = demo || result.attempt !== attempt ? null : result.error;
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string | null>(null);
+  const [homeFilters, setHomeFilters] = useState<HomeFilterId[]>([]);
+  // Carrito flotante: el pedido guardado de una tienda (si hay) lleva
+  // de vuelta a esa tienda; sin pedido, el botón baja a la comida.
+  const [storedCart, setStoredCart] = useState<StoredCart | null>(
+    () => loadStoredCart());
+  useEffect(() => {
+    const refresh = () => setStoredCart(loadStoredCart());
+    window.addEventListener('storage', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
 
   useEffect(() => {
     if (demo) return;
@@ -119,29 +154,48 @@ export function FoodHomePage({
     membershipSlugs: businessMembershipSlugs,
   });
 
-  const foodStores = useMemo(
-    () => (data ? sortMarketStores(data.stores.filter((s) => isFoodSector(s.sector))) : []),
+  const zone = useMemo(
+    () => (data ? predominantZone(data.stores) : null),
     [data],
-  );
-  const visibleFoodStores = useMemo(
-    () => filterMarketStores(foodStores, { query }),
-    [foodStores, query],
   );
   const categories = useMemo(
     () => (data ? foodCategories(data.foodProducts) : []),
     [data],
   );
-  const visibleProducts = useMemo(
-    () => (data ? filterFoodProducts(data.foodProducts, { query, category }) : []),
-    [data, query, category],
+  const communityStores = useMemo(
+    () => (data ? filterHomeStores(data.stores, { query, homeFilters }) : []),
+    [data, query, homeFilters],
   );
-  const otherGroups = SECTOR_GROUPS.filter((g) => g.id !== 'comida');
+  const visibleProducts = useMemo(
+    () => (data
+      ? filterHomeFoodProducts(data.foodProducts, { query, category, homeFilters })
+      : []),
+    [data, query, category, homeFilters],
+  );
   const searching = query.trim().length > 0;
+  const filtering = searching || category !== null || homeFilters.length > 0;
+  const clearFilters = () => {
+    setQuery('');
+    setCategory(null);
+    setHomeFilters([]);
+  };
+  const toggleFilter = (id: HomeFilterId) => setHomeFilters(
+    homeFilters.includes(id)
+      ? homeFilters.filter((f) => f !== id)
+      : [...homeFilters, id]);
+  const cartItems = storedCart ? cartCount(storedCart.lines) : 0;
 
   return (
     <main className="market-page food-home">
+      <h1 className="sr-only">¿Qué se te antoja hoy?</h1>
       <header className="food-topbar">
-        <span className="food-brand">APP RESTAURANTE</span>
+        <span className="food-zone">
+          <Icon name="ubicacion" size={20} />
+          <span className="food-zone-text">
+            <small>Estás viendo</small>
+            <strong>{zone ?? 'Tu zona'}</strong>
+          </span>
+        </span>
         <nav className="food-access" aria-label="Iniciar sesión">
           <Link className="food-access-btn primary" to="/cuenta">
             <Icon name="personal" size={18} />
@@ -154,62 +208,73 @@ export function FoodHomePage({
         </nav>
       </header>
 
-      <section className="food-hero" aria-labelledby="food-title">
-        <div className="food-title-row">
-          <h1 id="food-title">¿Qué se te antoja hoy?</h1>
-          {demo && (
-            <span className="market-demo-badge">Demostración · comida de ejemplo</span>
-          )}
-        </div>
-      </section>
-      <div className="market-menu-tools">
-        <label className="market-search">
-          <Icon name="buscar" size={20} />
-          <span className="sr-only">Buscar comida o establecimientos de comida</span>
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Busca tacos, café, tlayudas…"
-          />
-        </label>
-        {!error && data !== null && categories.length > 0 && (
-          <div className="market-category-carousel" role="group"
-            aria-label="Categorías de comida">
+      <nav className="home-modes" aria-label="Modos por giro">
+        {HOME_MODES.map((mode) => (
+          <Link
+            key={mode.id}
+            className={`home-mode${mode.id === 'comida' ? ' active' : ''}`}
+            to={mode.href}
+            aria-current={mode.id === 'comida' ? 'page' : undefined}
+          >
+            <Icon name={mode.icon} size={24} />
+            <span>{mode.label}</span>
+          </Link>
+        ))}
+      </nav>
+      {demo && (
+        <p className="food-demo-row">
+          <span className="market-demo-badge">
+            Demostración · negocios y comida de ejemplo
+          </span>
+        </p>
+      )}
+
+      {!error && data !== null && categories.length > 0 && (
+        <div
+          className="market-category-carousel home-categories"
+          role="group" aria-label="Categorías de comida"
+        >
+          <button
+            type="button"
+            className={`market-category-chip${!category ? ' active' : ''}`}
+            aria-current={!category ? 'true' : undefined}
+            onClick={() => setCategory(null)}
+          >
+            <span className="market-category-art no-photo" aria-hidden="true">
+              <Icon name="gastronomia" size={34} />
+            </span>
+            <span>Todo</span>
+          </button>
+          {categories.map((name) => (
             <button
-              type="button"
-              className={`market-category-chip${!category ? ' active' : ''}`}
-              aria-current={!category ? 'true' : undefined}
-              onClick={() => setCategory(null)}
+              key={name} type="button"
+              className={`market-category-chip${category === name ? ' active' : ''}`}
+              aria-current={category === name ? 'true' : undefined}
+              onClick={() => setCategory(category === name ? null : name)}
             >
               <span className="market-category-art no-photo" aria-hidden="true">
-                <Icon name="gastronomia" size={28} />
+                <Icon name={iconForCategory(name)} size={34} />
               </span>
-              <span>Todo</span>
+              <span>{name}</span>
             </button>
-            {categories.map((name) => (
-              <button
-                key={name} type="button"
-                className={`market-category-chip${category === name ? ' active' : ''}`}
-                aria-current={category === name ? 'true' : undefined}
-                onClick={() => setCategory(category === name ? null : name)}
-              >
-                <span className="market-category-art no-photo" aria-hidden="true">
-                  <Icon name={iconForCategory(name)} size={28} />
-                </span>
-                <span>{name}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      {searching && (
-        <p className="food-search-all">
-          ¿Buscas otra cosa, como un dentista u hotel?{' '}
-          <Link to={`/marketplace?q=${encodeURIComponent(query.trim())}`}>
-            Buscar «{query.trim()}» en todos los giros
-          </Link>
-        </p>
+          ))}
+        </div>
+      )}
+
+      {!error && data !== null && data.stores.length > 0 && (
+        <div className="home-filters" role="group" aria-label="Filtros">
+          {HOME_FILTERS.map((filter) => (
+            <button
+              key={filter.id} type="button"
+              className={`home-filter-pill${homeFilters.includes(filter.id) ? ' active' : ''}`}
+              aria-pressed={homeFilters.includes(filter.id)}
+              onClick={() => toggleFilter(filter.id)}
+            >
+              <Icon name={filter.icon} size={18} />
+              {filter.label}
+            </button>
+          ))}
+        </div>
       )}
 
       {error && (
@@ -223,12 +288,51 @@ export function FoodHomePage({
       )}
 
       {!error && data === null && (
-        <MarketSkeleton label="Cargando la comida de tu zona…" />
+        <MarketSkeleton label="Cargando los negocios de tu zona…" />
       )}
 
       {!error && data !== null && (
         <>
-          {!searching && !category && (
+          <section aria-label="Negocios de tu comunidad">
+            <SectionHead
+              title="Negocios de tu comunidad"
+              href="/marketplace"
+              linkLabel="Ver todos los negocios de todos los giros"
+            />
+            {communityStores.length > 0 ? (
+              <div className="community-carousel">
+                {communityStores.map((store) => (
+                  <CommunityStoreCard
+                    key={store.id} store={store} favorites={favorites}
+                    onNeedsLogin={() => navigate('/cuenta')}
+                  />
+                ))}
+              </div>
+            ) : (
+              <section className="market-state">
+                <h2>
+                  {filtering
+                    ? 'Ningún negocio coincide con eso'
+                    : 'Aún no hay negocios en tu zona'}
+                </h2>
+                <p>
+                  {filtering
+                    ? 'Prueba quitando un filtro o buscando otra cosa.'
+                    : 'Cuando un negocio active su tienda pública, aparecerá aquí.'}
+                </p>
+                {filtering && (
+                  <button
+                    type="button" className="market-primary-btn"
+                    onClick={clearFilters}
+                  >
+                    Ver todos los negocios
+                  </button>
+                )}
+              </section>
+            )}
+          </section>
+
+          {!filtering && (
             <PromoCarousel items={data.promotions.map((promo) => ({
               id: promo.id,
               title: promo.discountType === 'porcentaje'
@@ -239,7 +343,7 @@ export function FoodHomePage({
             }))} />
           )}
 
-          {!searching && !category
+          {!filtering
             && data.foodProducts.some((i) => i.product.featured) && (
             <section aria-label="Destacados">
               <h2 className="market-section-title">Destacados</h2>
@@ -277,8 +381,12 @@ export function FoodHomePage({
             </section>
           )}
 
-          <section aria-label="Comida para ti">
-            <h2 className="market-section-title">Comida para ti</h2>
+          <section aria-label="Comida para ti" id="comida-para-ti">
+            <SectionHead
+              title="Comida para ti"
+              href="/marketplace?grupo=comida"
+              linkLabel="Ver todos los establecimientos de comida"
+            />
             {visibleProducts.length > 0 ? (
               <div className="food-products">
                 {visibleProducts.map((item) => (
@@ -288,85 +396,33 @@ export function FoodHomePage({
             ) : (
               <section className="market-state">
                 <h2>
-                  {searching || category
+                  {filtering
                     ? 'Nada coincide con tu antojo'
                     : 'Aún no hay comida publicada'}
                 </h2>
                 <p>
-                  {searching || category
-                    ? 'Prueba con otro platillo o revisa los establecimientos de comida de abajo.'
+                  {filtering
+                    ? 'Prueba con otro platillo, quita un filtro o revisa los negocios de tu comunidad de arriba.'
                     : 'Los establecimientos de comida de tu zona todavía no publican su menú aquí. En cuanto lo carguen, sus platillos aparecerán en esta pantalla.'}
                 </p>
-                {(searching || category) && (
+                {filtering && (
                   <button
                     type="button" className="market-primary-btn"
-                    onClick={() => { setQuery(''); setCategory(null); }}
+                    onClick={clearFilters}
                   >
                     Ver toda la comida
                   </button>
                 )}
               </section>
             )}
-          </section>
-
-          <section aria-label="Establecimientos de comida">
-            <h2 className="market-section-title">Establecimientos de comida</h2>
-            {visibleFoodStores.length > 0 ? (
-              <div className="market-grid">
-                {visibleFoodStores.map((store) => (
-                  <StoreCard
-                    key={store.id} store={store} favorites={favorites}
-                    onNeedsLogin={() => navigate('/cuenta')}
-                  />
-                ))}
-              </div>
-            ) : (
-              <section className="market-state">
-                <h2>Aún no hay establecimientos de comida en tu zona</h2>
-                <p>
-                  Cuando un restaurante o cafetería active su tienda pública,
-                  aparecerá aquí. Mientras tanto explora los demás giros.
-                </p>
-              </section>
-            )}
-            {!demo && data.foodProducts.length === 0 && foodStores.length > 0 && (
+            {!demo && data.foodProducts.length === 0
+              && data.stores.some((s) => isFoodSector(s.sector)) && (
               <p className="market-note" role="note">
                 ¿Eres el dueño de uno de estos establecimientos? Entra con
                 «Soy negocio», carga tu menú en Menú y tus platillos se
                 verán aquí para que los clientes decidan rápido.
               </p>
             )}
-          </section>
-
-          <section aria-label="Otros giros">
-            <h2 className="market-section-title">¿Buscas otra cosa?</h2>
-            <p className="market-subtitle">
-              Los demás giros están a unos pasos: elige el bloque o busca
-              directo, por ejemplo «dentista» u «hotel».
-            </p>
-            <div className="sector-blocks">
-              {otherGroups.map((group) => {
-                const count = storesInGroup(data.stores, group.id).length;
-                return (
-                  <Link
-                    key={group.id}
-                    className="sector-block"
-                    to={`/marketplace?grupo=${group.id}`}
-                  >
-                    <strong>{group.label}</strong>
-                    <span>{group.description}</span>
-                    <small>
-                      {count > 0
-                        ? `${count} ${count === 1 ? 'negocio' : 'negocios'} en tu zona`
-                        : 'Próximamente en tu zona'}
-                    </small>
-                  </Link>
-                );
-              })}
-            </div>
-            <p className="food-all-stores">
-              <Link to="/marketplace">Ver todas las tiendas de todos los giros</Link>
-            </p>
           </section>
         </>
       )}
@@ -382,6 +438,52 @@ export function FoodHomePage({
           <Link to="/demo">Probar la demostración (datos de ejemplo)</Link>
         </p>
       </footer>
+
+      {/* Buscar flotante abajo + carrito flotante; el espaciador y el
+          padding inferior de .food-home evitan tapar el contenido. */}
+      <div className="home-floating-spacer" aria-hidden="true" />
+      <div className="home-floating">
+        {searching && (
+          <p className="food-search-all home-search-all">
+            ¿Buscas otra cosa, como un dentista u hotel?{' '}
+            <Link to={`/marketplace?q=${encodeURIComponent(query.trim())}`}>
+              Buscar «{query.trim()}» en todos los giros
+            </Link>
+          </p>
+        )}
+        <div className="home-floating-row">
+          <label className="market-search home-floating-search">
+            <Icon name="buscar" size={20} />
+            <span className="sr-only">Buscar comida o establecimientos</span>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="¿Qué se te antoja hoy?"
+            />
+          </label>
+          {storedCart && cartItems > 0 ? (
+            <Link
+              className="home-floating-cart"
+              to={`/marketplace/${storedCart.storeSlug}`}
+              aria-label={`Ver tu pedido en ${storedCart.storeName}, ${cartItems} ${cartItems === 1 ? 'producto' : 'productos'}`}
+            >
+              <Icon name="carrito" size={24} />
+              <span className="home-cart-count" aria-hidden="true">
+                {cartItems}
+              </span>
+            </Link>
+          ) : (
+            <a
+              className="home-floating-cart"
+              href="#comida-para-ti"
+              aria-label="Carrito vacío: ver la comida para ti"
+            >
+              <Icon name="carrito" size={24} />
+            </a>
+          )}
+        </div>
+      </div>
     </main>
   );
 }

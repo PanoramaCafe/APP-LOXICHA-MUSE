@@ -774,3 +774,25 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 - Asistente de arranque de agenda visible con botones por paso y
   activación en un toque; plantillas buscables por sinónimos en
   $0/no disponibles; propietario nuevo guiado según su giro.
+
+## 30-dic-2026 — Primera pantalla aprobada por Jordy (local)
+
+- Nueva primera pantalla (`FoodHomePage` + `CommunityStoreCard`):
+  zona predominante real con pin y Entrar/Soy negocio a la derecha;
+  pestañas Comida/Servicios/Alojamiento/Eventos con línea terracota
+  (Servicios = servicios + salud, Eventos = entretenimiento, vía
+  `sectorGroup`); categorías reales grandes; filtros en píldoras
+  funcionales sobre negocios y comida; «Negocios de tu comunidad»
+  horizontal con todos los giros, insignia real y chip de acción por
+  perfil (`storeActionChips`); promociones/destacados reales;
+  «Comida para ti» con «+» como hoy; buscar flotante abajo
+  «¿Qué se te antoja hoy?» con carrito flotante y safe-area.
+- Lógica pura nueva en `src/infrastructure/marketplace.ts`
+  (`HOME_MODES`, `predominantZone`, `HOME_FILTERS`,
+  `storeMatchesHomeFilters`, `filterHomeStores`,
+  `filterHomeFoodProducts`, `storeActionChips`) con 4 pruebas nuevas
+  en `tests/foodHome.test.ts`. Sin descarga extra (tiendas ya
+  completas, catálogo solo comida paginado), panel intacto.
+- Verificado en local: 327/327 unitarias (22 archivos), lint 0
+  errores, build base `/APP-LOXICHA-MUSE/` verde. Sin push ni
+  republicar; detalle en `docs/REDISENO_CLIENTE.md`.

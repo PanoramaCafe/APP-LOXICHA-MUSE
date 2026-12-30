@@ -425,8 +425,32 @@ export const SECTOR_GROUPS: SectorGroup[] = [
   },
 ];
 
-export const sectorGroup = (groupId: string | null | undefined): SectorGroup | null =>
-  SECTOR_GROUPS.find((g) => g.id === groupId) ?? null;
+/**
+ * Grupo por id de la URL (`?grupo=`). Además de los grupos de
+ * SECTOR_GROUPS acepta los modos de la primera pantalla aprobada por
+ * Jordy (30-dic-2026): «servicios» reúne servicios + salud y belleza
+ * (un consultorio como Integra+ se encuentra ahí, no solo en «salud»,
+ * que sigue funcionando) y «eventos» es el nombre corto de
+ * entretenimiento. Sin grupo desconocido se inventa nada: null.
+ */
+export const sectorGroup = (groupId: string | null | undefined): SectorGroup | null => {
+  if (!groupId) return null;
+  if (groupId === 'servicios') {
+    const parts = SECTOR_GROUPS.filter(
+      (g) => g.id === 'servicios' || g.id === 'salud');
+    return {
+      id: 'servicios', label: 'Servicios',
+      description: 'Servicios, salud y belleza de tu comunidad',
+      sectors: [...new Set(parts.flatMap((g) => g.sectors))],
+      searchTerms: [...new Set(parts.flatMap((g) => g.searchTerms))],
+    };
+  }
+  if (groupId === 'eventos') {
+    const group = SECTOR_GROUPS.find((g) => g.id === 'entretenimiento');
+    return group ? { ...group, id: 'eventos', label: 'Eventos' } : null;
+  }
+  return SECTOR_GROUPS.find((g) => g.id === groupId) ?? null;
+};
 
 export const groupForSector = (sector: string): SectorGroup | null =>
   SECTOR_GROUPS.find((g) => g.sectors.includes(normalizeSector(sector))) ?? null;
@@ -1266,6 +1290,135 @@ export function filterFoodProducts(
       ...item.product.variants.map((v) => v.name),
     ].join(' '),
   }), sortFoodProducts);
+}
+
+// Primera pantalla aprobada por Jordy (30-dic-2026) -------------------------
+// Zona predominante, modos por giro, filtros en píldoras y chips de
+// acción por giro. Todo con datos reales ya cargados: las tiendas de
+// todos los giros llegan en fetchFoodMarketplace (fetchMarketStores) y
+// solo el catálogo se acota a comida, así que «Negocios de tu
+// comunidad» no descarga nada extra.
+
+/** Modos por giro de arriba: Comida vive en `/`, el resto filtra el
+ * marketplace por grupo (servicios incluye salud; eventos es corto). */
+export interface HomeMode {
+  id: string;
+  label: string;
+  icon: string;
+  href: string;
+}
+
+export const HOME_MODES: HomeMode[] = [
+  { id: 'comida', label: 'Comida', icon: 'gastronomia', href: '/' },
+  {
+    id: 'servicios', label: 'Servicios', icon: 'agenda',
+    href: '/marketplace?grupo=servicios',
+  },
+  {
+    id: 'alojamiento', label: 'Alojamiento', icon: 'alojamiento',
+    href: '/marketplace?grupo=alojamiento',
+  },
+  {
+    id: 'eventos', label: 'Eventos', icon: 'eventos',
+    href: '/marketplace?grupo=eventos',
+  },
+];
+
+/**
+ * Zona que se muestra arriba: municipio (o localidad si no hay
+ * municipio) con más negocios publicados; empate en orden alfabético.
+ * Sin negocios con zona devuelve null y la pantalla dice «Tu zona»,
+ * nunca un lugar inventado.
+ */
+export function predominantZone(stores: MarketStore[]): string | null {
+  const counts = new Map<string, number>();
+  for (const store of stores) {
+    const zone = (store.municipality ?? store.locality ?? '').trim();
+    if (zone) counts.set(zone, (counts.get(zone) ?? 0) + 1);
+  }
+  const ranked = [...counts.entries()].sort((a, b) =>
+    b[1] - a[1] || a[0].localeCompare(b[0], 'es'));
+  return ranked[0]?.[0] ?? null;
+}
+
+/** Filtros en píldoras: solo hechos reales de la tienda pública. */
+export type HomeFilterId = 'abiertos' | 'pedidos' | 'recoger' | 'cita';
+
+export const HOME_FILTERS: { id: HomeFilterId; label: string; icon: string }[] = [
+  { id: 'abiertos', label: 'Abiertos ahora', icon: 'reloj' },
+  { id: 'pedidos', label: 'Acepta pedidos', icon: 'carrito' },
+  { id: 'recoger', label: 'Para recoger', icon: 'inventario' },
+  { id: 'cita', label: 'Agendar cita', icon: 'agenda' },
+];
+
+/**
+ * ¿La tienda cumple TODOS los filtros activos? «Acepta pedidos» y
+ * «Para recoger» exigen poder pedir ahora mismo (abierta, aceptando
+ * en línea y con forma de entrega real; perfil por giro incluido, un
+ * consultorio nunca cumple pedidos por banderas viejas). «Agendar
+ * cita» es la agenda en línea real, aunque el local esté cerrado.
+ */
+export function storeMatchesHomeFilters(
+  store: MarketStore, filters: readonly HomeFilterId[],
+): boolean {
+  return filters.every((filter) => {
+    if (filter === 'abiertos') return store.isOpen;
+    if (filter === 'pedidos') return canRequestFromStore(store);
+    if (filter === 'recoger') {
+      return canRequestFromStore(store)
+        && offeredFulfillments(store).includes('recoger');
+    }
+    return canBookAppointments(store);
+  });
+}
+
+/** Negocios de la comunidad: todos los giros, búsqueda + píldoras. */
+export function filterHomeStores(
+  stores: MarketStore[],
+  filters: { query?: string; homeFilters?: readonly HomeFilterId[] },
+): MarketStore[] {
+  return filterMarketStores(stores, { query: filters.query })
+    .filter((store) => storeMatchesHomeFilters(
+      store, filters.homeFilters ?? []));
+}
+
+/** «Comida para ti»: búsqueda + categoría + píldoras sobre la tienda. */
+export function filterHomeFoodProducts(
+  items: MarketFoodProduct[],
+  filters: {
+    query?: string; category?: string | null;
+    homeFilters?: readonly HomeFilterId[];
+  },
+): MarketFoodProduct[] {
+  return filterFoodProducts(items, filters)
+    .filter((item) => storeMatchesHomeFilters(
+      item.store, filters.homeFilters ?? []));
+}
+
+/**
+ * Chips de acción real de la tarjeta según perfil por giro: solo lo
+ * que hoy se puede hacer en línea (pedir ahora con sus entregas,
+ * agendar cita, reservar, boletos). La acción principal del giro va
+ * primero; un negocio mixto muestra también sus extras activados.
+ * Cerrado o sin aceptar en línea: sin chip, la insignia lo dice.
+ */
+export function storeActionChips(store: MarketStore): string[] {
+  const byCapability: Record<string, string | null> = {
+    pedidos: canRequestFromStore(store)
+      ? `Acepta pedidos · ${offeredFulfillments(store)
+        .map((f) => FULFILLMENT_SHORT_LABELS[f]).join(' · ')}`
+      : null,
+    citas: canBookAppointments(store) ? 'Agendar cita' : null,
+    reservaciones: canReserveLodging(store) ? 'Reservar' : null,
+    boletos: canBuyTickets(store) ? 'Boletos' : null,
+    catalogo: null,
+  };
+  const primary = sectorProfile(store.sector).primaryCapability;
+  const order = [primary, 'pedidos', 'citas', 'reservaciones', 'boletos']
+    .filter((cap, i, all) => all.indexOf(cap) === i);
+  return order
+    .map((cap) => byCapability[cap])
+    .filter((chip): chip is string => !!chip);
 }
 
 // Búsqueda entre establecimientos (Bloque H) ---------------------------------

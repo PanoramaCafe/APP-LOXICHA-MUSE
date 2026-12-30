@@ -6,7 +6,8 @@ import { Link } from 'react-router-dom';
 import {
   canBookAppointments, canBuyTickets, canReserveLodging,
   FULFILLMENT_SHORT_LABELS, hasCapability, offeredFulfillments,
-  sectorLabel, type MarketProduct, type MarketStore,
+  sectorLabel, storeActionChips,
+  type MarketProduct, type MarketStore,
 } from './services';
 import { FavoriteButton } from '../cuenta-cliente/FavoriteButton';
 import type { FavoritesState } from '../cuenta-cliente/hooks';
@@ -88,6 +89,67 @@ export function StoreCard({ store, favorites, onNeedsLogin }: {
         </span>
       </Link>
       <span className="market-favorite-slot">
+        <FavoriteButton
+          storeId={store.id} storeName={store.name} storeSlug={store.slug}
+          favorites={favorites} onNeedsLogin={onNeedsLogin}
+        />
+      </span>
+    </article>
+  );
+}
+
+/**
+ * Tarjeta horizontal de «Negocios de tu comunidad» (primera pantalla
+ * aprobada 30-dic-2026): portada real o bloque cálido con icono del
+ * giro, insignia Abierto/Cerrado real, nombre, giro/localidad y chip
+ * de acción real según perfil por giro. Sin foto no se finge foto;
+ * sin acción en línea no hay chip.
+ */
+export function CommunityStoreCard({ store, favorites, onNeedsLogin }: {
+  store: MarketStore;
+  favorites: FavoritesState;
+  onNeedsLogin: () => void;
+}) {
+  const place = [store.locality, store.municipality].filter(Boolean).join(', ');
+  const chips = storeActionChips(store);
+  const photo = store.coverImageUrl ?? store.logoImageUrl;
+  return (
+    <article className="community-card">
+      <Link className="community-main" to={`/marketplace/${store.slug}`}>
+        <span
+          className={`community-cover${photo ? ' has-photo' : ' no-photo'}`}
+          aria-hidden="true"
+        >
+          <span className="community-cover-icon">
+            <Icon name={iconForSector(store.sector)} size={40} />
+          </span>
+          {photo && (
+            <img src={photo} alt="" loading="lazy" decoding="async" />
+          )}
+        </span>
+        <span className="community-badge">
+          <StoreBadge store={store} />
+        </span>
+        <span className="community-body">
+          <strong className="community-name">{store.name}</strong>
+          <span className="market-store-meta">
+            {sectorLabel(store.sector)}{place ? ` · ${place}` : ''}
+          </span>
+          {store.openLabel && (
+            <span className="market-store-schedule">{store.openLabel}</span>
+          )}
+          {chips.length > 0 && (
+            <span className="community-chips">
+              {chips.map((chip) => (
+                <span key={chip} className="market-requests-badge">
+                  {chip}
+                </span>
+              ))}
+            </span>
+          )}
+        </span>
+      </Link>
+      <span className="community-favorite-slot">
         <FavoriteButton
           storeId={store.id} storeName={store.name} storeSlug={store.slug}
           favorites={favorites} onNeedsLogin={onNeedsLogin}
