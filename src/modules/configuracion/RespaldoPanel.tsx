@@ -42,7 +42,7 @@ export function RespaldoPanel({ ctx }: { ctx: Ctx }) {
         backupFileName('establecimiento', tenant.name), data);
       ctx.notify(ctx.source === 'supabase'
         ? 'Respaldo descargado: configuración y catálogo de tu establecimiento.'
-        : 'Respaldo de demostración descargado (datos de ejemplo).');
+        : 'Respaldo descargado (datos de ejemplo).');
     } catch (err) {
       ctx.notify(err instanceof Error ? err.message : 'No se pudo exportar.');
     } finally {
@@ -64,7 +64,7 @@ export function RespaldoPanel({ ctx }: { ctx: Ctx }) {
       }
       setPending({ data, summary: check.summary ?? '' });
     } catch {
-      ctx.notify('No se pudo leer el archivo: debe ser el JSON exportado desde Respaldo.');
+      ctx.notify('No se pudo leer el archivo: debe ser el archivo de respaldo descargado desde aquí.');
     }
   };
 
@@ -76,7 +76,7 @@ export function RespaldoPanel({ ctx }: { ctx: Ctx }) {
         const data = pending.data;
         const ok = await ctx.runRemote(
           () => importStoreBackup(tenant.id, data),
-          'Respaldo restaurado: se fusionó por nombre sin borrar lo demás.',
+          'Respaldo restaurado: se combinó por nombre sin borrar lo demás.',
         );
         if (ok) setPending(null);
       } else {
@@ -84,7 +84,7 @@ export function RespaldoPanel({ ctx }: { ctx: Ctx }) {
         if (ctx.mutate((db) => {
           applyDemoStoreBackup(db, tenant.id, data);
         })) {
-          ctx.notify('Respaldo de demostración aplicado (fusión por nombre).');
+          ctx.notify('Respaldo aplicado (datos de ejemplo, combinado por nombre).');
           setPending(null);
         }
       }
@@ -101,10 +101,10 @@ export function RespaldoPanel({ ctx }: { ctx: Ctx }) {
       <p className="muted small">
         Descarga un archivo con tu configuración, horario, sucursales,
         catálogo, promociones y mesas. Guárdalo en un lugar seguro: si
-        algo se borra por error, desde aquí lo restauras (se fusiona por
+        algo se borra por error, desde aquí lo restauras (se combina por
         nombre, no borra lo que no venga en el archivo). Ventas, caja y
         clientes no van en este archivo.
-        {ctx.source === 'demo' ? ' En demostración son datos de ejemplo.' : ''}
+        {ctx.source === 'demo' ? ' Aquí son datos de ejemplo.' : ''}
       </p>
       <div className="row wrap">
         <button type="button" className="primary" disabled={busy}
@@ -132,7 +132,7 @@ export function RespaldoPanel({ ctx }: { ctx: Ctx }) {
           <p>
             Archivo listo: <strong>{pending.summary}</strong>. Al restaurar
             se actualizan configuración y catálogo de{' '}
-            <strong>{tenant.name}</strong> fusionando por nombre.
+            <strong>{tenant.name}</strong> combinando por nombre.
           </p>
           <div className="row wrap">
             <button type="button" className="primary" disabled={busy}

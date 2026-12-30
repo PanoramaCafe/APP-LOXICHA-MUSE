@@ -427,7 +427,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
           <p>Subtotal {money(ticket.subtotal, tenant.currency)} · Descuento {money(ticket.discount, tenant.currency)} · Impuesto {money(ticket.tax, tenant.currency)}</p>
           <p><strong>Total {money(ticket.total, tenant.currency)}</strong></p>
           <button onClick={() => window.print()}>Imprimir ticket (navegador)</button>
-          <p className="muted small">Impresora térmica ESC/POS: adaptador no conectado (ver Configuración).</p>
+          <p className="muted small">Si tienes impresora de tickets, por ahora imprime desde el navegador; la conexión directa todavía no está disponible.</p>
         </div>
       )}
       <div className="card table-wrap"><h3>Historial de ventas</h3><table><thead><tr><th>Folio</th><th>Fecha</th><th>Total</th><th>Pago</th><th>Estado</th><th></th></tr></thead>

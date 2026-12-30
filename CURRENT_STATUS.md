@@ -1697,3 +1697,19 @@ migraciones, sin tocar datos reales: el agente principal republica
 desde `dist/` (no desde `docs/`). Pendiente de decisión: el texto
 «Supabase no conectado» en Configuración → Integraciones contradice el
 estado real; no se tocó por ser texto visible.
+
+## Actualización 30-dic-2026 — Integraciones fuera de Configuración (local sin republicar)
+
+Jordy aprobó corregir el texto «Supabase no conectado» y preguntó si
+era necesario que fuera visible: no. La sección «Integraciones» se
+quitó de Configuración del panel del negocio sin perder funciones
+reales; los adaptadores internos quedan en
+`src/integrations/adapters.ts` con estado honesto (Supabase conectado
+solo con variables y datos reales; en demostración, no conectado;
+WhatsApp/correo/pagos/CFDI/impresora siguen no conectados). Si una
+integración futura necesita captura del dueño, volverá como sección
+propia en lenguaje sencillo cuando la conexión sea real. Textos
+técnicos parecidos en Configuración quedaron en lenguaje sencillo.
+Verificación local: 365/365 pruebas (26 archivos, 8 nuevas), lint 0,
+build `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` verde. Sin push, sin tocar
+datos reales: el agente principal republica desde `dist/`.

@@ -180,3 +180,21 @@ Sin efectos secundarios (constantes literales o funciones nunca llamadas).
 6. Anota en este documento (o uno nuevo con fecha) qué se borró y la
    evidencia, y actualiza `CURRENT_STATUS.md`/`CHANGELOG.md` sin borrar
    historial. Republicar sigue siendo subir `dist/` completo.
+
+## Cierre del pendiente 1 — Integraciones (30-dic-2026)
+
+Jordy aprobó la corrección y preguntó si era necesario que fuera
+visible: no. La sección «Integraciones» se retiró de Configuración
+del panel del negocio (detalle técnico que no le sirve al dueño), sin
+perder funciones reales ni desconectar nada. Por dentro,
+`src/integrations/adapters.ts` ya refleja el estado real: Supabase
+conectado solo con variables reales y datos reales, no conectado en
+la demostración; las demás integraciones siguen no conectadas. Si una
+integración futura necesita que el dueño capture algo (WhatsApp,
+impresora de tickets), volverá a Configuración como sección propia
+en lenguaje sencillo, solo cuando la conexión sea real. Textos
+técnicos parecidos en Configuración pasaron a lenguaje sencillo.
+Verificación: 365/365 pruebas (8 nuevas en
+`tests/integraciones.test.ts`, sin borrar pruebas), lint 0, build
+base `/APP-LOXICHA-MUSE/` verde. Pendiente cerrado; quedan los
+pendientes 2–4 de arriba.

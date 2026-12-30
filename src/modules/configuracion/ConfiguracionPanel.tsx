@@ -6,7 +6,6 @@ import type { PanelContext as Ctx } from '../../shared/panel';
 import { audit } from '../../application/services';
 import { MODULES, PLANS, moduleState } from '../../domain/catalog';
 import { uid } from '../../domain/types';
-import { INTEGRATIONS } from '../../integrations/adapters';
 import { fmtDate } from '../../shared/panel';
 import { ImageUploadField } from '../../shared/ImageUploadField';
 import { iconForSector } from '../../shared/categoryIcon';
@@ -100,9 +99,9 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           if (extraOrders && !ordersByDefault
               && tenant.extraCapabilities === undefined
               && ctx.source === 'supabase') {
-            ctx.notify('Activar pedidos como negocio mixto aún no está '
-              + 'disponible en el servidor (falta aplicar la migración '
-              + '024). Desmarca esa opción para guardar el resto.');
+            ctx.notify('Activar pedidos como negocio mixto todavía no '
+              + 'está disponible. Desmarca esa opción para guardar '
+              + 'el resto.');
             return;
           }
           const normalizeContact = (value: string) => {
@@ -264,9 +263,9 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           <label>Impuesto sobre ventas (%)<input name="taxRate" type="number" min="0" max="100" step="0.01" defaultValue={tenant.taxRate * 100} /></label>
           <label>Horario<input name="schedule" defaultValue={tenant.schedule} /></label>
           <label>Teléfono<input name="phone" defaultValue={tenant.phone} /></label>
-          <h3>Tienda pública (marketplace)</h3>
+          <h3>Tienda pública</h3>
           <p className="muted small">Si activas la visibilidad, los clientes verán tu negocio y podrán {profile.primaryActionLabel.toLowerCase()} en línea cuando lo actives, sin necesidad de cuenta. Nunca se muestran costos, inventario, ventas ni clientes.</p>
-          <label className="check"><input type="checkbox" name="isPublic" defaultChecked={!!tenant.isPublic} /> Mostrar mi tienda en el marketplace</label>
+          <label className="check"><input type="checkbox" name="isPublic" defaultChecked={!!tenant.isPublic} /> Mostrar mi tienda en la app</label>
           <label className="check"><input type="checkbox" name="isOpen" defaultChecked={!!tenant.isOpen} /> Mi tienda está abierta ahora (interruptor simple, manda si no usas horario semanal)</label>
           <h3>Horario semanal</h3>
           <p className="muted small">
@@ -275,7 +274,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
             «Cierra a las…». El interruptor de emergencia de abajo prevalece
             siempre sobre el horario.
             {tenant.openingHours === undefined && ctx.source === 'supabase'
-              ? ' Falta aplicar la migración 022 en el servidor: por ahora manda el interruptor simple de arriba y el horario no se guardará.'
+              ? ' El horario semanal automático todavía no está disponible: por ahora manda el interruptor simple de arriba y el horario no se guardará.'
               : ''}
             {' '}Ahora: <strong>{evaluateOpening({
               hours: tenant.openingHours ?? [],
@@ -350,7 +349,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           <label className="check"><input type="checkbox" name="pay_transferencia" defaultChecked={(tenant.publicPaymentMethods ?? []).includes('transferencia')} /> Transferencia directa a mi negocio (yo la verifico)</label>
           {showOrders ? (
             <>
-              <h3>Pedidos de clientes (marketplace)</h3>
+              <h3>Pedidos de clientes</h3>
               {!ordersByDefault && (
                 <p className="muted small">Tu giro ({profile.label.toLowerCase()}) no vende por pedidos de nacimiento: esto está encendido porque activaste la capacidad extra de negocio mixto. Si la apagas, tu tienda deja de mostrar pedidos, pick up y envíos (no se borra ningún dato).</p>
               )}
@@ -387,7 +386,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           )}
           <button className="primary">Guardar</button>
         </form>
-      ) : <p className="card muted">Sin permiso configuracion.editar.</p>}
+      ) : <p className="card muted">No tienes permiso para cambiar la configuración. Pídeselo a la persona propietaria.</p>}
 
       <div className="card"><h3>Sucursales</h3>
         {branches.map((b) => <p key={b.id}>{b.name} — {b.address} {b.active ? '' : '(inactiva)'}</p>)}
@@ -408,7 +407,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
       </div>
 
       <div className="card"><h3>Módulos del establecimiento</h3>
-        <p className="muted small">Contratado y activado son estados distintos; el permiso del usuario es otra capa. Solo el owner (modulos.editar) cambia esto.{ctx.source === 'supabase' ? ' Aquí activas o desactivas los módulos incluidos en tu plan o contratados como adicionales; para contratar uno nuevo, solicítalo en Planes y módulos.' : ''}</p>
+        <p className="muted small">Contratado y activado son cosas distintas. Solo la persona propietaria puede cambiar esto.{ctx.source === 'supabase' ? ' Aquí activas o desactivas los módulos incluidos en tu plan o contratados como adicionales; para contratar uno nuevo, solicítalo en Planes y módulos.' : ''}</p>
         <h4>Módulos de tu giro ({profile.label.toLowerCase()})</h4>
         {relevantModules.map((m) => {
           const tm = db.tenantModules.find((x) => x.tenantId === tenant.id && x.moduleKey === m.key);
@@ -487,7 +486,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           Con el panel abierto o en segundo plano, la alarma suena y el
           navegador puede mostrar una notificación por cada pedido, cita o
           reservación nueva. Con la app cerrada todavía no llegan avisos:
-          eso requiere un servidor de envío push que aún no está activado,
+          eso requiere un servicio de envío que aún no está activado,
           y no te lo fingimos.
         </p>
         <p className="muted small">
@@ -513,25 +512,21 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
               void subscribeToPush(tenant.id)
                 .then((result) => ctx.notify(result.message));
             }}>
-              Activar avisos con la app cerrada (push)
+              Activar avisos con la app cerrada
             </button>
           )}
         </div>
       </div>
 
-      <div className="card"><h3>Integraciones</h3>
-        {INTEGRATIONS.map((i) => <p key={i.key}><strong>{i.name}</strong> — <span className="badge">{i.status.replace('_', ' ')}</span><br /><span className="muted small">Requiere: {i.requires}</span></p>)}
-      </div>
-
-      {ctx.source === 'demo' && <div className="card"><h3>Datos de demostración</h3>
-        <p className="muted">Este staging usa un adaptador local (localStorage) con datos demo etiquetados. No son datos reales y se pueden restablecer o borrar del navegador.</p>
-        <div className="row wrap"><button onClick={() => { if (window.confirm('¿Restablecer los datos de demostración? Se perderán los cambios hechos en la demo.')) resetDemo?.(); }}>Restablecer datos demo</button>
-          <button className="danger" onClick={() => { if (window.confirm('¿Borrar los datos locales de la demostración de este navegador?')) { localStorage.removeItem('app-restaurante-staging-db-v1'); ctx.notify('Datos locales borrados; recarga la página para regenerar la demo.'); } }}>Borrar datos locales</button></div>
+      {ctx.source === 'demo' && <div className="card"><h3>Datos de ejemplo</h3>
+        <p className="muted">Estás viendo datos de ejemplo guardados solo en este navegador. No son datos reales y se pueden restablecer o borrar.</p>
+        <div className="row wrap"><button onClick={() => { if (window.confirm('¿Restablecer los datos de ejemplo? Se perderán los cambios hechos en la demostración.')) resetDemo?.(); }}>Restablecer datos de ejemplo</button>
+          <button className="danger" onClick={() => { if (window.confirm('¿Borrar los datos de ejemplo guardados en este navegador?')) { localStorage.removeItem('app-restaurante-staging-db-v1'); ctx.notify('Datos de ejemplo borrados; recarga la página para volver a verlos.'); } }}>Borrar datos de ejemplo</button></div>
       </div>}
 
       <div className="card"><h3>Auditoría reciente</h3>
         {db.audit.filter((a) => a.tenantId === tenant.id).slice(0, 15).map((a) => <p key={a.id} className="small">{fmtDate(a.createdAt)} · {a.action} · {a.detail}</p>)}
-        {db.audit.length === 0 && <p className="muted">{ctx.source === 'supabase' ? 'Sin auditoría visible (solo owner/admin la leen) o aún sin actividad.' : 'Sin actividad registrada.'}</p>}
+        {db.audit.length === 0 && <p className="muted">{ctx.source === 'supabase' ? 'Sin actividad visible todavía. Solo la persona propietaria y quienes administran pueden verla.' : 'Sin actividad registrada.'}</p>}
       </div>
     </section>
   );

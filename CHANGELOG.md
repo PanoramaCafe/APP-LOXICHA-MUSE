@@ -845,3 +845,25 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   con variables reales verde, primera pantalla 673,083 → 667,763 B
   (gzip 189,612 → 188,893 B), cero referencias rotas. Sin push ni
   republicar; detalle en `docs/LIMPIEZA_CODIGO_2026-12-30.md`.
+
+## 30-dic-2026 — Integraciones fuera de la vista del dueño (local)
+
+- Jordy aprobó corregir el pendiente de la limpieza: la sección
+  «Integraciones» salió de Configuración del panel del negocio. Es
+  detalle técnico que no le sirve al dueño; ninguna función real se
+  perdió ni ninguna integración se desconectó. Si una integración
+  futura necesita que el dueño capture algo (su WhatsApp, su impresora
+  de tickets), volverá como sección propia en Configuración, con el
+  nombre del servicio en lenguaje sencillo y solo cuando la conexión
+  sea real.
+- Por dentro el estado ya no miente: `src/integrations/adapters.ts`
+  refleja Supabase conectado solo con variables reales y datos reales
+  (sesión del panel o tienda pública), y no conectado en la
+  demostración con datos de ejemplo. WhatsApp, correo, pagos, CFDI e
+  impresora siguen honestos como no conectados.
+- Textos técnicos parecidos en Configuración pasaron a lenguaje
+  sencillo (migraciones, permisos con nombre interno, push, staging,
+  JSON de respaldo) y el ticket ya no manda a ver Integraciones.
+- Verificado en local: 365/365 unitarias (26 archivos, 8 nuevas en
+  `tests/integraciones.test.ts`, sin borrar pruebas), lint 0 errores,
+  build base `/APP-LOXICHA-MUSE/` verde. Sin push ni republicar.
