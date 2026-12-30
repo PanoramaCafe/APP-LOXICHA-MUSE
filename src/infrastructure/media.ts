@@ -17,11 +17,6 @@ export const MEDIA_BUCKET = 'store-media';
 export type MediaKind =
   'productos' | 'categorias' | 'portada' | 'logo' | 'comprobantes'
   | 'servicios' | 'alojamiento' | 'eventos';
-export const MEDIA_KINDS: MediaKind[] = [
-  'productos', 'categorias', 'portada', 'logo', 'comprobantes', 'servicios',
-  'alojamiento', 'eventos',
-];
-
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // antes de comprimir
 export const ACCEPTED_IMAGE_TYPES = [
   'image/jpeg', 'image/png', 'image/webp',

@@ -55,8 +55,6 @@ export const activeExtras = (p: Product): ProductExtra[] =>
   (p.extras ?? []).filter((e) => e.active)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'es'));
 
-export const hasExtras = (p: Pick<Product, 'extras'>): boolean =>
-  (p.extras ?? []).some((e) => e.active);
 
 export const hasChoiceGroups = (
   p: Pick<Product, 'choiceGroups'>,

@@ -8,10 +8,6 @@ import type { ChoiceSnapshot } from './types';
 
 export type FulfillmentType = 'domicilio' | 'recoger' | 'comer_dentro';
 
-export const FULFILLMENT_TYPES: FulfillmentType[] = [
-  'domicilio', 'recoger', 'comer_dentro',
-];
-
 export function isFulfillmentType(value: unknown): value is FulfillmentType {
   return value === 'domicilio' || value === 'recoger'
     || value === 'comer_dentro';

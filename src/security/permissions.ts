@@ -66,10 +66,6 @@ export function can(user: User, m: Membership | null | undefined, permission: Pe
   return effectivePermissions(m).has(permission);
 }
 
-export function assertCan(user: User, m: Membership | null | undefined, permission: Permission): void {
-  if (!can(user, m, permission)) throw new Error(`Sin permiso: ${permission}`);
-}
-
 /** ¿Puede `actor` crear/modificar una membresía con rol `newRole` sobre `targetUserId`? */
 export function canManageMembership(
   actor: User, actorMembership: Membership | null | undefined,

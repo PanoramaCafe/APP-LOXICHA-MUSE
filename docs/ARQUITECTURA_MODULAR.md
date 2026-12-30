@@ -37,8 +37,6 @@ src/
   presentation/
     PanelApp.tsx         Orquestador delgado del panel (~360 líneas)
     styles.css           Sistema visual compartido del panel
-    Marketplace.tsx      Shim de compatibilidad → modules/marketplace
-    icons.tsx            Shim de compatibilidad → shared/icons
   domain/ application/ security/ infrastructure/ integrations/ features/
                          Capas existentes (ver docs/ARQUITECTURA.md)
 ```

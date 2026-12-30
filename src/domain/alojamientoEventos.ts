@@ -20,13 +20,6 @@ import { round2 } from './types';
 
 export { normalizePhone10 };
 
-/** Giros que nacen con alojamiento / eventos (registro, migración 016/020). */
-export const LODGING_SECTORS: ReadonlySet<string> = new Set([
-  'hotel', 'cabanas',
-]);
-export const EVENT_SECTORS: ReadonlySet<string> = new Set([
-  'entretenimiento',
-]);
 export const isLodgingSector = (sector: string): boolean =>
   isLodgingGroup(sector);
 export const isEventSector = (sector: string): boolean =>

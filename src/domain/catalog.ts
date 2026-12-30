@@ -37,5 +37,3 @@ export function moduleState(
   if (plan.includedModules.includes(moduleKey)) return 'incluido';
   return 'disponible';
 }
-/** Un módulo es usable si está activado (contratado o incluido y encendido por el establecimiento). */
-export const moduleUsable = (activated: boolean): boolean => activated;

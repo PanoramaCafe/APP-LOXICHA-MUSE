@@ -826,3 +826,22 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   versión `becb5df82a65c` y `dist/404.html` = copia de `index.html`.
   Sin push, sin tocar Supabase real, sin republicar: detalle en
   `docs/PUBLICACION_Y_RENDIMIENTO.md` §30-dic-2026.
+
+## 30-dic-2026 — Limpieza de código muerto (local)
+
+- Retirado solo lo probado muerto (grafo de imports desde `main.tsx`,
+  exportaciones con cero referencias, CSS sin uso, duplicados exactos):
+  25 archivos (respaldo histórico, portada CSS vieja, assets de
+  plantilla, shims sin consumidores, copias viejas de publicación en la
+  raíz y en `docs/`, bytecode de `scripts/`), 21 exportaciones muertas y
+  37 reglas CSS muertas de marketplace. `.gitignore` ignora
+  `__pycache__/`/`*.pyc`; mapa de `docs/ARQUITECTURA_MODULAR.md` sin los
+  shims borrados.
+- Sin cambio de comportamiento: mismas rutas, mismos 19 módulos del
+  registro, mismos textos/permisos/flujos. Conservados los `index.ts` de
+  módulo, la demo y los adaptadores documentados como pendientes.
+- Verificado en local: 357/357 unitarias antes y después (25 archivos,
+  sin borrar pruebas), lint 0 errores, build base `/APP-LOXICHA-MUSE/`
+  con variables reales verde, primera pantalla 673,083 → 667,763 B
+  (gzip 189,612 → 188,893 B), cero referencias rotas. Sin push ni
+  republicar; detalle en `docs/LIMPIEZA_CODIGO_2026-12-30.md`.

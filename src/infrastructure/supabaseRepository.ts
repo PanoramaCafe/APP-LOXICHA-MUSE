@@ -12,35 +12,6 @@ export function supabaseAdapterStatus(): SupabaseAdapterStatus {
   return isSupabaseConfigured ? 'listo' : 'sin_configurar';
 }
 
-/** Mapeo módulo del panel → tablas del esquema nuevo. */
-export const MODULE_TABLE_MAP: Record<string, string[]> = {
-  productos: ['categories', 'products', 'product_variants', 'product_extras',
-    'product_choice_groups', 'product_choice_options',
-    'product_choice_variant_limits'],
-  inventario: ['inventory_stock', 'inventory_movements'],
-  ventas: ['operations', 'operation_items', 'payments'],
-  gastronomia: ['operations', 'operation_items', 'restaurant_tables',
-    'recipe_ingredients', 'variant_recipe_factors', 'recipe_consumptions'],
-  clientes: ['customers', 'loyalty_cards', 'loyalty_ledger'],
-  proveedores: ['suppliers'],
-  compras: ['purchases', 'purchase_items', 'purchase_payments'],
-  gastos: ['expenses', 'expense_categories', 'recurring_expenses'],
-  caja: ['cash_sessions', 'cash_movements'],
-  personal: ['store_members', 'permissions', 'role_permissions',
-    'profile_permissions', 'store_member_permissions', 'platform_admins',
-    'store_invitations', 'user_profiles'],
-  configuracion: ['stores', 'branches', 'store_modules', 'store_integrations'],
-  planes: ['plans', 'plan_modules', 'store_subscriptions', 'store_modules'],
-  agenda: ['appointment_services', 'appointment_professionals',
-    'appointment_schedules', 'appointment_blocks', 'agenda_settings',
-    'appointments'],
-  alojamiento: ['lodging_units', 'lodging_settings', 'lodging_blocks',
-    'lodging_reservations'],
-  eventos: ['events', 'event_sessions', 'event_ticket_types',
-    'event_settings', 'event_orders', 'event_tickets'],
-  auditoria: ['audit_log'],
-};
-
 // Tipos de fila (columnas que usa el panel) -----------------------------------
 export interface StoreRow {
   id: string; slug: string; name: string; accent_color: string | null;
@@ -351,24 +322,6 @@ function unwrap<T>(result: { data: T | null; error: { message: string } | null }
 }
 
 // Consultas y operaciones ------------------------------------------------------
-export async function listMyStores(): Promise<StoreRow[]> {
-  return unwrap(await client().from('stores').select('*').order('name'));
-}
-
-export async function createStore(input: {
-  name: string; slug: string; sector?: string; accentColor?: string;
-  municipality?: string; state?: string;
-}): Promise<string> {
-  return unwrap(await client().rpc('create_store_with_owner', {
-    p_name: input.name,
-    p_slug: input.slug,
-    p_sector: input.sector ?? 'restaurante',
-    p_accent_color: input.accentColor ?? null,
-    p_municipality: input.municipality ?? null,
-    p_state: input.state ?? null,
-  }));
-}
-
 export async function listBranches(storeId: string): Promise<BranchRow[]> {
   return unwrap(await client().from('branches').select('*')
     .eq('store_id', storeId).order('name'));
@@ -727,11 +680,6 @@ export async function upsertSupplier(
 ): Promise<SupplierRow> {
   return unwrap(await client().from('suppliers')
     .upsert(supplier).select('*').single());
-}
-
-export async function listOperationItems(storeId: string): Promise<OperationItemRow[]> {
-  return unwrap(await client().from('operation_items').select('*')
-    .eq('store_id', storeId));
 }
 
 /**

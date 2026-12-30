@@ -1675,3 +1675,25 @@ lógica de pedidos/citas intactos.
 - Sin push, sin migraciones, sin tocar datos reales ni republicar:
   el agente principal republica y verifica en vivo (Panorama Café e
   Integra+ en la comunidad, filtros y barra flotante en teléfono).
+
+## Actualización 30-dic-2026 — Limpieza de código muerto (local sin republicar)
+
+A petición de Jordy se retiró solo código demostrablemente muerto, sin
+cambiar comportamiento (detalle y evidencia en
+`docs/LIMPIEZA_CODIGO_2026-12-30.md`): `src/App.backup.tsx`, `src/App.css`
+(portada vieja), assets de plantilla (`src/assets/`), shims sin
+consumidores (`src/presentation/Marketplace.tsx` e `icons.tsx`),
+`src/modules/proveedores/services.ts`, copias viejas de publicación
+(`publish-index.html`, `publish-404.html` y el build histórico dentro de
+`docs/`; en `docs/` quedan `.md` y `menus/`), 21 exportaciones sin
+ninguna referencia y 37 reglas CSS muertas de marketplace. Se
+conservaron a propósito los `index.ts` de módulo (contrato público), la
+demo `/demo`, `invitationEmailAdapter` (documentado pendiente) y las
+clases CSS dinámicas `mesa-*`/`estado-*`. Verificación: 357/357 pruebas
+antes y después (sin borrar pruebas), lint 0, build
+`VITE_BASE_PATH=/APP-LOXICHA-MUSE/` verde, rutas y 19 módulos del
+registro idénticos, primera pantalla 673,083 → 667,763 B. Sin push, sin
+migraciones, sin tocar datos reales: el agente principal republica
+desde `dist/` (no desde `docs/`). Pendiente de decisión: el texto
+«Supabase no conectado» en Configuración → Integraciones contradice el
+estado real; no se tocó por ser texto visible.

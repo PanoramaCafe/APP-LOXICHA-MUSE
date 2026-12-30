@@ -11,10 +11,6 @@ import type {
 } from './types';
 import { round2 } from './types';
 
-export const MAX_CHOICE_GROUPS = 10;
-export const MAX_CHOICE_OPTIONS = 50;
-export const MAX_SELECTIONS = 20;
-
 const bySort = <T extends { sortOrder: number; name: string }>(a: T, b: T) =>
   a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'es');
 

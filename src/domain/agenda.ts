@@ -12,21 +12,12 @@ import type {
   ProfessionalBlock, ProfessionalSchedule, PublicPaymentMethod, Tenant,
 } from './types';
 
-/** Giros que nacen con agenda (perfil por giro, sectorProfile.ts).
- * Entretenimiento NO va aquí: su acción principal es boletos. */
-export const AGENDA_SECTORS: ReadonlySet<string> = new Set([
-  'servicios', 'odontologia', 'consultorio', 'barberia', 'salon',
-]);
-
 export const isAgendaSector = (sector: string): boolean =>
   isAppointmentGroup(sector);
 
 export const WEEKDAY_LABELS: Record<number, string> = {
   1: 'Lunes', 2: 'Martes', 3: 'Miércoles', 4: 'Jueves',
   5: 'Viernes', 6: 'Sábado', 7: 'Domingo',
-};
-export const WEEKDAY_SHORT: Record<number, string> = {
-  1: 'lun', 2: 'mar', 3: 'mié', 4: 'jue', 5: 'vie', 6: 'sáb', 7: 'dom',
 };
 
 /** Día ISO (1 lunes … 7 domingo) de una fecha local. */
@@ -264,10 +255,6 @@ export function appointmentStatusBadge(status: string): string {
     default: return '';
   }
 }
-
-export const APPOINTMENT_TERMINAL: ReadonlySet<string> = new Set([
-  'finalizada', 'rechazada', 'cancelada', 'no_asistio', 'vencida',
-]);
 
 /** Siguiente paso principal del negocio según estado. */
 export function nextAppointmentAction(

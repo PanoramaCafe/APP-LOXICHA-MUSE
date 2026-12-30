@@ -12,7 +12,6 @@ import { StoreRouteGuard } from "./features/auth/StoreRouteGuard";
 import { FoodHomePage } from "./modules/marketplace/FoodHomePage";
 import { PwaBanner } from "./modules/pwa";
 import { lazyScreen } from "./shared/lazy";
-import "./App.css";
 
 // Rendimiento móvil: la primera pantalla (comida) carga de inmediato;
 // tienda, cuenta, registro, superadministrador y panel se descargan al

@@ -359,9 +359,6 @@ export function profitabilityReport(
   };
 }
 
-/** Periodo AAAA-MM de una fecha AAAA-MM-DD. */
-export const periodKeyOf = (date: string): string => date.slice(0, 7);
-
 /**
  * Plantillas recurrentes que «tocan» registrar: activas, con fecha del
  * periodo actual ya llegada (o periodo anterior sin registrar desde el

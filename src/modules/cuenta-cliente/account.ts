@@ -54,17 +54,6 @@ export interface MyRequest {
   contactWhatsapp: string | null;
 }
 
-export const REQUEST_STATUS_LABELS: Record<string, string> = {
-  solicitada: 'Orden recibida',
-  confirmada: 'Orden aceptada',
-  en_ejecucion: 'En preparación',
-  lista: 'Listo para recoger',
-  finalizada: 'Entregado',
-  rechazada: 'No pudimos aceptar tu pedido',
-  cancelada: 'Pedido cancelado',
-  vencida: 'Pedido vencido',
-};
-
 export const PAYMENT_STATUS_LABELS: Record<string, string> = {
   pendiente: 'Pago pendiente (se paga al recibir tu pedido)',
   pagada: 'Pagado',

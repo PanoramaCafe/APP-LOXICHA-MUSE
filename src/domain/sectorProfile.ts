@@ -184,8 +184,6 @@ export const sectorProfile = (sector: string): SectorProfile =>
 
 export const isFoodGroup = (sector: string): boolean =>
   sectorGroupOf(sector) === 'comida';
-export const isCommerceGroup = (sector: string): boolean =>
-  sectorGroupOf(sector) === 'comercio';
 /** Giros cuya acción principal es agendar citas. */
 export const isAppointmentGroup = (sector: string): boolean =>
   sectorGroupOf(sector) === 'citas';
@@ -193,10 +191,6 @@ export const isLodgingGroup = (sector: string): boolean =>
   sectorGroupOf(sector) === 'alojamiento';
 export const isEventGroup = (sector: string): boolean =>
   sectorGroupOf(sector) === 'entretenimiento';
-/** Giros que nacen aceptando pedidos/catálogo (comida y comercio). */
-export const isOrderGroup = (sector: string): boolean =>
-  sectorProfile(sector).capabilities.includes('pedidos');
-
 /** Normaliza la lista de capacidades extra guardada (sin inventar). */
 export function normalizeExtraCapabilities(
   value: unknown,
