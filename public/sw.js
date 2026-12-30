@@ -5,36 +5,55 @@
  * disponibilidad, citas y reservaciones siempre vienen de la red, y sin
  * conexión la app lo dice en vez de fingir envíos o mostrar datos viejos
  * como actuales. La política espejo probada vive en
- * src/domain/pwaPolicy.ts (tests/pwaHorariosBusqueda.test.ts).
+ * src/domain/pwaPolicy.ts (tests/pwaHorariosBusqueda.test.ts y
+ * tests/pwaActualizacion.test.ts).
  *
- * Publicación: este archivo debe subirse JUNTO a index.html/404.html en
- * la raíz del sitio (GitHub Pages). Un service worker no puede vivir
- * dentro del HTML único ni en un blob: el navegador exige un archivo
- * propio del mismo origen. Si falta, la app funciona igual sin PWA.
+ * VERSIÓN AUTOMÁTICA (30-dic-2026): este archivo es una PLANTILLA. Cada
+ * build genera dist/sw.js sustituyendo el marcador de abajo por una
+ * huella del contenido publicado (scripts/sw-version.mjs +
+ * vite.config.ts). Así, cualquier cambio de la app cambia sw.js y el
+ * navegador SÍ detecta la versión nueva. Antes la versión era manual
+ * ('v2') y al no subirse, sw.js salía idéntico entre publicaciones: el
+ * teléfono nunca se enteraba y seguía con la pantalla anterior.
+ * NO subir CACHE_VERSION a mano ni publicar este archivo tal cual:
+ * se publica el dist/sw.js generado, junto a todo dist/.
  *
  * Actualización segura: la versión nueva espera; la app avisa «Hay una
  * versión nueva» y solo al tocar «Actualizar» se manda SKIP_WAITING y se
- * recarga una vez. Sesión y carrito viven en localStorage: no se pierden.
+ * recarga una vez por versión. Sesión y carrito viven en localStorage:
+ * no se pierden.
  */
 'use strict';
 
-// Subir la versión en cada publicación que cambie el cascarón.
-var CACHE_VERSION = 'v2';
+// Sustituido en cada build por la huella de la publicación.
+var CACHE_VERSION = '__APP_BUILD_VERSION__';
 var SHELL_CACHE = 'app-restaurante-cascaron-' + CACHE_VERSION;
 var ASSET_CACHE = 'app-restaurante-archivos-' + CACHE_VERSION;
 
+// Espera máxima de la red al navegar antes de servir el cascarón
+// guardado (espejo: NAVIGATION_TIMEOUT_MS en src/domain/pwaPolicy.ts).
+// Sin esto, en datos móviles lentos la navegación se quedaba colgada
+// esperando la red y al final servía la versión vieja sin avisar.
+var NAVIGATION_TIMEOUT_MS = 3500;
+
 // Rutas relativas al alcance del service worker: funcionan igual en la
-// raíz (/) y en GitHub Pages (/APP-LOXICHA-MUSE/).
+// raíz (/) y en GitHub Pages (/APP-LOXICHA-MUSE/). Solo lo imprescindible:
+// los iconos grandes (512/maskable) los pide el navegador al instalar,
+// no hace falta descargarlos en cada actualización con datos móviles.
 var SHELL_FILES = [
-  './',
   './index.html',
   './offline.html',
   './manifest.webmanifest',
   './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/maskable-512.png',
   './icons/apple-touch-icon.png',
 ];
+
+function fetchFresh(url) {
+  // 'reload' salta la caché HTTP: el cascarón precacheado al instalar
+  // debe ser el de ESTA versión, no el index viejo que GitHub Pages
+  // pudo dejar en caché HTTP (max-age=600).
+  return fetch(url, { cache: 'reload' });
+}
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
@@ -42,14 +61,17 @@ self.addEventListener('install', function (event) {
       // Cada archivo por separado: si falta uno (publicación parcial),
       // el resto sí queda guardado y la instalación no se cae.
       var shell = Promise.all(SHELL_FILES.map(function (file) {
-        return cache.add(file).catch(function () { /* opcional */ });
+        return fetchFresh(file).then(function (response) {
+          if (response && response.ok) return cache.put(file, response);
+          return undefined;
+        }).catch(function () { /* opcional */ });
       }));
       // Cascarón completo: los JS/CSS con huella que referencia el index
       // (carga inicial dividida) también se guardan al instalar. Sin esto,
       // abrir sin conexión tras la primera visita podía quedarse sin
       // código que ejecutar, porque esa primera carga aún no pasaba por
       // el service worker. Los módulos diferidos se guardan al abrirlos.
-      var assets = fetch('./index.html', { cache: 'no-cache' })
+      var assets = fetchFresh('./index.html')
         .then(function (response) { return response.text(); })
         .then(function (html) {
           var found = {};
@@ -60,7 +82,15 @@ self.addEventListener('install', function (event) {
           }
           return caches.open(ASSET_CACHE).then(function (assetCache) {
             return Promise.all(Object.keys(found).map(function (file) {
-              return assetCache.add(file).catch(function () { /* opcional */ });
+              // Con huella = inmutable: si ya está en la caché de la
+              // versión anterior (React/Supabase/router no cambian entre
+              // publicaciones), se copia localmente SIN red. Solo lo
+              // nuevo se descarga. Actualizar deja de re-bajar las
+              // librerías completas con datos móviles.
+              return caches.match(file).then(function (cached) {
+                if (cached) return assetCache.put(file, cached.clone());
+                return assetCache.add(file);
+              }).catch(function () { /* opcional */ });
             }));
           });
         })
@@ -85,8 +115,14 @@ self.addEventListener('activate', function (event) {
 });
 
 self.addEventListener('message', function (event) {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (!event.data) return;
+  if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+  }
+  if (event.data.type === 'GET_VERSION' && event.ports && event.ports[0]) {
+    // La app pregunta la versión en espera para recargar UNA vez por
+    // versión (protección anti-bucle en src/modules/pwa/pwa.ts).
+    event.ports[0].postMessage({ type: 'VERSION', version: CACHE_VERSION });
   }
 });
 
@@ -118,34 +154,58 @@ self.addEventListener('fetch', function (event) {
   if (DATA_PATH.test(url.pathname)) return;
 
   if (request.mode === 'navigate' || request.destination === 'document') {
-    // Navegación red primero: con conexión siempre la versión vigente.
-    // Sin conexión: cascarón guardado (la app avisa que está sin
-    // conexión y bloquea envíos) o la pantalla offline en español.
+    // Navegación red primero CON timeout corto: con conexión siempre la
+    // versión vigente (revalidando, sin servir el HTML viejo de la caché
+    // HTTP de Pages); si la red tarda más que el timeout y hay cascarón
+    // guardado, se abre ese de inmediato y la app avisa si hay versión
+    // nueva (la comprobación de sw.js no pasa por esta ruta). Sin
+    // cascarón guardado se espera a la red: nunca se finge offline por
+    // lentitud. Sin conexión: cascarón o pantalla offline en español.
+    var network = fetch(request.url, {
+      cache: 'no-cache',
+      credentials: 'same-origin',
+      headers: { accept: 'text/html' },
+    }).then(function (response) {
+      if (response && response.ok) {
+        var copy = response.clone();
+        caches.open(SHELL_CACHE).then(function (cache) {
+          cache.put('./index.html', copy);
+        });
+      }
+      return response;
+    });
+    // Que el SW siga vivo para guardar el cascarón nuevo aunque el
+    // timeout ya haya servido el guardado.
+    event.waitUntil(network.catch(function () { return undefined; }));
     event.respondWith(
-      fetch(request).then(function (response) {
-        if (response && response.ok) {
-          var copy = response.clone();
-          caches.open(SHELL_CACHE).then(function (cache) {
-            cache.put('./index.html', copy);
+      caches.match('./index.html', { ignoreSearch: true }).then(function (cached) {
+        if (!cached) {
+          return network.catch(function () {
+            return caches.match('./offline.html');
           });
         }
-        return response;
-      }).catch(function () {
-        return caches.match('./index.html', { ignoreSearch: true })
-          .then(function (cached) {
-            return cached || caches.match('./offline.html');
-          });
+        var timeout = new Promise(function (resolve) {
+          setTimeout(function () { resolve(cached); }, NAVIGATION_TIMEOUT_MS);
+        });
+        return Promise.race([network, timeout]).catch(function () {
+          return cached;
+        });
       })
     );
     return;
   }
 
   if (isStaticAsset(url, request)) {
-    // Archivos con huella/iconos: caché primero y refresco en segundo
-    // plano. Si no está y no hay red, falla honesto (sin inventar).
+    // Archivos con huella/iconos: caché primero y SOLO red si falta.
+    // Antes además se refrescaba cada archivo en segundo plano en cada
+    // apertura: en datos móviles eso competía con las consultas de la
+    // primera pantalla sin aportar nada (la huella ya garantiza que el
+    // contenido no cambia; la versión nueva trae huellas nuevas y su
+    // propia caché). Si no está y no hay red, falla honesto.
     event.respondWith(
       caches.match(request).then(function (cached) {
-        var network = fetch(request).then(function (response) {
+        if (cached) return cached;
+        return fetch(request).then(function (response) {
           if (response && response.ok) {
             var copy = response.clone();
             caches.open(ASSET_CACHE).then(function (cache) {
@@ -153,8 +213,7 @@ self.addEventListener('fetch', function (event) {
             });
           }
           return response;
-        }).catch(function () { return cached; });
-        return cached || network;
+        });
       })
     );
   }

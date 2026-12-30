@@ -1,6 +1,6 @@
 // Política de caché y conectividad de la PWA (Bloque H). Lógica pura que
-// espeja public/sw.js y se prueba en tests/pwa.test.ts: si cambia una,
-// cambia la otra.
+// espeja public/sw.js y se prueba en tests/pwaHorariosBusqueda.test.ts y
+// tests/pwaActualizacion.test.ts: si cambia una, cambia la otra.
 //
 // Principio: la caché guarda el CASCARÓN (HTML/JS/CSS/iconos) para abrir
 // rápido y sin conexión, NUNCA datos del negocio. Pedidos, precios,
@@ -9,10 +9,57 @@
 // actuales.
 
 export type CacheStrategy =
-  | 'red-primero'        // navegación: red; sin red, cascarón guardado
-  | 'cache-primero'      // archivos con huella (assets) e iconos propios
+  // Navegación: red primero con timeout corto; si tarda o no hay red,
+  // cascarón guardado (y la app avisa si hay versión nueva).
+  | 'red-primero'
+  // Archivos con huella (assets) e iconos: caché primero SIN refresco en
+  // segundo plano (la huella ya garantiza contenido inmutable; refrescar
+  // en cada apertura competía por los datos móviles de la primera pantalla).
+  | 'cache-primero'
   | 'solo-red'           // datos/API/escrituras: jamás caché
   | 'sin-interceptar';   // otros orígenes (fotos firmadas, etc.)
+
+/**
+ * Espera máxima de la red al navegar antes de abrir el cascarón guardado.
+ * Espejo del mismo valor en public/sw.js (NAVIGATION_TIMEOUT_MS).
+ */
+export const NAVIGATION_TIMEOUT_MS = 3500;
+
+/**
+ * Mínimo entre comprobaciones de versión nueva al volver a la app
+ * (visibilitychange/focus/online): suficiente para que una publicación
+ * se detecte al reabrir, sin pedir sw.js en ráfaga.
+ */
+export const UPDATE_CHECK_MIN_INTERVAL_MS = 20_000;
+
+/** ¿Toca comprobar si hay versión nueva? La primera vez, siempre. */
+export function shouldCheckForUpdate(
+  lastCheckAt: number, now: number,
+  minIntervalMs: number = UPDATE_CHECK_MIN_INTERVAL_MS,
+): boolean {
+  return lastCheckAt <= 0 || now - lastCheckAt >= minIntervalMs;
+}
+
+/**
+ * Versión generada por el build: «b» + 12 hex de la huella del contenido
+ * publicado (scripts/sw-version.mjs). La plantilla sin compilar trae el
+ * marcador, que NO es una versión válida.
+ */
+export const isGeneratedBuildVersion = (version: unknown): boolean =>
+  typeof version === 'string' && /^b[0-9a-f]{12}$/.test(version);
+
+/**
+ * Anti-bucle de actualización: recargar como máximo UNA vez por versión.
+ * Si ya se recargó para esa versión (sessionStorage), no otra vez; una
+ * versión distinta sí puede recargar. Sin versión conocida se usa la
+ * marca de tiempo de la ventana corta que guarda el llamador.
+ */
+export function shouldReloadForUpdate(
+  version: string | null, lastReloadedVersion: string | null,
+): boolean {
+  if (!version) return true;
+  return version !== lastReloadedVersion;
+}
 
 export interface CacheRequestInfo {
   url: string;

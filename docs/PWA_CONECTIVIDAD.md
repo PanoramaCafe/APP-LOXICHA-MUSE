@@ -48,9 +48,12 @@ instrucciones manuales). Nada se rompe ni se finge PWA. Las rutas del
 manifest y del service worker son relativas al alcance, así que sirven
 igual en `/` y en `/APP-LOXICHA-MUSE/`.
 
-Al republicar una versión nueva del cascarón hay que subir también el
-`sw.js` nuevo (subir `CACHE_VERSION` en `public/sw.js` cuando cambie el
-cascarón) para que el aviso de actualización aparezca.
+Al republicar hay que subir también el `sw.js` de `dist/` (va incluido
+al subir todo `dist/`). Desde el 30-dic-2026 su versión se genera sola
+en el build (huella del contenido publicado): ya no hay que subir
+`CACHE_VERSION` a mano en `public/sw.js`, que es solo la plantilla.
+Detalle y causa del reporte de Jordy en
+`docs/PUBLICACION_Y_RENDIMIENTO.md` §30-dic-2026.
 
 ## Qué funciona sin conexión y qué no (honesto)
 
@@ -71,10 +74,12 @@ cascarón) para que el aviso de actualización aparezca.
   actualizar, la sesión y el carrito (localStorage) se conservan.
 
 Política de caché (espejo probado en `src/domain/pwaPolicy.ts`):
-navegación red-primero con respaldo del cascarón; archivos con huella e
-iconos caché-primero con refresco en segundo plano; datos/API y
-escrituras solo red, jamás caché; otros orígenes (Supabase, fotos
-firmadas) no se interceptan.
+navegación red-primero con timeout de 3.5 s y respaldo del cascarón
+(30-dic-2026; antes sin timeout se colgaba en datos móviles); archivos
+con huella e iconos caché-primero **sin** refresco en segundo plano
+(la huella garantiza contenido inmutable); datos/API y escrituras solo
+red, jamás caché; otros orígenes (Supabase, fotos firmadas) no se
+interceptan.
 
 ## Notificaciones: reales hoy vs. preparadas
 

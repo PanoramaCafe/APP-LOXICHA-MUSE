@@ -17,6 +17,30 @@ export interface SessionState {
   demo: boolean;
 }
 
+export interface InitialSession {
+  session: Session | null;
+  error: unknown;
+}
+
+// La sesión inicial se resuelve UNA vez y se comparte: la primera
+// pantalla la piden App (negocio), FoodHomePage (Entrar/Mi cuenta) y
+// favoritos; antes cada uno llamaba getSession() por su lado. Los
+// cambios posteriores (entrar/salir/refresco) actualizan la copia vía
+// onAuthStateChange, así que nunca se sirve una sesión vieja como actual.
+let initialSessionPromise: Promise<InitialSession> | null = null;
+
+export function loadInitialSessionOnce(): Promise<InitialSession> {
+  if (!supabase) return Promise.resolve({ session: null, error: null });
+  initialSessionPromise ??= supabase.auth.getSession()
+    .then(({ data, error }) => ({ session: data.session, error }))
+    .catch((error: unknown) => ({ session: null, error }));
+  return initialSessionPromise;
+}
+
+function noteSessionChanged(session: Session | null): void {
+  initialSessionPromise = Promise.resolve({ session, error: null });
+}
+
 export function useSession(): SessionState {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
@@ -24,14 +48,17 @@ export function useSession(): SessionState {
   useEffect(() => {
     if (!supabase) return;
     let mounted = true;
-    void supabase.auth.getSession().then(({ data }) => {
+    void loadInitialSessionOnce().then(({ session: initial }) => {
       if (mounted) {
-        setSession(data.session);
+        setSession(initial);
         setLoading(false);
       }
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, newSession) => { if (mounted) setSession(newSession); },
+      (_event, newSession) => {
+        noteSessionChanged(newSession);
+        if (mounted) setSession(newSession);
+      },
     );
     return () => { mounted = false; subscription.unsubscribe(); };
   }, []);

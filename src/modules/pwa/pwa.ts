@@ -3,8 +3,18 @@
 // sw.js/manifest junto a index.html), todo degrada con honestidad: la
 // app funciona igual, sin caché ni instalación directa, y el botón
 // «Instalar app» muestra las instrucciones del navegador.
+//
+// Actualización que sí llega (30-dic-2026): cada build genera un sw.js
+// con versión única (huella del contenido, ver scripts/sw-version.mjs),
+// el registro usa updateViaCache:'none' para que sw.js nunca salga de
+// la caché HTTP, y se comprueba si hay versión nueva al abrir, al volver
+// a la app (visible/foco/online) y periódicamente mientras está abierta.
+// Al detectarla se avisa «Hay una versión nueva» y solo al tocar
+// «Actualizar» se recarga, UNA vez por versión (anti-bucle). Sesión y
+// carrito viven en localStorage: no se pierden.
 import {
-  installPlatform, isStandaloneDisplay, type InstallPlatform,
+  installPlatform, isGeneratedBuildVersion, isStandaloneDisplay,
+  shouldCheckForUpdate, shouldReloadForUpdate, type InstallPlatform,
 } from '../../domain/pwaPolicy';
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -21,16 +31,26 @@ export interface PwaState {
   platform: InstallPlatform;
   /** Hay service worker nuevo esperando confirmación. */
   updateAvailable: boolean;
+  /** La persona tocó «Actualizar» y la recarga va en camino. */
+  updateApplying: boolean;
   /** El service worker quedó registrado (archivos PWA publicados). */
   serviceWorkerReady: boolean;
 }
 
 const DISMISS_KEY = 'app-restaurante-instalar-oculto-hasta';
 const DISMISS_DAYS = 30;
+/** Última versión para la que ya se recargó (anti-bucle, por pestaña). */
+const RELOADED_VERSION_KEY = 'app-restaurante-actualizado-a';
+/** Comprobación periódica mientras la app queda abierta. */
+const UPDATE_INTERVAL_MS = 15 * 60 * 1000;
+/** Si SKIP_WAITING no produce controllerchange, recargar igual una vez. */
+const APPLY_FALLBACK_MS = 4000;
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let registration: ServiceWorkerRegistration | null = null;
 let reloadingForUpdate = false;
+let waitingVersion: string | null = null;
+let lastUpdateCheckAt = 0;
 const listeners = new Set<(state: PwaState) => void>();
 
 const standaloneNow = (): boolean => isStandaloneDisplay(
@@ -45,6 +65,7 @@ let state: PwaState = {
   standalone: false,
   platform: 'desconocido',
   updateAvailable: false,
+  updateApplying: false,
   serviceWorkerReady: false,
 };
 
@@ -93,18 +114,79 @@ export async function promptInstall(): Promise<'accepted' | 'dismissed' | 'no-di
   return choice.outcome;
 }
 
+function lastReloadedVersion(): string | null {
+  try {
+    return sessionStorage.getItem(RELOADED_VERSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Recarga una sola vez por versión; devuelve si recargó. */
+function reloadOnceForUpdate(): boolean {
+  if (reloadingForUpdate) return false;
+  if (!shouldReloadForUpdate(waitingVersion, lastReloadedVersion())) {
+    return false;
+  }
+  reloadingForUpdate = true;
+  try {
+    if (waitingVersion) {
+      sessionStorage.setItem(RELOADED_VERSION_KEY, waitingVersion);
+    }
+  } catch { /* sin almacenamiento, manda la guarda en memoria */ }
+  window.location.reload();
+  return true;
+}
+
+/** Pregunta su versión al SW en espera (para el anti-bucle por versión). */
+function askWorkerVersion(worker: ServiceWorker): void {
+  try {
+    const channel = new MessageChannel();
+    const timer = window.setTimeout(() => {
+      channel.port1.onmessage = null;
+    }, 1000);
+    channel.port1.onmessage = (event: MessageEvent) => {
+      window.clearTimeout(timer);
+      const version = (event.data as { version?: unknown } | null)?.version;
+      if (isGeneratedBuildVersion(version)) {
+        waitingVersion = version as string;
+      }
+    };
+    worker.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
+  } catch { /* sin MessageChannel: el anti-bucle usa la guarda en memoria */ }
+}
+
+/** Marca que hay versión nueva esperando (con su versión si se puede). */
+function noteUpdateWaiting(worker: ServiceWorker | null): void {
+  if (worker) askWorkerVersion(worker);
+  if (!state.updateAvailable) emit({ updateAvailable: true });
+}
+
 /**
  * Aplica la versión nueva: el service worker en espera toma el control y
- * la página recarga UNA vez. Sesión (Supabase) y carrito viven en
- * localStorage, así que no se pierden al actualizar.
+ * la página recarga UNA vez por versión. Sesión (Supabase) y carrito
+ * viven en localStorage, así que no se pierden al actualizar.
  */
 export function applyUpdate(): void {
+  if (state.updateApplying) return;
+  emit({ updateApplying: true });
   const waiting = registration?.waiting;
   if (!waiting) {
+    // Aviso viejo sin SW en espera (ya se activó o se cerró): recargar
+    // trae la versión vigente por red (navegación red-primero).
     window.location.reload();
     return;
   }
+  askWorkerVersion(waiting);
   waiting.postMessage({ type: 'SKIP_WAITING' });
+  // Respaldo: si controllerchange no llega (navegador quisquilloso) o la
+  // guarda anti-bucle ya había recargado para esta versión, recargar
+  // igual: fue la persona quien tocó «Actualizar», no un bucle automático.
+  window.setTimeout(() => {
+    if (!reloadOnceForUpdate() && !reloadingForUpdate) {
+      window.location.reload();
+    }
+  }, APPLY_FALLBACK_MS);
 }
 
 let initialized = false;
@@ -118,9 +200,6 @@ export function initPwa(): void {
     platform: installPlatform(navigator.userAgent),
   });
 
-  window.addEventListener('online', () => emit({ online: true }));
-  window.addEventListener('offline', () => emit({ online: false }));
-
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
     deferredPrompt = event as BeforeInstallPromptEvent;
@@ -131,26 +210,64 @@ export function initPwa(): void {
     emit({ installed: true, canInstallDirect: false, standalone: true });
   });
 
-  if (!('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator)) {
+    window.addEventListener('online', () => emit({ online: true }));
+    window.addEventListener('offline', () => emit({ online: false }));
+    return;
+  }
   // En desarrollo no se registra: la caché estorba al probar cambios.
-  if (import.meta.env.DEV) return;
+  if (import.meta.env.DEV) {
+    window.addEventListener('online', () => emit({ online: true }));
+    window.addEventListener('offline', () => emit({ online: false }));
+    return;
+  }
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloadingForUpdate) return;
-    // Solo recargar si había una versión anterior controlando (update),
-    // no en la primera instalación.
-    if (!state.updateAvailable) return;
-    reloadingForUpdate = true;
-    window.location.reload();
+    // Solo recargar si había una versión anterior controlando (update
+    // confirmado por la persona), no en la primera instalación.
+    if (!state.updateAvailable || !state.updateApplying) return;
+    reloadOnceForUpdate();
   });
 
   const base = import.meta.env.BASE_URL || '/';
-  navigator.serviceWorker.register(`${base}sw.js`, { scope: base })
+  // updateViaCache:'none': sw.js se pide siempre a la red al comprobar
+  // actualizaciones; la caché HTTP de GitHub Pages no puede esconder la
+  // versión nueva (era parte de por qué no llegaba).
+  navigator.serviceWorker.register(`${base}sw.js`, {
+    scope: base,
+    updateViaCache: 'none',
+  })
     .then((reg) => {
       registration = reg;
       emit({ serviceWorkerReady: true });
+
+      const checkForUpdate = (force = false) => {
+        const now = Date.now();
+        if (!force && !shouldCheckForUpdate(lastUpdateCheckAt, now)) return;
+        lastUpdateCheckAt = now;
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          noteUpdateWaiting(reg.waiting);
+        }
+        void reg.update()
+          .then(() => {
+            if (reg.waiting && navigator.serviceWorker.controller) {
+              noteUpdateWaiting(reg.waiting);
+            }
+          })
+          .catch(() => undefined);
+      };
+
       if (reg.waiting && navigator.serviceWorker.controller) {
-        emit({ updateAvailable: true });
+        noteUpdateWaiting(reg.waiting);
+      }
+      if (reg.installing) {
+        const installing = reg.installing;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed'
+              && navigator.serviceWorker.controller) {
+            noteUpdateWaiting(installing);
+          }
+        });
       }
       reg.addEventListener('updatefound', () => {
         const installing = reg.installing;
@@ -158,21 +275,32 @@ export function initPwa(): void {
         installing.addEventListener('statechange', () => {
           if (installing.state === 'installed'
               && navigator.serviceWorker.controller) {
-            emit({ updateAvailable: true });
+            noteUpdateWaiting(installing);
           }
         });
       });
-      // Revisar si hay versión nueva al volver a la app (sin forzar).
+
+      // Comprobar al abrir y cada vez que la persona vuelve a la app:
+      // una pestaña/PWA que quedó abierta o suspendida (el caso de
+      // Jordy: seguía viendo la pantalla anterior) se entera sola.
+      checkForUpdate(true);
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          void reg.update().catch(() => undefined);
-        }
+        if (document.visibilityState === 'visible') checkForUpdate();
       });
+      window.addEventListener('focus', () => checkForUpdate());
+      window.addEventListener('online', () => {
+        emit({ online: true });
+        checkForUpdate();
+      });
+      window.addEventListener('offline', () => emit({ online: false }));
+      window.setInterval(() => checkForUpdate(), UPDATE_INTERVAL_MS);
     })
     .catch(() => {
       // Publicación sin sw.js (HTML único) o navegador sin soporte:
       // la app sigue funcionando; no se finge PWA.
       emit({ serviceWorkerReady: false });
+      window.addEventListener('online', () => emit({ online: true }));
+      window.addEventListener('offline', () => emit({ online: false }));
     });
 }
 

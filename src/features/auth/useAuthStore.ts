@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../../lib/supabase";
-import { friendlyAuthError } from "../../shared/auth";
+import { friendlyAuthError, loadInitialSessionOnce } from "../../shared/auth";
 import { friendlyError, SESSION_EXPIRED_MESSAGE } from "../../shared/friendlyError";
 
 export type StoreRole = "owner" | "staff" | "admin";
@@ -45,12 +45,15 @@ export function useAuthStore(): UseAuthStoreReturn {
 
     async function initialize() {
       if (!supabase) { setLoading(false); return; }
-      const { data, error } = await supabase.auth.getSession();
+      // Compartida con useSession: una sola resolución de sesión inicial
+      // para toda la primera pantalla.
+      const { session: initialSession, error } =
+        await loadInitialSessionOnce();
 
       if (!mounted) return;
 
       if (error) setError(friendlyError(error, SESSION_EXPIRED_MESSAGE));
-      setSession(data.session);
+      setSession(initialSession);
       setLoading(false);
     }
 
@@ -96,20 +99,26 @@ export function useAuthStore(): UseAuthStoreReturn {
 
       setLoading(true);
 
-      const { data, error: membershipError } = await supabase
-        .from("store_members")
-        .select(`
-          store_id,
-          role,
-          stores!inner (
-            id,
-            slug,
-            name,
-            accent_color,
-            sector
-          )
-        `)
-        .eq("user_id", userId);
+      // Membresías y rol de plataforma en paralelo (antes secuenciales:
+      // una oleada extra en cada apertura con sesión).
+      const [membershipResult, adminResult] = await Promise.all([
+        supabase
+          .from("store_members")
+          .select(`
+            store_id,
+            role,
+            stores!inner (
+              id,
+              slug,
+              name,
+              accent_color,
+              sector
+            )
+          `)
+          .eq("user_id", userId),
+        supabase.rpc("is_platform_admin"),
+      ]);
+      const { data, error: membershipError } = membershipResult;
 
       if (cancelled) return;
 
@@ -137,15 +146,10 @@ export function useAuthStore(): UseAuthStoreReturn {
 
       setMemberships(normalized);
 
-      const { data: adminResult, error: adminError } =
-        await supabase.rpc("is_platform_admin");
-
-      if (cancelled) return;
-
-      if (adminError) {
-        setError(friendlyError(adminError, 'No se pudo comprobar tu acceso. Inténtalo de nuevo.'));
+      if (adminResult.error) {
+        setError(friendlyError(adminResult.error, 'No se pudo comprobar tu acceso. Inténtalo de nuevo.'));
       } else {
-        setIsPlatformAdmin(adminResult === true);
+        setIsPlatformAdmin(adminResult.data === true);
       }
 
       setActiveStoreIdState(normalized[0]?.store_id ?? null);

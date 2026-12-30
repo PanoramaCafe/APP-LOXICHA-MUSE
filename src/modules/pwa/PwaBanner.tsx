@@ -40,8 +40,8 @@ export function PwaBanner() {
             tu carrito se conservan al actualizar.
           </span>
           <button type="button" className="pwa-banner-btn"
-            onClick={applyUpdate}>
-            Actualizar
+            onClick={applyUpdate} disabled={pwa.updateApplying}>
+            {pwa.updateApplying ? 'Actualizando…' : 'Actualizar'}
           </button>
         </p>
       )}

@@ -45,7 +45,8 @@ carpetas, en la raíz del repo `iordivalencia-lab/APP-LOXICHA-MUSE`:
 index.html                  ← raíz
 404.html                    ← copia de index.html (rutas SPA en Pages)
 manifest.webmanifest        ← raíz
-sw.js                       ← raíz (CACHE_VERSION v2 en esta versión)
+sw.js                       ← raíz (generado por el build con versión
+                              única automática; ver §30-dic-2026)
 offline.html                ← raíz
 favicon.svg                 ← raíz
 icons.svg                   ← raíz
@@ -70,9 +71,12 @@ Reglas que no se pueden romper:
    huellas de hace varias versiones sí es seguro.
 3. **`404.html` = copia exacta del `index.html` nuevo** en cada
    publicación (GitHub Pages lo sirve en rutas como `/panel/…`).
-4. Subir también el **`sw.js` nuevo** siempre que cambie el cascarón
-   y subir `CACHE_VERSION` en `public/sw.js` antes de compilar: es lo
-   que hace aparecer el aviso «Hay una versión nueva».
+4. Subir también el **`sw.js` de `dist/`** en cada publicación (va
+   incluido al subir todo `dist/`). Desde el 30-dic-2026 su versión se
+   genera sola en el build: **ya no hay que subir `CACHE_VERSION` a
+   mano** en `public/sw.js` (es una plantilla) ni depende de acordarse.
+   Nunca publicar `public/sw.js` tal cual: sin compilar trae el
+   marcador `__APP_BUILD_VERSION__` y no es una versión válida.
 5. Compilar con la base del sitio:
    `VITE_BASE_PATH=/APP-LOXICHA-MUSE/ npm run build`
    y verificar antes: `npm test`, `npm run lint` (0 errores) y, si hay
@@ -91,3 +95,100 @@ Reglas que no se pueden romper:
 - Sin conexión y pantalla que no se había abierto nunca en ese
   teléfono: es honesto, la app lo dice y conserva el carrito; ese
   módulo se descarga la primera vez que se abre con conexión.
+
+
+## Actualización que sí llega + carga en teléfono (30-dic-2026)
+
+Reporte real de Jordy (iPhone, datos móviles): ~30 min después de
+publicar la nueva primera pantalla seguía viendo la anterior (buscar
+arriba, sin zona ni pestañas): «Tarda mucho en cargar y no aparece la
+actualización».
+
+### Causa raíz
+
+1. **`sw.js` idéntico entre publicaciones.** La versión era manual
+   (`CACHE_VERSION = 'v2'`) y no se subió al publicar la nueva primera
+   pantalla, así que el archivo subido era byte a byte el mismo. El
+   navegador compara el service worker nuevo contra el instalado: si
+   no cambia, no hay versión nueva que detectar, no aparece el aviso
+   «Hay una versión nueva» y la pestaña/PWA abierta o suspendida sigue
+   con el cascarón viejo indefinidamente.
+2. **Navegación red-primero sin timeout.** En datos móviles lentos, abrir
+   la app esperaba a la red sin límite y al fallar servía el cascarón
+   viejo en caché, sin avisar: «tarda mucho» y encima versión anterior.
+3. **Refresco en segundo plano de cada archivo en cada apertura** y
+   precaché con iconos grandes (512/maskable): tráfico extra compitiendo
+   con las consultas de la primera pantalla.
+
+### Qué cambia
+
+- **Versión automática por contenido** (`scripts/sw-version.mjs` +
+  plugin en `vite.config.ts`): cada build genera `dist/sw.js` con
+  `CACHE_VERSION = 'b<huella de 12 hex>'` calculada sobre index.html,
+  todos los assets, manifest, offline, iconos y la plantilla. Si la app
+  cambia, `sw.js` cambia y el navegador detecta la actualización; si el
+  build es idéntico, la versión es la misma y no se molesta a nadie. Si
+  falta el marcador en la plantilla, el build **falla** en vez de
+  publicar un `sw.js` idéntico. Sin paso manual.
+- **Detección al volver**: registro con `updateViaCache: 'none'`
+  (`sw.js` nunca sale de la caché HTTP de Pages) y comprobación al
+  abrir, al volver a la app (visible/foco/online) y cada 15 min
+  abierta. Al detectarla: aviso «Hay una versión nueva» con botón
+  **Actualizar**; nada se recarga solo (no interrumpe un pedido a
+  medias), sesión y carrito (localStorage) se conservan, y la recarga
+  es **una por versión** (anti-bucle, `shouldReloadForUpdate`).
+- **Navegación red-primero con timeout de 3.5 s** y revalidación
+  (`cache: 'no-cache'`): con conexión llega la versión vigente sin
+  servir el HTML viejo de la caché HTTP; si la red tarda más, abre el
+  cascarón guardado de inmediato y el aviso de versión nueva aparece
+  igual. Sin cascarón guardado se espera a la red (no se finge offline
+  por lentitud). El cascarón precacheado al instalar se pide fresco
+  (`cache: 'reload'`).
+- **Assets con huella: caché-primero sin refresco de fondo.** La huella
+  garantiza contenido inmutable; la versión nueva trae huellas nuevas.
+  Al instalar la actualización, los assets ya guardados (React,
+  Supabase, router…) se **copian de la caché anterior sin red**: solo
+  se descarga lo que cambió. Precaché sin iconos 512/maskable (los pide
+  el navegador al instalar).
+- **Primera pantalla, consultas**: antes 9–11 peticiones a Supabase en
+  hasta 4 oleadas (tiendas → firmar fotos de tiendas → 8 consultas del
+  catálogo de comida en paralelo → firmar fotos de productos). Ahora
+  **2 oleadas**: tiendas, y luego catálogo + firma de fotos en paralelo.
+  Las tiendas de todos los giros siguen viniendo una sola vez (para
+  «Negocios de tu comunidad») y el catálogo sigue acotado a comida,
+  paginado. **Sin caché de datos**: precios/disponibilidad siempre de
+  la red, nunca datos viejos como actuales. Sesión inicial resuelta una
+  sola vez y compartida (antes 3× `getSession()`); con sesión,
+  membresías + `is_platform_admin` en paralelo. `preconnect` a Supabase
+  inyectado en el build (ahorra DNS+TLS antes de la primera consulta).
+  Esqueleto inmediato y fotos diferidas ya existían; fuentes del sistema
+  (sin descarga).
+
+### Números medidos (build base `/APP-LOXICHA-MUSE/`, primera pantalla)
+
+JS+CSS+HTML referenciados por `dist/index.html` (gzip nivel 9):
+
+| | Antes (30-dic, pantalla nueva) | Después |
+|---|---|---|
+| Sin comprimir | ≈663,470 B | 665,594 B (+≈2,124 B: lógica de actualización + preconnect) |
+| Gzip | 186,852 B | 187,505 B (+653 B, +0.3 %) |
+| De eso, librerías estables entre publicaciones | 475,244 B | 475,244 B (mismas huellas, no se re-descargan al actualizar) |
+| Precaché al instalar/actualizar | cascarón + iconos 192/512/maskable/apple (~53 KB) + assets por red/caché HTTP | cascarón + iconos 192/apple (~16 KB) + assets copiados de la caché anterior sin red |
+| Oleadas de consultas al abrir `/` | hasta 4 | 2 |
+
+La primera visita pesa prácticamente lo mismo; lo que cambia es la
+**repetición y la actualización**: abrir de nuevo ya no refresca ~12
+archivos en segundo plano, y actualizar descarga solo el código propio
+que cambió (≈176 KB sin comprimir / ≈44 KB gzip: index JS+CSS+HTML),
+no las librerías.
+
+### Qué debe ver Jordy tras republicar
+
+- Si tenía la app abierta/suspendida con la versión anterior: al volver
+  a ella (o cerrarla y reabrirla) debe aparecer **«Hay una versión
+  nueva»** con botón **Actualizar**; al tocarlo recarga una vez y entra
+  la pantalla nueva, con sesión y carrito intactos. Esta primera vez el
+  aviso depende de que el teléfono compruebe `sw.js` al volver a la app:
+  si no aparece, cerrar la app por completo y reabrirla lo fuerza.
+- En adelante, cada publicación genera su versión sola: el aviso llega
+  sin que nadie tenga que acordarse de subir ninguna versión a mano.

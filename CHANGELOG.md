@@ -796,3 +796,33 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
 - Verificado en local: 327/327 unitarias (22 archivos), lint 0
   errores, build base `/APP-LOXICHA-MUSE/` verde. Sin push ni
   republicar; detalle en `docs/REDISENO_CLIENTE.md`.
+
+## 30-dic-2026 — Actualización que sí llega + carga en teléfono (local)
+
+- Causa raíz del reporte de Jordy («tarda mucho en cargar y no aparece
+  la actualización», iPhone con datos móviles): `sw.js` salía idéntico
+  entre publicaciones (`CACHE_VERSION` manual 'v2' sin subir), el
+  navegador nunca detectaba versión nueva y la navegación red-primero
+  sin timeout se colgaba hasta servir el cascarón viejo sin avisar.
+- Versión automática por contenido en cada build
+  (`scripts/sw-version.mjs` + plugin en `vite.config.ts`): `dist/sw.js`
+  lleva huella de lo publicado; `public/sw.js` es plantilla con
+  marcador y el build falla si falta. Registro con
+  `updateViaCache:'none'` y comprobación al abrir/volver/online/cada
+  15 min; aviso «Hay una versión nueva» + Actualizar, recarga una vez
+  por versión, sesión y carrito conservados.
+- Navegación red-primero con timeout 3.5 s y revalidación; assets con
+  huella caché-primero sin refresco de fondo y copiados de la caché
+  anterior al actualizar (sin re-descargar React/Supabase); precaché
+  sin iconos grandes.
+- Primera pantalla: consultas de hasta 4 oleadas a 2 (firma de fotos en
+  paralelo con el catálogo de comida; tiendas de todos los giros una
+  sola vez, sin duplicar; sin caché de datos), sesión inicial compartida,
+  membresías+admin en paralelo, `preconnect` a Supabase. Primera
+  pantalla ≈665,594 B / 187,505 B gzip (antes ≈663,470 / 186,852).
+- Verificado en local: 339/339 unitarias (23 archivos, 12 nuevas en
+  `tests/pwaActualizacion.test.ts`), lint 0 errores, build base
+  `/APP-LOXICHA-MUSE/` con variables reales verde, `dist/sw.js` con
+  versión `becb5df82a65c` y `dist/404.html` = copia de `index.html`.
+  Sin push, sin tocar Supabase real, sin republicar: detalle en
+  `docs/PUBLICACION_Y_RENDIMIENTO.md` §30-dic-2026.

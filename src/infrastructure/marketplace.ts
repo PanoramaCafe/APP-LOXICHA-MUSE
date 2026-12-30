@@ -1924,15 +1924,30 @@ async function fetchViewRows(
   return { rows, error: firstError };
 }
 
+/**
+ * Tiendas públicas sin resolver fotos todavía (paginado: PostgREST corta
+ * en 1000 filas sin avisar). Separado de fetchMarketStores para que la
+ * primera pantalla firme las fotos EN PARALELO con el catálogo en vez de
+ * esperar una oleada extra antes de pedirlo (datos móviles, 30-dic-2026).
+ */
+export async function fetchMarketStoresRaw(): Promise<MarketStore[]> {
+  const client = requireClient();
+  const rows = await collectPages<Row>(async (from, to) => {
+    const { data, error } = await client
+      .from('marketplace_stores')
+      .select('*')
+      .order('is_open', { ascending: false })
+      .order('name')
+      .order('slug')
+      .range(from, to);
+    if (error) throw error;
+    return (data ?? []) as Row[];
+  });
+  return rows.map((row) => mapMarketStore(row));
+}
+
 export async function fetchMarketStores(): Promise<MarketStore[]> {
-  const { data, error } = await requireClient()
-    .from('marketplace_stores')
-    .select('*')
-    .order('is_open', { ascending: false })
-    .order('name');
-  if (error) throw error;
-  return resolveStoreImages(
-    (data ?? []).map((row) => mapMarketStore(row as Row)));
+  return resolveStoreImages(await fetchMarketStoresRaw());
 }
 
 
@@ -1972,15 +1987,28 @@ export function storePromotions(
 export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
   // Primero las tiendas (consulta chica) y después SOLO el catálogo de las
   // de comida: en datos móviles no se descarga el catálogo de todos los
-  // giros para mostrar la primera pantalla. Todo paginado (sin corte
-  // silencioso en 1000 filas).
-  const stores = await fetchMarketStores();
-  const foodStoreIds = stores
+  // giros para mostrar la primera pantalla (las tiendas de todos los
+  // giros ya vienen aquí para «Negocios de tu comunidad», sin duplicar).
+  // Todo paginado (sin corte silencioso en 1000 filas). Dos oleadas en
+  // total: tiendas, y luego catálogo + firma de fotos en paralelo
+  // (antes firmar fotos de tiendas y de productos eran dos esperas
+  // secuenciales extra). Sin caché de datos: siempre red, nunca datos
+  // viejos presentados como actuales.
+  const storesRaw = await fetchMarketStoresRaw();
+  const foodStoreIds = storesRaw
     .filter((store) => isFoodSector(store.sector))
     .map((store) => store.id);
-  const [products, categories, variants, extras,
-    choiceGroups, choiceOptions, choiceLimits, promotions] = await Promise.all([
-    fetchViewRows('marketplace_products', { storeIds: foodStoreIds, orderBy: ['name'] }),
+  const productsPromise = fetchViewRows(
+    'marketplace_products', { storeIds: foodStoreIds, orderBy: ['name'] });
+  // Firmar fotos de productos en cuanto llegan los productos, sin
+  // esperar a que terminen las demás consultas del catálogo.
+  const productImagesPromise = productsPromise.then(({ rows }) =>
+    resolveImageValues(rows.map((row) => strOrNull(row.image_url))));
+  const [stores, products, categories, variants, extras,
+    choiceGroups, choiceOptions, choiceLimits, promotions,
+    productImages] = await Promise.all([
+    resolveStoreImages(storesRaw),
+    productsPromise,
     fetchViewRows('marketplace_categories', { storeIds: foodStoreIds, orderBy: ['sort_order', 'name'] }),
     fetchViewRows('marketplace_product_variants', { storeIds: foodStoreIds, orderBy: ['sort_order'] }),
     fetchViewRows('marketplace_product_extras', { storeIds: foodStoreIds, orderBy: ['sort_order'] }),
@@ -1988,6 +2016,7 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
     fetchViewRows('marketplace_product_choice_options', { storeIds: foodStoreIds, orderBy: ['sort_order'] }),
     fetchViewRows('marketplace_product_choice_variant_limits', { storeIds: foodStoreIds }),
     fetchViewRows('marketplace_promotions', { storeIds: foodStoreIds, orderBy: ['name'] }),
+    productImagesPromise,
   ]);
   if (products.error) throw products.error;
   if (categories.error) throw categories.error;
@@ -2009,10 +2038,14 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
       options: choiceOptions.rows,
       limits: choiceLimits.rows,
     };
-  const marketProducts = await resolveProductImages(
-    attachChoiceGroups(attachExtras(attachVariants(
-      products.rows.map((row) => mapMarketProduct(row as Row)),
-      marketVariants), marketExtras), marketChoices));
+  const marketProducts = attachChoiceGroups(attachExtras(attachVariants(
+    products.rows.map((row) => mapMarketProduct(row as Row)),
+    marketVariants), marketExtras), marketChoices)
+    .map((product) => ({
+      ...product,
+      imageUrl: product.imageUrl
+        ? productImages.get(product.imageUrl) ?? null : null,
+    }));
   return {
     stores,
     foodProducts: buildFoodProducts(
