@@ -1040,3 +1040,14 @@ criterio de corrección y procedimiento para Jordy:
 5. Verificar también Panorama Café intacto (pedidos/pick up/comer
    dentro según su configuración) y que una cafetería sin módulo Agenda
    activado no muestra citas.
+
+## Proceso manual de giros (30-dic-2026)
+
+Guía oficial: `docs/PROCESO_MANUAL_GIROS.md`. Antes de dar de alta un
+negocio o agregar un giro, seguir ese documento: giro correcto desde el
+registro, checklist de arranque completo con datos reales, prueba como
+cliente y en panel antes de anunciar, y giros nuevos declarados solo en
+`src/domain/sectorProfile.ts` + espejo SQL con migración versionada y
+pruebas. Pendiente conocido si Jordy lo pide algún día: panel para crear
+giros o cambiar el giro de un negocio sin código (hoy no existe, a
+propósito).

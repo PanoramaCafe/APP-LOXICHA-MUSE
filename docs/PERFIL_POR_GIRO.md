@@ -175,3 +175,10 @@ Ver reporte de la sesión: unitarias, lint, build con
 `VITE_BASE_PATH=/APP-LOXICHA-MUSE/`, SQL embebido e `install.sql`
 regenerado (00100–02400). Sin push, sin aplicar la migración, sin tocar
 Supabase real.
+
+## Proceso manual (30-dic-2026)
+
+La guía operativa para hacerlo a mano, sin depender de Muse —alta de
+negocios por giro, requerimientos mínimos, cómo agregar un giro nuevo,
+reglas de oro y lista de verificación— quedó asentada en
+`docs/PROCESO_MANUAL_GIROS.md`.

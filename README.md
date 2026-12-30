@@ -42,3 +42,10 @@ aplicadas remotamente pero su SQL aún no está en Git; ver
 `supabase/migrations/README.md` para el plan de reconciliación. Los documentos
 rectores DA-001…DT-001 no están en este repositorio todavía (pendiente de
 incorporar).
+
+## Giros y alta de negocios (proceso manual)
+
+El proceso oficial para configurar un negocio según su giro, dar de
+alta establecimientos y agregar giros nuevos sin afectar funcionalidad,
+operación ni arquitectura está en `docs/PROCESO_MANUAL_GIROS.md`. El
+detalle técnico del perfil por giro está en `docs/PERFIL_POR_GIRO.md`.

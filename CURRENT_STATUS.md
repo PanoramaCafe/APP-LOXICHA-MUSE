@@ -1638,3 +1638,18 @@ completo en `docs/PERFIL_POR_GIRO.md`.
   real, sin republicar: el agente principal verifica, aplica, comprueba
   Integra+ y republica todo `dist/`. Procedimiento para Jordy en
   `docs/PERFIL_POR_GIRO.md`.
+
+## Actualización 30-dic-2026 — Proceso manual de giros asentado
+
+A petición de Jordy, el proceso para configurar/agregar giros de manera
+manual (sin depender de Muse) quedó escrito como guía oficial en
+`docs/PROCESO_MANUAL_GIROS.md`: qué decide el giro, requerimientos
+mínimos por grupo, alta paso a paso (registro → aceptación → arranque →
+prueba como cliente → prueba en panel), cómo agregar un giro nuevo
+declarando en la fuente única (`src/domain/sectorProfile.ts` + espejo
+SQL) sin condicionales sueltos, negocio mixto solo por activación
+explícita, reglas de oro con el caso Integra+ como ejemplo, lista de
+verificación final y qué hacer si algo sale mal. Huecos honestos
+documentados: crear giros y cambiar el giro de un negocio existente
+siguen requiriendo código/migración, no hay botón en el panel. Solo
+documentación; sin cambios de código.
