@@ -21,6 +21,14 @@ import {
   FULFILLMENT_LABELS, FULFILLMENT_SHORT_LABELS, customerStatusLabel,
   isFulfillmentType, readyLabel, type FulfillmentType,
 } from '../domain/orderFlow';
+import {
+  evaluateOpening, normalizeOpeningHours, normalizeOpenOverride,
+  type DayHours, type OpenOverride,
+} from '../domain/openingHours';
+import { rankBySearch, searchScore } from '../domain/searchText';
+import { offlineSubmitError } from '../domain/pwaPolicy';
+
+export type { DayHours, OpenOverride };
 
 export {
   FULFILLMENT_LABELS, FULFILLMENT_SHORT_LABELS, customerStatusLabel,
@@ -44,6 +52,12 @@ export interface MarketStore {
   description: string;
   schedule: string | null;
   isOpen: boolean;
+  /** Horario semanal estructurado (migración 022); vacío = legado is_open. */
+  timezone?: string;
+  openingHours?: DayHours[];
+  openOverride?: OpenOverride;
+  /** «Abierto · Cierra a las 20:00» / «Cerrado · Abre mañana a las 8:00». */
+  openLabel?: string;
   /** Opt-in del negocio para recibir solicitudes (migración 008). */
   acceptsPublicRequests: boolean;
   paymentMethods: PublicPaymentMethod[];
@@ -1104,9 +1118,6 @@ export function mapPublicRequestStatus(row: Row): PublicRequestStatus {
   };
 }
 
-const normalize = (value: string): string =>
-  value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
-
 export interface MarketFilters {
   query?: string;
   sector?: string | null;
@@ -1127,8 +1138,7 @@ export function filterMarketStores(
   stores: MarketStore[],
   filters: MarketFilters,
 ): MarketStore[] {
-  const query = normalize(filters.query ?? '');
-  return sortMarketStores(stores.filter((store) => {
+  const base = stores.filter((store) => {
     if (filters.onlyOpen && !store.isOpen) return false;
     if (filters.sector && normalizeSector(store.sector) !== normalizeSector(filters.sector)) return false;
     if (filters.group) {
@@ -1136,19 +1146,24 @@ export function filterMarketStores(
       if (!group || !group.sectors.includes(normalizeSector(store.sector))) return false;
     }
     if (filters.municipality && store.municipality !== filters.municipality) return false;
-    if (!query) return true;
+    return true;
+  });
+  const query = (filters.query ?? '').trim();
+  if (!query) return sortMarketStores(base);
+  // Búsqueda tolerante (acentos/errores/sinónimos, Bloque H); abiertas
+  // primero como desempate, comida primero no se toca (primera pantalla).
+  return rankBySearch(base, query, (store) => {
     const group = groupForSector(store.sector);
-    const haystack = normalize([
-      store.name,
-      sectorLabel(store.sector),
-      group?.label ?? '',
-      ...(group?.searchTerms ?? []),
-      store.municipality ?? '',
-      store.locality ?? '',
-      store.description,
-    ].join(' '));
-    return query.split(/\s+/).every((word) => haystack.includes(word));
-  }));
+    return {
+      name: store.name,
+      extra: [
+        sectorLabel(store.sector), group?.label ?? '',
+        ...(group?.searchTerms ?? []),
+        store.municipality ?? '', store.locality ?? '',
+        store.state ?? '', store.description,
+      ].join(' '),
+    };
+  }, (a, b) => sortMarketStores([a, b])[0] === a ? -1 : 1);
 }
 
 export function marketSectors(stores: MarketStore[]): string[] {
@@ -1226,22 +1241,142 @@ export function filterFoodProducts(
   items: MarketFoodProduct[],
   filters: { query?: string; category?: string | null },
 ): MarketFoodProduct[] {
-  const query = normalize(filters.query ?? '');
-  return items.filter((item) => {
-    if (filters.category && item.categoryName !== filters.category) return false;
-    if (!query) return true;
-    const haystack = normalize([
-      item.product.name,
-      item.product.description,
-      item.categoryName ?? '',
-      item.store.name,
-      sectorLabel(item.store.sector),
-      item.store.locality ?? '',
-      item.store.municipality ?? '',
-    ].join(' '));
-    return query.split(/\s+/).every((word) => haystack.includes(word));
-  }).sort(sortFoodProducts);
+  const base = items.filter((item) =>
+    !filters.category || item.categoryName === filters.category);
+  const query = (filters.query ?? '').trim();
+  if (!query) return [...base].sort(sortFoodProducts);
+  return rankBySearch(base, query, (item) => ({
+    name: item.product.name,
+    extra: [
+      item.product.description, item.categoryName ?? '',
+      item.store.name, sectorLabel(item.store.sector),
+      item.store.locality ?? '', item.store.municipality ?? '',
+      ...item.product.variants.map((v) => v.name),
+    ].join(' '),
+  }), sortFoodProducts);
 }
+
+// Búsqueda entre establecimientos (Bloque H) ---------------------------------
+// Productos y servicios de TODOS los giros en un solo resultado, con su
+// establecimiento y municipio/localidad. Solo vistas públicas: sin
+// costos, stock ni datos internos. La primera pantalla sigue siendo de
+// comida; esto vive en /marketplace al buscar.
+
+export type MarketSearchKind =
+  | 'producto' | 'servicio' | 'alojamiento' | 'evento';
+
+export const MARKET_SEARCH_KIND_LABEL: Record<MarketSearchKind, string> = {
+  producto: 'Producto',
+  servicio: 'Servicio',
+  alojamiento: 'Alojamiento',
+  evento: 'Evento',
+};
+
+export interface MarketSearchItem {
+  id: string;
+  kind: MarketSearchKind;
+  name: string;
+  description: string;
+  /** Precio público; null cuando el giro no publica precio (eventos). */
+  price: number | null;
+  priceSuffix: string;
+  categoryName: string | null;
+  store: MarketStore;
+  /** Ruta a la tienda (con producto preseleccionado si aplica). */
+  href: string;
+  available: boolean;
+}
+
+export function buildMarketSearchItems(input: {
+  stores: MarketStore[];
+  products: MarketProduct[];
+  categories: MarketCategory[];
+  services?: MarketAppointmentService[];
+  lodgingUnits?: MarketLodgingUnit[];
+  events?: MarketEvent[];
+}): MarketSearchItem[] {
+  const storeById = new Map(input.stores.map((s) => [s.id, s]));
+  const categoryById = new Map(input.categories.map((c) => [c.id, c.name]));
+  const items: MarketSearchItem[] = [];
+  for (const product of dedupeMarketProducts(input.products, input.categories)) {
+    const store = storeById.get(product.storeId);
+    if (!store) continue;
+    items.push({
+      id: `producto-${product.id}`, kind: 'producto',
+      name: product.name, description: product.description,
+      price: marketFromPrice(product),
+      priceSuffix: product.variants.length > 0
+        || activeChoiceGroups(product).length > 0 ? 'desde' : '',
+      categoryName: product.categoryId
+        ? categoryById.get(product.categoryId) ?? null : null,
+      store,
+      href: `/marketplace/${store.slug}?producto=${encodeURIComponent(product.id)}`,
+      available: product.available,
+    });
+  }
+  for (const service of input.services ?? []) {
+    const store = storeById.get(service.storeId);
+    if (!store) continue;
+    items.push({
+      id: `servicio-${service.id}`, kind: 'servicio',
+      name: service.name, description: service.description,
+      price: service.price, priceSuffix: '',
+      categoryName: `${service.durationMinutes} min`,
+      store, href: `/marketplace/${store.slug}`, available: true,
+    });
+  }
+  for (const unit of input.lodgingUnits ?? []) {
+    const store = storeById.get(unit.storeId);
+    if (!store) continue;
+    items.push({
+      id: `alojamiento-${unit.id}`, kind: 'alojamiento',
+      name: unit.name, description: unit.description,
+      price: unit.nightlyRate, priceSuffix: 'por noche',
+      categoryName: `Hasta ${unit.capacityGuests} personas`,
+      store, href: `/marketplace/${store.slug}`, available: true,
+    });
+  }
+  for (const event of input.events ?? []) {
+    const store = storeById.get(event.storeId);
+    if (!store) continue;
+    items.push({
+      id: `evento-${event.id}`, kind: 'evento',
+      name: event.name, description: event.description,
+      price: null, priceSuffix: '',
+      categoryName: event.venue || null,
+      store, href: `/marketplace/${store.slug}`, available: true,
+    });
+  }
+  return items;
+}
+
+/** Busca entre establecimientos; opcionalmente acota por municipio. */
+export function searchMarketItems(
+  items: MarketSearchItem[],
+  query: string,
+  filters: { municipality?: string | null; limit?: number } = {},
+): MarketSearchItem[] {
+  const base = filters.municipality
+    ? items.filter((i) => i.store.municipality === filters.municipality)
+    : items;
+  const ranked = rankBySearch(base, query, (item) => ({
+    name: item.name,
+    extra: [
+      item.description, item.categoryName ?? '',
+      MARKET_SEARCH_KIND_LABEL[item.kind],
+      item.store.name, sectorLabel(item.store.sector),
+      item.store.locality ?? '', item.store.municipality ?? '',
+      item.store.state ?? '',
+    ].join(' '),
+  }), (a, b) => {
+    if (a.store.isOpen !== b.store.isOpen) return a.store.isOpen ? -1 : 1;
+    if (a.available !== b.available) return a.available ? -1 : 1;
+    return a.name.localeCompare(b.name, 'es');
+  });
+  return ranked.slice(0, filters.limit ?? 40);
+}
+
+export { searchScore };
 
 /** Acceso de negocio de la primera pantalla según sesión/membresía. */
 export function businessAccessLink(input: {
@@ -1283,6 +1418,17 @@ const num = (v: unknown): number => {
 };
 
 export function mapMarketStore(row: Row): MarketStore {
+  // Horario semanal (022): si la vista aún no lo trae, manda el legado
+  // is_open y no se inventa horario. Con horario, el cliente recalcula
+  // abierto/cerrado en la zona del negocio (la vista ya trae el efectivo
+  // y la RPC lo revalida en servidor).
+  const openingHours = normalizeOpeningHours(row.opening_hours);
+  const openOverride = normalizeOpenOverride(row.open_override);
+  const timezone = str(row.timezone) || 'America/Mexico_City';
+  const openStatus = evaluateOpening({
+    hours: openingHours, override: openOverride,
+    legacyOpen: row.is_open === true, timezone,
+  });
   return {
     id: str(row.id),
     slug: str(row.slug),
@@ -1294,7 +1440,9 @@ export function mapMarketStore(row: Row): MarketStore {
     state: strOrNull(row.state),
     description: str(row.public_description),
     schedule: strOrNull(row.schedule),
-    isOpen: row.is_open === true,
+    isOpen: openingHours.length > 0 || openOverride !== 'auto'
+      ? openStatus.isOpen : row.is_open === true,
+    timezone, openingHours, openOverride, openLabel: openStatus.label,
     // Sin la migración 008 estas columnas no vienen: no se aceptan
     // solicitudes hasta que el servidor las exponga (nada se finge).
     acceptsPublicRequests: row.accepts_public_requests === true,
@@ -1504,6 +1652,16 @@ function requireClient() {
 }
 
 /**
+ * Sin conexión ninguna solicitud se finge enviada (Bloque H): se bloquea
+ * antes de la red y el carrito/datos se conservan para reintentar.
+ */
+export function assertOnlineForSubmit(): void {
+  const error = offlineSubmitError(
+    typeof navigator === 'undefined' ? true : navigator.onLine);
+  if (error) throw new Error(error);
+}
+
+/**
  * Resuelve referencias storage://… a URLs firmadas para mostrar. Es solo
  * presentación: estos objetos nunca se guardan de vuelta en la base.
  */
@@ -1646,6 +1804,54 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
   };
 }
 
+/**
+ * Búsqueda entre establecimientos (Bloque H): productos de todos los
+ * giros + servicios de agenda + unidades de alojamiento + eventos, solo
+ * vistas públicas. Si falta una migración (019/020) esa parte llega
+ * vacía y el resto sigue; nunca se inventan resultados.
+ */
+export async function fetchMarketSearchItems(
+  stores?: MarketStore[],
+): Promise<MarketSearchItem[]> {
+  const client = requireClient();
+  const [storeRows, products, categories, variants,
+    services, lodgingUnits, events] = await Promise.all([
+    stores ? Promise.resolve(stores) : fetchMarketStores(),
+    client.from('marketplace_products').select('*').order('name'),
+    client.from('marketplace_categories').select('*').order('name'),
+    client.from('marketplace_product_variants').select('*').order('sort_order'),
+    client.from('marketplace_appointment_services').select('*').order('name'),
+    client.from('marketplace_lodging_units').select('*').order('name'),
+    client.from('marketplace_events').select('*').order('name'),
+  ]);
+  if (products.error) throw products.error;
+  if (categories.error) throw categories.error;
+  const marketProducts = attachVariants(
+    (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
+    variants.error
+      ? [] : (variants.data ?? []).map((row) => mapMarketVariant(row as Row)));
+  return buildMarketSearchItems({
+    stores: storeRows,
+    products: marketProducts,
+    categories: (categories.data ?? []).map((row) => {
+      const r = row as Row;
+      return {
+        id: str(r.id), storeId: str(r.store_id), name: str(r.name),
+        sortOrder: num(r.sort_order), imageUrl: strOrNull(r.image_url),
+      };
+    }),
+    services: services.error ? [] : mapMarketAgenda({
+      services: (services.data ?? []) as Row[], professionals: [],
+    }).services,
+    lodgingUnits: lodgingUnits.error
+      ? [] : mapMarketLodging((lodgingUnits.data ?? []) as Row[]).units,
+    events: events.error ? [] : mapMarketEvents({
+      events: (events.data ?? []) as Row[], sessions: [],
+      ticketTypes: [], sessionTickets: [],
+    }).events,
+  });
+}
+
 export async function fetchMarketCatalog(slug: string): Promise<MarketCatalog | null> {
   const client = requireClient();
   const { data: storeRows, error: storeError } = await client
@@ -1770,6 +1976,7 @@ export async function submitPublicRequest(input: {
   deliveryReferences?: string;
   tableLabel?: string;
 }): Promise<PublicRequestResult> {
+  assertOnlineForSubmit();
   const { data, error } = await requireClient()
     .rpc('create_public_request', buildPublicRequestPayload(input));
   if (error) throw error;
@@ -2043,6 +2250,21 @@ export function demoFoodMarketplace(): FoodMarketplaceData {
   };
 }
 
+/** Búsqueda entre establecimientos en demo (datos de ejemplo etiquetados). */
+export function demoMarketSearchItems(): MarketSearchItem[] {
+  const catalogs = DEMO_MARKET_STORES
+    .map((store) => demoMarketCatalog(store.slug))
+    .filter((catalog): catalog is MarketCatalog => !!catalog);
+  return buildMarketSearchItems({
+    stores: DEMO_MARKET_STORES,
+    products: catalogs.flatMap((c) => c.products),
+    categories: catalogs.flatMap((c) => c.categories),
+    services: catalogs.flatMap((c) => c.agenda?.services ?? []),
+    lodgingUnits: catalogs.flatMap((c) => c.lodging?.units ?? []),
+    events: catalogs.flatMap((c) => c.events?.events ?? []),
+  });
+}
+
 export function demoMarketCatalog(slug: string): MarketCatalog | null {
   const store = DEMO_MARKET_STORES.find((s) => s.slug === slug);
   if (!store) return null;
@@ -2224,6 +2446,7 @@ export async function submitPublicAppointment(input: {
   paymentMethod: PublicPaymentMethod; note?: string;
   idempotencyKey: string;
 }): Promise<PublicAppointmentResult> {
+  assertOnlineForSubmit();
   const { data, error } = await requireClient()
     .rpc('create_public_appointment',
       buildPublicAppointmentPayload(input));
@@ -2553,6 +2776,7 @@ export async function submitPublicLodgingReservation(input: {
   paymentMethod: PublicPaymentMethod; note?: string;
   idempotencyKey: string;
 }): Promise<PublicLodgingResult> {
+  assertOnlineForSubmit();
   const { data, error } = await requireClient()
     .rpc('create_public_lodging_reservation',
       buildPublicLodgingPayload(input));
@@ -2783,6 +3007,7 @@ export async function submitPublicEventOrder(input: {
   paymentMethod: PublicPaymentMethod; note?: string;
   idempotencyKey: string;
 }): Promise<PublicEventOrderResult> {
+  assertOnlineForSubmit();
   const { data, error } = await requireClient()
     .rpc('create_public_event_order',
       buildPublicEventOrderPayload(input));

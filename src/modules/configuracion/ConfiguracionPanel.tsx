@@ -13,6 +13,15 @@ import { iconForSector } from '../../shared/categoryIcon';
 import { deleteStoreImage } from '../../infrastructure/media';
 import { useState } from 'react';
 import { setModuleActivated, updateStore, upsertBranch } from './services';
+import { RespaldoPanel } from './RespaldoPanel';
+import {
+  evaluateOpening, fullWeekHours, WEEKDAY_LABELS,
+  type DayHours, type OpenOverride,
+} from '../../domain/openingHours';
+import {
+  notificationPermission, pushPrepared,
+  requestNotificationPermission, subscribeToPush,
+} from '../pwa';
 
 export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: () => void }) {
   const { db, tenant } = ctx;
@@ -20,6 +29,8 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
   const branches = db.branches.filter((b) => b.tenantId === tenant.id);
   const canConfig = ctx.canDo('configuracion.editar');
   const canModules = ctx.canDo('modulos.editar');
+  const [noticePermission, setNoticePermission] = useState(
+    notificationPermission);
   const [coverImage, setCoverImage] = useState(tenant.coverImageUrl ?? '');
   const [logoImage, setLogoImage] = useState(tenant.logoImageUrl ?? '');
   return (
@@ -69,8 +80,26 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
             ctx.notify('El tiempo estimado debe ser de 1 a 480 minutos o quedar vacío.');
             return;
           }
+          const useWeeklyHours = f.get('useWeeklyHours') === 'on';
+          const openingHours: DayHours[] | null = useWeeklyHours
+            ? fullWeekHours(tenant.openingHours ?? []).map((day) => ({
+              weekday: day.weekday,
+              closed: f.get(`hours_${day.weekday}_closed`) === 'on',
+              opens: String(f.get(`hours_${day.weekday}_opens`) ?? day.opens),
+              closes: String(f.get(`hours_${day.weekday}_closes`) ?? day.closes),
+            }))
+            : null;
+          const openOverride = String(
+            f.get('openOverride') ?? 'auto') as OpenOverride;
+          // Sin migración 022 las columnas no existen: no se mandan y el
+          // resto de la configuración se guarda igual (legado is_open).
+          const hoursSupported = tenant.openingHours !== undefined;
           if (ctx.runRemote) {
             void ctx.runRemote(() => updateStore(tenant.id, {
+              ...(hoursSupported ? {
+                opening_hours: openingHours,
+                open_override: openOverride,
+              } : {}),
               name: String(f.get('name')), sector: String(f.get('sector')),
               municipality: String(f.get('municipality')) || null,
               state: String(f.get('state')) || null,
@@ -129,6 +158,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
               contactPhone, contactWhatsapp,
               coverImageUrl: coverImage || undefined,
               logoImageUrl: logoImage || undefined,
+              openingHours, openOverride,
             });
             audit(d, tenant.id, ctx.userId, 'configuracion.editar', tenant.name);
           })) ctx.notify('Configuración guardada solo para este establecimiento.');
@@ -146,7 +176,61 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
           <h3>Tienda pública (marketplace)</h3>
           <p className="muted small">Si activas la visibilidad, los clientes verán tu negocio, tu catálogo disponible y tus promociones vigentes en «Ver tiendas abiertas», sin necesidad de cuenta. Nunca se muestran costos, inventario, ventas ni clientes.</p>
           <label className="check"><input type="checkbox" name="isPublic" defaultChecked={!!tenant.isPublic} /> Mostrar mi tienda en el marketplace</label>
-          <label className="check"><input type="checkbox" name="isOpen" defaultChecked={!!tenant.isOpen} /> Mi tienda está abierta ahora</label>
+          <label className="check"><input type="checkbox" name="isOpen" defaultChecked={!!tenant.isOpen} /> Mi tienda está abierta ahora (interruptor simple, manda si no usas horario semanal)</label>
+          <h3>Horario semanal</h3>
+          <p className="muted small">
+            Con horario semanal, tu tienda se abre y cierra sola según tu
+            zona horaria ({tenant.timezone}) y el cliente ve «Abre a las…» /
+            «Cierra a las…». El interruptor de emergencia de abajo prevalece
+            siempre sobre el horario.
+            {tenant.openingHours === undefined && ctx.source === 'supabase'
+              ? ' Falta aplicar la migración 022 en el servidor: por ahora manda el interruptor simple de arriba y el horario no se guardará.'
+              : ''}
+            {' '}Ahora: <strong>{evaluateOpening({
+              hours: tenant.openingHours ?? [],
+              override: tenant.openOverride ?? 'auto',
+              legacyOpen: !!tenant.isOpen, timezone: tenant.timezone,
+            }).label}</strong>.
+          </p>
+          <label className="check">
+            <input type="checkbox" name="useWeeklyHours"
+              defaultChecked={(tenant.openingHours ?? []).length > 0} />
+            Usar horario semanal automático
+          </label>
+          <div className="form">
+            {fullWeekHours(tenant.openingHours ?? []).map((day) => (
+              <div key={day.weekday} className="row wrap">
+                <strong style={{ minWidth: 92 }}>
+                  {WEEKDAY_LABELS[day.weekday]}
+                </strong>
+                <label>Abre
+                  <input type="time" name={`hours_${day.weekday}_opens`}
+                    defaultValue={day.opens} />
+                </label>
+                <label>Cierra
+                  <input type="time" name={`hours_${day.weekday}_closes`}
+                    defaultValue={day.closes} />
+                </label>
+                <label className="check">
+                  <input type="checkbox" name={`hours_${day.weekday}_closed`}
+                    defaultChecked={day.closed} /> Cerrado
+                </label>
+              </div>
+            ))}
+          </div>
+          <p className="muted small">
+            Si cierras después de medianoche (ej. abres 18:00 y cierras
+            02:00), escribe el cierre tal cual: se entiende que cruza la
+            medianoche.
+          </p>
+          <label>Interruptor de emergencia (prevalece sobre el horario)
+            <select name="openOverride"
+              defaultValue={tenant.openOverride ?? 'auto'}>
+              <option value="auto">Automático según horario</option>
+              <option value="cerrado">Cerrar ahora (emergencia)</option>
+              <option value="abierto">Abrir ahora aunque el horario diga cerrado</option>
+            </select>
+          </label>
           <label>Descripción pública<textarea name="publicDescription" maxLength={280} rows={2} defaultValue={tenant.publicDescription ?? ''} placeholder="Ej. Café de especialidad y antojitos en el centro." /></label>
           <ImageUploadField
             label="Foto de portada de tu tienda"
@@ -238,6 +322,45 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
               </span></div>
           );
         })}
+      </div>
+
+      <RespaldoPanel ctx={ctx} />
+
+      <div className="card"><h3>Avisos en este teléfono/navegador</h3>
+        <p className="muted small">
+          Con el panel abierto o en segundo plano, la alarma suena y el
+          navegador puede mostrar una notificación por cada pedido, cita o
+          reservación nueva. Con la app cerrada todavía no llegan avisos:
+          eso requiere un servidor de envío push que aún no está activado,
+          y no te lo fingimos.
+        </p>
+        <p className="muted small">
+          Permiso de notificaciones: <strong>{
+            noticePermission === 'granted' ? 'activado'
+              : noticePermission === 'denied'
+                ? 'bloqueado en el navegador (actívalo en los ajustes del sitio)'
+                : noticePermission === 'no-soportado'
+                  ? 'este navegador no lo soporta'
+                  : 'sin activar'}</strong>.
+        </p>
+        <div className="row wrap">
+          {noticePermission === 'default' && (
+            <button type="button" className="primary" onClick={() => {
+              void requestNotificationPermission()
+                .then(setNoticePermission);
+            }}>
+              Activar notificaciones
+            </button>
+          )}
+          {pushPrepared() && ctx.source === 'supabase' && (
+            <button type="button" onClick={() => {
+              void subscribeToPush(tenant.id)
+                .then((result) => ctx.notify(result.message));
+            }}>
+              Activar avisos con la app cerrada (push)
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="card"><h3>Integraciones</h3>

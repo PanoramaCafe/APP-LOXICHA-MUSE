@@ -86,6 +86,12 @@ p { margin: 0 0 var(--e2); }
 a { color: var(--cafe-800); }
 a:hover { color: var(--cafe-900); }
 
+/* Solo para lectores de pantalla (etiquetas accesibles) */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
 /* Foco visible y consistente para teclado */
 :focus-visible {
   outline: 3px solid var(--cafe-700);

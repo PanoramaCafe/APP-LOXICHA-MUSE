@@ -17,6 +17,7 @@ import { InvitationAcceptPage } from "./modules/personal";
 import {
   RegistroNegocioPage, SoyNegocioPage, SuperadminPage,
 } from "./modules/plataforma";
+import { PwaBanner } from "./modules/pwa";
 import "./App.css";
 
 const PANEL_TABS = [
@@ -113,6 +114,7 @@ function AppRoutes() {
 function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <PwaBanner />
       <AppRoutes />
     </BrowserRouter>
   );

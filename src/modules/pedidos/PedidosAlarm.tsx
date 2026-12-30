@@ -18,6 +18,10 @@ import {
 } from './services';
 import { FULFILLMENT_SHORT_LABELS } from '../../domain/orderFlow';
 import { money } from '../../shared/panel';
+import {
+  notificationPermission, notifyNewRequest,
+  requestNotificationPermission,
+} from '../pwa';
 import './pedidos.css';
 
 export interface PedidosAlarmProps {
@@ -63,7 +67,13 @@ export function PedidosAlarm({
   const [now, setNow] = useState(() => Date.now());
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [noticePermission, setNoticePermission] = useState(
+    notificationPermission);
   const audioRef = useRef<AudioContext | null>(null);
+  // Notificaciones del navegador (Bloque H): solo solicitudes NUEVAS que
+  // aparecen con el panel abierto/en segundo plano; la primera carga no
+  // notifica lo que ya estaba esperando (eso lo cubre la alarma).
+  const seenOrderIds = useRef<Set<string> | null>(null);
 
   const orders = demo
     ? unacknowledgedOrders(demoOrders)
@@ -114,6 +124,26 @@ export function PedidosAlarm({
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [orders.length, paused]);
+
+  useEffect(() => {
+    const ids = orders.map((order) => order.id);
+    if (seenOrderIds.current === null) {
+      seenOrderIds.current = new Set(ids);
+      return;
+    }
+    const fresh = orders.filter(
+      (order) => !seenOrderIds.current?.has(order.id));
+    seenOrderIds.current = new Set(ids);
+    if (demo) return;
+    for (const order of fresh) {
+      void notifyNewRequest({
+        id: order.id,
+        title: ALARM_KIND_NEW_LABEL[alarmKind(order.channel)],
+        body: `${order.folio} · ${order.customerName || 'Cliente'} · ${money(order.total)}`,
+        url: window.location.pathname + window.location.search,
+      });
+    }
+  }, [orders, demo]);
 
   useEffect(() => {
     if (!ringing || !audioRef.current) return;
@@ -188,6 +218,14 @@ export function PedidosAlarm({
               Activar sonido de solicitudes
             </button>
           )}
+          {!demo && noticePermission === 'default' && (
+            <button type="button" onClick={() => {
+              void requestNotificationPermission()
+                .then(setNoticePermission);
+            }}>
+              Activar notificaciones del navegador
+            </button>
+          )}
           {orders.length > 0 && soundEnabled && !paused && (
             <button type="button"
               onClick={() => setPausedUntilMs(pauseUntil(Date.now()))}>
@@ -210,7 +248,10 @@ export function PedidosAlarm({
         <p className="pedidos-alarm-note">
           El navegador solo permite sonido después de tocar la pantalla:
           activa el sonido una vez y la alarma sonará con cada pedido nuevo
-          mientras el panel esté abierto. Con el panel cerrado no suena.
+          mientras el panel esté abierto. Con el panel cerrado no suena
+          {noticePermission === 'granted'
+            ? '; las notificaciones del navegador sí avisan en segundo plano.'
+            : '.'}
         </p>
       )}
       {soundError && (

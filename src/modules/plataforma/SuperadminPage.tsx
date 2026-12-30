@@ -18,6 +18,7 @@ import {
 } from './services';
 import { AdminCobros } from './AdminCobros';
 import { AdminPlanes } from './AdminPlanes';
+import { AdminRespaldo } from './AdminRespaldo';
 import {
   STATE_LABELS, formatMoneyMxn, type PlatformPlan,
   type SubscriptionState,
@@ -34,7 +35,7 @@ import {
 import '../../presentation/styles.css';
 import './plataforma.css';
 
-type Tab = 'solicitudes' | 'establecimientos' | 'crear' | 'planes' | 'cobros' | 'actividad';
+type Tab = 'solicitudes' | 'establecimientos' | 'crear' | 'planes' | 'cobros' | 'respaldo' | 'actividad';
 type PlanOption = { id: string; label: string };
 type StatusFilter = RegistrationStatus | 'todas';
 
@@ -633,6 +634,7 @@ export function SuperadminPage() {
               ['crear', 'Crear establecimiento'],
               ['planes', 'Planes y precios'],
               ['cobros', 'Cobros'],
+              ['respaldo', 'Respaldo'],
               ['actividad', 'Actividad'],
             ] as [Tab, string][]).map(([id, label]) => (
               <button key={id} type="button"
@@ -742,6 +744,8 @@ export function SuperadminPage() {
           {tab === 'planes' && <AdminPlanes demo={demo} />}
 
           {tab === 'cobros' && <AdminCobros demo={demo} />}
+
+          {tab === 'respaldo' && <AdminRespaldo demo={demo} />}
 
           {tab === 'actividad' && (
             <section className="card plataforma-audit" aria-label="Actividad de la plataforma">

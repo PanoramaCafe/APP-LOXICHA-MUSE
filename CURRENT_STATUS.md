@@ -1537,3 +1537,23 @@ Construido en local, migración `20261229002100_planes_limites_cobros.sql`
   `/APP-LOXICHA-MUSE/`. Siguiente paso del coordinador: revisar, aplicar
   021 tras la 020, republicar, Jordy pone precios reales y cobra el
   primer mes; verificar en real. Siguiente bloque: H.
+
+## Actualización 29-dic-2026 — Bloque H construido en local (sin aplicar)
+
+PWA instalable (manifest/iconos propios, service worker de cascarón,
+sin conexión honesto sin fingir envíos, actualización segura),
+notificaciones del navegador con panel abierto/en segundo plano y push
+con app cerrada solo preparado (falta servidor VAPID), horario semanal
+con zona horaria e interruptor de emergencia que prevalece, búsqueda
+de productos/servicios entre establecimientos con tolerancia a
+acentos/errores, guardas por módulo tabla por tabla (cierre del
+pendiente del Bloque G) y respaldo/restauración auditados de
+establecimiento y plataforma. Migración
+`20261229002200_pwa_horarios_endurecimiento.sql` e `install.sql`
+00100–02200 **sin aplicar**, sin push ni republicar: al republicar hay
+que subir junto a `index.html`/`404.html` los archivos PWA
+(`manifest.webmanifest`, `sw.js`, `offline.html`, `icons/*.png`).
+295/295 unitarias, SQL embebido 001–022 e `install.sql` desde cero,
+lint 0 errores, build base `/APP-LOXICHA-MUSE/` y preview PWA en 200.
+Roadmap A–H completo en local. Detalle: `docs/PWA_CONECTIVIDAD.md` y
+`docs/RESPALDO_RESTAURACION.md`.

@@ -954,3 +954,33 @@ La auditoría podrá considerarse cerrada cuando:
   (`planes_limites_cobros_tests.sql`). Sin pasarela ni datos de tarjeta.
 - Pendiente: aplicar 021 al proyecto real y verificar RLS/RPC con
   cuentas reales. Seguridad sigue sin certificar.
+
+## Bloque H — endurecimiento (29-dic-2026, local sin aplicar)
+
+- Guardas por módulo tabla por tabla (migración 022): las escrituras
+  internas verifican derecho al módulo además del permiso (RLS) y de la
+  suspensión en solo lectura. Catálogo/configuración: crear y
+  actualizar; transaccionales: al crear (atender/cancelar/cobrar lo ya
+  creado no queda atrapado); borrar no exige módulo. Tablas compartidas
+  aceptan cualquiera de sus módulos. Personal básico y configuración
+  son núcleo (límite + permiso + suspensión); permisos individuales
+  exigen módulo Personal. Cierra el hueco documentado del Bloque G.
+- `push_subscriptions` con RLS deny-by-default (cada quien solo la
+  suya; escritura solo por RPC que exige membresía del establecimiento).
+  El endpoint/claves nunca se exponen a otros usuarios; el envío futuro
+  leerá con service_role desde el servidor VAPID, no desde el cliente.
+- Respaldo de establecimiento solo para su equipo con
+  `settings.write` y membresía real: el superadministrador no exporta
+  ni restaura negocios ajenos. Respaldo de plataforma solo
+  `platform_admins` y sin datos de negocios. Ambos auditados; restaurar
+  no reactiva visibilidad/apertura ni toca suscripciones/cobros.
+- Horario/emergencia: el abierto efectivo lo calcula el servidor
+  (`store_effectively_open`) en vista pública y RPC de pedidos; el
+  cliente solo lo muestra. Horario y zona horaria inválidos se
+  rechazan al guardar.
+- Probado en Postgres embebido
+  (`pwa_horarios_endurecimiento_tests.sql`): guardas con/sin derecho,
+  módulo compartido, suspensión, push aislado, respaldo sin clientes ni
+  duplicados y aislamiento entre dueñas/superadmin. **Sin aplicar** al
+  proyecto real; seguridad sigue sin certificar y falta verificar con
+  cuentas reales tras aplicar 021+022.

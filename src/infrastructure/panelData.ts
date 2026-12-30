@@ -7,6 +7,9 @@ import type {
   PublicPaymentMethod, Sale,
 } from '../domain/types';
 import type { StorePanelData } from './supabaseRepository';
+import {
+  normalizeOpeningHours, normalizeOpenOverride,
+} from '../domain/openingHours';
 
 export type PanelDataSource = 'supabase' | 'demo';
 
@@ -246,6 +249,11 @@ export function mapStorePanelToDb(
       logoImageUrl: store.logo_image_url ?? undefined,
       recipeStockPolicy: store.recipe_stock_policy === 'bloquear'
         ? 'bloquear' : 'avisar',
+      // Sin migración 022 las columnas no vienen: undefined = legado.
+      openingHours: store.opening_hours === undefined
+        ? undefined : normalizeOpeningHours(store.opening_hours),
+      openOverride: store.open_override === undefined
+        ? undefined : normalizeOpenOverride(store.open_override),
     }],
     branches: data.branches.map((b) => ({
       id: b.id, tenantId: store.id, name: b.name,

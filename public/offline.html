@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#b23a1f" />
+    <title>Sin conexión — APP RESTAURANTE</title>
+    <style>
+      body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#fbf8f3;color:#292019;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px;box-sizing:border-box;text-align:center}
+      main{max-width:420px}
+      .mark{width:72px;height:72px;margin:0 auto 16px;border-radius:18px;background:#2b1a12;color:#fbf8f3;display:grid;place-items:center;font-size:32px;font-weight:800}
+      h1{font-size:24px;margin:0 0 10px;color:#2b1a12}
+      p{margin:0 0 14px;line-height:1.55;color:#5f5348}
+      button{min-height:48px;padding:12px 22px;border:0;border-radius:12px;background:#b23a1f;color:#fff;font-size:16px;font-weight:700;cursor:pointer}
+      button:focus-visible{outline:3px solid #e0643c;outline-offset:2px}
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark" aria-hidden="true">A</div>
+      <h1>Sin conexión a internet</h1>
+      <p>No pudimos cargar APP RESTAURANTE. Revisa tu conexión (datos o Wi-Fi) y vuelve a intentarlo.</p>
+      <p>Tus pedidos, citas y reservaciones <strong>no se enviaron</strong> mientras no haya conexión: nada quedó registrado a medias.</p>
+      <button type="button" onclick="window.location.reload()">Reintentar</button>
+    </main>
+  </body>
+</html>

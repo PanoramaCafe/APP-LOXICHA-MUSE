@@ -4,6 +4,8 @@ export type Role = 'owner' | 'admin' | 'staff';
  * efectivo en el negocio, tarjeta en su terminal, transferencia directa. */
 export type PublicPaymentMethod = 'efectivo' | 'tarjeta' | 'transferencia';
 export type { FulfillmentType } from './orderFlow';
+import type { DayHours, OpenOverride } from './openingHours';
+export type { DayHours, OpenOverride };
 import type { FulfillmentType } from './orderFlow';
 export type ID = string;
 
@@ -27,6 +29,11 @@ export interface Tenant {
    * 'avisar' (defecto) no bloquea y registra el faltante; 'bloquear'
    * detiene la venta/entrega hasta registrar la compra o ajustar. */
   recipeStockPolicy?: 'avisar' | 'bloquear';
+  /** Horario semanal + interruptor de emergencia (migración 022).
+   * undefined = migración sin aplicar (solo legado isOpen);
+   * null/[] = sin horario semanal, manda isOpen. */
+  openingHours?: DayHours[] | null;
+  openOverride?: OpenOverride;
 }
 export interface Branch { id: ID; tenantId: ID; name: string; address: string; active: boolean }
 export interface User { id: ID; name: string; email: string; isSuperAdmin: boolean; active: boolean }

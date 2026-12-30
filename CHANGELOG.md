@@ -691,3 +691,46 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   001–021 + `planes_limites_cobros_tests.sql` e `install.sql` desde
   cero, `tsc -b`, lint 0 errores (1 aviso previo), build base
   `/APP-LOXICHA-MUSE/`.
+
+## [2026-12-29] — Bloque H: PWA, conectividad y endurecimiento (local, sin aplicar)
+
+- PWA instalable: manifest con nombre/iconos propios (toldo terracota/
+  crema sobre café, generados en `scripts/generate-pwa-icons.py`),
+  standalone, botón «Instalar app» con diálogo nativo cuando el
+  navegador lo ofrece e instrucciones iPhone/Android cuando no.
+  Service worker con caché controlada (solo cascarón; datos jamás en
+  caché), pantalla sin conexión en español, aviso «Sin conexión» y
+  envíos bloqueados sin fingir (pedidos/citas/reservaciones/boletos),
+  actualización segura con aviso «Hay una versión nueva» conservando
+  sesión y carrito. Publicación HTML único: hay que subir junto a
+  `index.html`/`404.html` los archivos `manifest.webmanifest`, `sw.js`,
+  `offline.html` e `icons/*.png`; sin ellos la app funciona igual sin
+  PWA. Detalle: `docs/PWA_CONECTIVIDAD.md`.
+- Notificaciones del navegador para pedido/cita/reservación/boletos
+  nuevo con panel abierto o en segundo plano y permiso, complementando
+  la alarma. Push con app cerrada solo preparado: registro de
+  suscripciones (`push_subscriptions`, RLS propia) y manejador en el
+  service worker; falta servidor de envío con claves VAPID que GitHub
+  Pages no da, documentado sin fingir.
+- Horario semanal por día con zona horaria del negocio, «Abre/Cierra a
+  las…», cruce de medianoche e interruptor manual de emergencia que
+  prevalece; sin horario manda el legado `is_open`. La RPC de pedidos
+  revalida el abierto efectivo en servidor. Búsqueda de productos/
+  servicios entre establecimientos y por municipio/localidad con
+  tolerancia a acentos, errores comunes y sinónimos; comida primero
+  intacta.
+- Endurecimiento: guardas por módulo tabla por tabla (cierre del
+  pendiente del Bloque G) además de permiso y suspensión, con módulos
+  compartidos y guarda al crear en transaccionales para no atrapar
+  operaciones vivas. Respaldo/restauración auditados: establecimiento
+  (configuración + catálogo, fusión por nombre, sin ventas/clientes/
+  caja, superadmin sin acceso a negocios ajenos) y plataforma
+  (planes/módulos/giros); procedimiento completo en
+  `docs/RESPALDO_RESTAURACION.md`. Migración
+  `20261229002200_pwa_horarios_endurecimiento.sql` e `install.sql`
+  regenerado 00100–02200, **sin aplicar**, sin push ni republicar.
+- Verificado en local: 295/295 unitarias (19 archivos), SQL embebido
+  001–022 + `pwa_horarios_endurecimiento_tests.sql` e `install.sql`
+  desde cero, `tsc -b`, lint 0 errores (1 aviso previo), build base
+  `/APP-LOXICHA-MUSE/` y preview con manifest/service worker/offline/
+  iconos en 200. Roadmap A–H completo en local.

@@ -60,6 +60,9 @@ export interface StoreRow {
   cover_image_url?: string | null; logo_image_url?: string | null;
   /** Política de faltante de receta (migración 018). */
   recipe_stock_policy?: 'avisar' | 'bloquear';
+  /** Horario semanal e interruptor de emergencia (migración 022). */
+  opening_hours?: unknown;
+  open_override?: string;
 }
 export interface BranchRow {
   id: string; store_id: string; name: string; address: string | null;

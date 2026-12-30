@@ -58,7 +58,7 @@ function FoodProductCard({ item }: { item: MarketFoodProduct }) {
             {store.name}
             {place ? ` · ${place}` : ''}
             {categoryName ? ` · ${categoryName}` : ''}
-            {' · '}{store.isOpen ? 'Abierto' : 'Cerrado'}
+            {' · '}{store.openLabel ?? (store.isOpen ? 'Abierto' : 'Cerrado')}
             {store.isOpen && store.prepTimeMinutes !== null
               ? ` · aprox. ${store.prepTimeMinutes} min` : ''}
           </span>

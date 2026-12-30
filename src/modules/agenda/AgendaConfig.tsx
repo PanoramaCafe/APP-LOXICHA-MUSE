@@ -42,7 +42,7 @@ const PAY_OPTIONS: { key: PublicPaymentMethod; label: string }[] = [
 function ServicePhoto({ service }: { service: AppointmentService }) {
   const src = useResolvedImage(service.imageUrl ?? null);
   if (!src) return null;
-  return <img className="agenda-service-photo" src={src} alt="" />;
+  return <img className="agenda-service-photo" src={src} alt="" loading="lazy" decoding="async" />;
 }
 
 export function AgendaChecklistCard({ ctx, data }: {

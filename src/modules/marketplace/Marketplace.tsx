@@ -14,16 +14,20 @@ import {
   cartLineKey, cartQuantityOf, cartTotal,
   customerStatusLabel, updateCartLineChoices,
   deliveryFeeFor, normalizeExtraIds, toggleCartLineExtra,
-  demoMarketCatalog, DEMO_MARKET_STORES, fetchMarketCatalog,
+  demoMarketCatalog, demoMarketSearchItems, DEMO_MARKET_STORES,
+  fetchMarketCatalog, fetchMarketSearchItems,
   fetchMarketStores, filterMarketStores, FULFILLMENT_LABELS,
   FULFILLMENT_SHORT_LABELS, initialCartForProduct, loadStoredCart,
   marketMunicipalities, marketSectors, marketFromPrice,
   featuredProducts, offeredFulfillments,
   PAYMENT_METHOD_DESCRIPTIONS, saveStoredCart,
+  searchMarketItems, searchScore,
+  MARKET_SEARCH_KIND_LABEL,
   sectorGroup, PAYMENT_METHOD_LABELS, sectorLabel, setCartNote,
   setCartQuantity, submitPublicRequest, validatePublicRequest,
   type CartLine, type ChoiceSelection, type FulfillmentType,
-  type MarketCatalog, type MarketProduct, type MarketStore,
+  type MarketCatalog, type MarketProduct, type MarketSearchItem,
+  type MarketStore,
   type PublicPaymentMethod,
   type PublicRequestResult, type PublicRequestStatus, type StoredCart,
 } from './services';
@@ -112,7 +116,12 @@ export function StoreCard({ store, favorites, onNeedsLogin }: {
               ? ` · Preparación aprox. ${store.prepTimeMinutes} min` : ''}
           </span>
           {store.description && <span className="market-store-desc">{store.description}</span>}
-          {store.schedule && <span className="market-store-schedule">{store.schedule}</span>}
+          {(store.openLabel || store.schedule) && (
+            <span className="market-store-schedule">
+              {store.openLabel ?? store.schedule}
+              {store.openLabel && store.schedule ? ` · ${store.schedule}` : ''}
+            </span>
+          )}
           {canBookAppointments(store) && (
             <span className="market-requests-badge">
               Agendar cita en línea
@@ -262,6 +271,32 @@ function MarketplaceInner({ paramQuery, paramGroup }: {
   const [sector, setSector] = useState<string | null>(null);
   const [municipality, setMunicipality] = useState<string | null>(null);
   const [onlyOpen, setOnlyOpen] = useState(false);
+  // Búsqueda entre establecimientos (Bloque H): se carga una sola vez al
+  // empezar a buscar; en demo son datos de ejemplo etiquetados.
+  const [searchItems, setSearchItems] = useState<MarketSearchItem[] | null>(
+    demo ? demoMarketSearchItems() : null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const searchingItems = query.trim().length >= 2;
+  useEffect(() => {
+    if (demo || !searchingItems || searchItems !== null) return;
+    let cancelled = false;
+    fetchMarketSearchItems(stores ?? undefined)
+      .then((items) => { if (!cancelled) setSearchItems(items); })
+      .catch(() => {
+        if (!cancelled) {
+          setSearchError('No se pudo buscar entre establecimientos; '
+            + 'la búsqueda de tiendas sigue disponible.');
+          setSearchItems([]);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [demo, searchingItems, searchItems, stores]);
+  const itemResults = useMemo(
+    () => (searchingItems && searchItems
+      ? searchMarketItems(searchItems, query, { municipality })
+      : []),
+    [searchingItems, searchItems, query, municipality],
+  );
 
   useEffect(() => {
     if (demo) return;
@@ -301,12 +336,12 @@ function MarketplaceInner({ paramQuery, paramGroup }: {
         </p>
         <label className="market-search">
           <Icon name="buscar" />
-          <span className="sr-only">Buscar tiendas</span>
+          <span className="sr-only">Buscar productos, servicios y tiendas</span>
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Busca café, papelería, abarrotes…"
+            placeholder="Busca tacos, dentista, hotel, papelería…"
           />
         </label>
       </header>
@@ -396,6 +431,67 @@ function MarketplaceInner({ paramQuery, paramGroup }: {
               Ver todas las tiendas
             </button>
           )}
+        </section>
+      )}
+
+      {searchingItems && (
+        <section aria-label="Resultados entre establecimientos">
+          <h2 className="market-section-title">
+            Productos y servicios cerca de ti
+          </h2>
+          {searchError && (
+            <p className="market-note" role="note">{searchError}</p>
+          )}
+          {!searchError && searchItems === null && (
+            <p className="market-note" role="status">
+              Buscando entre establecimientos…
+            </p>
+          )}
+          {!searchError && searchItems !== null && itemResults.length === 0 && (
+            <p className="market-note" role="note">
+              Ningún producto o servicio coincide con «{query.trim()}»
+              {municipality ? ` en ${municipality}` : ''}. Prueba con otra
+              palabra o revisa las tiendas de abajo.
+            </p>
+          )}
+          <div className="food-products">
+            {itemResults.map((item) => {
+              const place = [item.store.locality, item.store.municipality]
+                .filter(Boolean).join(', ');
+              return (
+                <article key={item.id} className="food-product-card">
+                  <Link className="food-product-main" to={item.href}
+                    aria-label={`Ver ${item.name} en ${item.store.name}`}>
+                    <span className="food-product-body">
+                      <strong className="market-product-name">{item.name}</strong>
+                      {item.description && (
+                        <small className="market-product-desc">
+                          {item.description}
+                        </small>
+                      )}
+                      <span className="market-store-meta">
+                        {MARKET_SEARCH_KIND_LABEL[item.kind]}
+                        {' · '}{item.store.name}
+                        {place ? ` · ${place}` : ''}
+                        {item.categoryName ? ` · ${item.categoryName}` : ''}
+                        {' · '}{item.store.openLabel
+                          ?? (item.store.isOpen ? 'Abierto' : 'Cerrado')}
+                        {!item.available ? ' · No disponible' : ''}
+                      </span>
+                      {item.price !== null && (
+                        <span className="market-price">
+                          {item.priceSuffix === 'desde' ? 'desde ' : ''}
+                          {money(item.price)}
+                          {item.priceSuffix === 'por noche'
+                            ? <small> / noche</small> : null}
+                        </span>
+                      )}
+                    </span>
+                  </Link>
+                </article>
+              );
+            })}
+          </div>
         </section>
       )}
 
@@ -833,10 +929,13 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
   const { store } = catalog;
   const place = [store.locality, store.municipality, store.state].filter(Boolean).join(', ');
   const promotions = activePromotions(catalog.promotions);
-  const menuNeedle = menuQuery.trim().toLocaleLowerCase('es-MX');
+  const menuNeedle = menuQuery.trim();
   const matchesMenu = (p: (typeof catalog.products)[number]) => !menuNeedle
-    || p.name.toLocaleLowerCase('es-MX').includes(menuNeedle)
-    || (p.description ?? '').toLocaleLowerCase('es-MX').includes(menuNeedle);
+    || searchScore(menuNeedle, {
+      name: p.name,
+      extra: [p.description ?? '',
+        ...p.variants.map((v) => v.name)].join(' '),
+    }) > 0;
   const groupedProducts = [
     ...catalog.categories.map((cat) => ({
       id: cat.id, name: cat.name,
@@ -1059,6 +1158,7 @@ function MarketplaceStoreInner({ slug }: { slug: string }) {
             </div>
             <p className="market-store-meta">
               {sectorLabel(store.sector)}{place ? ` · ${place}` : ''}
+              {store.openLabel ? ` · ${store.openLabel}` : ''}
               {store.schedule ? ` · ${store.schedule}` : ''}
             </p>
             <p className="market-store-chips">

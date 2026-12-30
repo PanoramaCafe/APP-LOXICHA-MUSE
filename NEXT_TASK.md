@@ -959,3 +959,39 @@ Detalle: `docs/ALOJAMIENTO_EVENTOS.md`.
    guardas por módulo en tablas internas, hueco documentado).
 
 Detalle: `docs/PLANES_LIMITES_COBROS.md`.
+
+## Bloque H construido en local (29-dic-2026) — pendiente coordinador
+
+Último bloque del roadmap A–H: PWA instalable, conectividad honesta,
+notificaciones, horarios semanales, búsqueda entre establecimientos,
+guardas por módulo tabla por tabla y respaldo/restauración. Detalle:
+`docs/PWA_CONECTIVIDAD.md` y `docs/RESPALDO_RESTAURACION.md`.
+Migración `20261229002200_pwa_horarios_endurecimiento.sql` **sin
+aplicar**, sin push ni republicar en esta sesión.
+
+1. Revisar el Bloque H y aplicar la migración 022 al proyecto real
+   MUSE APP (después de la 021). Al aplicarla, Panorama Café sigue con
+   su interruptor simple hasta que capture horario semanal; nadie se
+   cierra de golpe y los módulos activados ya están en su snapshot.
+2. Republicar subiendo, **junto a `index.html`/`404.html` en la raíz**,
+   los archivos PWA de `dist/`: `manifest.webmanifest`, `sw.js`,
+   `offline.html` e `icons/icon-192.png`, `icons/icon-512.png`,
+   `icons/maskable-512.png`, `icons/apple-touch-icon.png`. Sin ellos la
+   app funciona igual pero no es instalable ni abre sin conexión.
+3. Verificar en real con cuentas y teléfono: instalar la app
+   (Android e iPhone), abrir sin conexión (cascarón + aviso, envío
+   bloqueado sin fingir), aviso de versión nueva conservando sesión y
+   carrito, notificación de pedido nuevo con panel en segundo plano,
+   horario semanal con «Abre/Cierra a las…» y emergencia, búsqueda
+   entre establecimientos con errores («hamburgesa», «dentista»),
+   escritura sin módulo rechazada, respaldo descargar/restaurar de
+   Panorama Café y de plataforma, y que Panorama Café sigue operando.
+4. Push con la app cerrada sigue **preparado, no activo**: falta
+   servidor de envío con claves VAPID + `VITE_VAPID_PUBLIC_KEY`
+   (pasos exactos en `docs/PWA_CONECTIVIDAD.md`). No prometerlo hasta
+   tener ese servidor.
+5. Roadmap A–H completo en local. Lo siguiente ya no es un bloque del
+   roadmap: validación con negocios reales de San Agustín Loxicha,
+   precios reales de planes, menú/precios confirmados de Panorama Café
+   e integraciones una por una con credenciales del negocio
+   (WhatsApp, impresora, CFDI, push) cuando existan las cuentas.
