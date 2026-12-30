@@ -7,14 +7,14 @@ import { cancelSale, createSale } from '../../application/services';
 import { nowISO, uid, type Sale } from '../../domain/types';
 import { scoped } from '../../infrastructure/repository';
 import { Icon } from '../../shared/icons';
-import { fmtDate, money } from '../../shared/panel';
+import { fmtDate, money, moneyShort } from '../../shared/panel';
 import { cancelOperationRemote, confirmSale } from './services';
 import { useState } from 'react';
 import { ChoiceGroupSelector } from '../../shared/ChoiceGroupSelector';
 import {
   activeChoiceGroups, buildChoicesPayload, choiceSnapshot,
   choiceSnapshotLabel, choicesPrice, pruneSelectionsForVariant,
-  selectionsKey, validateChoiceSelections,
+  requiredChoicesFromPrice, selectionsKey, validateChoiceSelections,
 } from '../../domain/choiceGroups';
 import type { ChoiceSelection } from '../../domain/types';
 import {
@@ -172,14 +172,20 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
               const inCart = cart.filter((c) => c.productId === x.id)
                 .reduce((a, c) => a + c.quantity, 0);
               const variants = x.variants.filter((v) => v.active);
+              const groups = activeChoiceGroups(x);
+              // «Desde» honesto con elecciones obligatorias (Michelada:
+              // $0 + cerveza desde $30 + sabor $20 = desde $50).
               const from = variants.filter((v) => v.available).length > 0
-                ? Math.min(...variants.filter((v) => v.available).map((v) => v.price))
-                : x.price; // «desde» fino en Menú; aquí precio de opción
+                ? Math.min(...variants.filter((v) => v.available)
+                  .map((v) => v.price + requiredChoicesFromPrice(groups, v.id)))
+                : x.price + requiredChoicesFromPrice(groups, null);
+              const showFrom = variants.length > 0
+                || groups.some((g) => g.options.some((o) => o.price > 0));
               return (
                 <button key={x.id} type="button" className="product-btn" onClick={() => tapProduct(x.id)}
                   disabled={!ctx.canDo('ventas.crear')}
-                  aria-label={variants.length > 0
-                    ? `Elegir variante de ${x.name}, desde ${money(from, tenant.currency)}`
+                  aria-label={variants.length > 0 || groups.length > 0
+                    ? `Elegir opciones de ${x.name}, desde ${money(from, tenant.currency)}`
                     : `Agregar ${x.name}, ${money(x.price, tenant.currency)}`}>
                   {inCart > 0 && <span className="p-in-cart" aria-label={`${inCart} en el carrito`}>{inCart}</span>}
                   <span className="p-body">
@@ -193,7 +199,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
                           : (x.stock <= 0 ? 'Sin existencias' : `Quedan ${x.stock} ${x.unit}`)}
                     </span>
                   </span>
-                  <span className="p-price">{variants.length > 0 ? `desde ${money(from, tenant.currency)}` : money(x.price, tenant.currency)}</span>
+                  <span className="p-price">{showFrom ? `desde ${moneyShort(from)}` : moneyShort(x.price)}</span>
                   <span className="p-add" aria-hidden="true">+</span>
                 </button>
               );
@@ -207,6 +213,22 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
                 : 'Prueba con otro nombre o elige la categoría "Todo".'}</p>
             </div>
           )}
+          <div className="menu-edit-hint" style={{ marginTop: 12 }}>
+            <p>
+              ¿Falta un producto o cambió un precio? Se edita en el
+              módulo <strong>Menú</strong> (productos, opciones, extras
+              y elecciones).
+            </p>
+            {ctx.canDo('productos.editar')
+              ? (ctx.onNavigate
+                ? (
+                  <button type="button"
+                    onClick={() => ctx.onNavigate?.('productos')}>
+                    Editar menú
+                  </button>
+                ) : <span>Ábrelo desde la navegación principal.</span>)
+              : <span>Tu perfil no tiene permiso para editar el menú.</span>}
+          </div>
           {choosingProduct && (
             <div className="variant-chooser" role="group"
               aria-label={`Opciones, elecciones y extras de ${choosingProduct.name}`}>
@@ -218,10 +240,10 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
                 {(choosingProduct.extras ?? []).some((e) => e.active)
                   ? ' y extras' : ''}</strong>
               {choosingProduct.variants.some((v) => v.active) && (
-                <div className="row wrap">
+                <div className="menu-variant-chips">
                   {choosingProduct.variants.filter((v) => v.active).map((v) => (
                     <button key={v.id} type="button" disabled={!v.available}
-                      className={choosingVariant === v.id ? 'primary' : ''}
+                      className={`menu-variant-chip${choosingVariant === v.id ? ' selected' : ''}`}
                       aria-pressed={choosingVariant === v.id}
                       onClick={() => {
                         setChoosingVariant(v.id);
@@ -230,7 +252,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
                             activeChoiceGroups(choosingProduct), v.id,
                             current));
                       }}>
-                      {v.name} · {money(v.price, tenant.currency)}
+                      {v.name} · <span className="chip-price">{moneyShort(v.price)}</span>
                       {v.available ? '' : ' · No disponible'}
                     </button>
                   ))}
@@ -290,7 +312,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
                         <span>{errors[0]}</span>
                       </p>
                     )}
-                    <div className="row wrap">
+                    <div className="compact-actions">
                       <button
                         type="button" className="primary"
                         disabled={(choosingProduct.variants

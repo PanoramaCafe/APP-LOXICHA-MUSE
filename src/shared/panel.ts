@@ -71,6 +71,17 @@ export interface PanelModuleDef {
 export const money = (n: number, cur = 'MXN'): string =>
   `$${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
 
+/**
+ * Precio corto para filas/chips compactos del panel: «$100», «$105.50».
+ * Sin código de moneda ni centavos en cero para que el texto no se parta
+ * en teléfono; el total a cobrar siempre se muestra con money() completo.
+ */
+export const moneyShort = (n: number): string =>
+  `$${n.toLocaleString('es-MX', {
+    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+
 export const fmtDate = (iso: string): string =>
   new Date(iso).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
 

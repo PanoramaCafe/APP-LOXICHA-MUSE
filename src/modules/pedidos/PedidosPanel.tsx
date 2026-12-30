@@ -20,7 +20,8 @@ import {
 } from '../../domain/orderFlow';
 import { scoped } from '../../infrastructure/repository';
 import { Icon } from '../../shared/icons';
-import { fmtDate, money } from '../../shared/panel';
+import { fmtDate, money, moneyShort } from '../../shared/panel';
+import { AvailabilitySwitch } from '../../shared/AvailabilitySwitch';
 import {
   acknowledgeOrder, cancelOperationRemote, createOperation,
   payOperationRemote, refundOperationRemote, transitionOperationRemote,
@@ -31,7 +32,7 @@ import { ChoiceGroupSelector } from '../../shared/ChoiceGroupSelector';
 import {
   activeChoiceGroups, buildChoicesPayload, choiceSnapshot,
   choiceSnapshotLabel, choicesPrice, pruneSelectionsForVariant,
-  selectionsKey, validateChoiceSelections,
+  requiredChoicesFromPrice, selectionsKey, validateChoiceSelections,
 } from '../../domain/choiceGroups';
 import type { ChoiceSelection } from '../../domain/types';
 import { MesasPanel } from './MesasPanel';
@@ -827,17 +828,17 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
                 .join(', ')}
             </strong>
             {variants.length > 0 && (
-              <div className="row wrap">
+              <div className="menu-variant-chips">
                 {variants.map((v) => (
                   <button key={v.id} type="button" disabled={!v.available}
-                    className={choosing.variantId === v.id ? 'primary' : ''}
+                    className={`menu-variant-chip${choosing.variantId === v.id ? ' selected' : ''}`}
                     aria-pressed={choosing.variantId === v.id}
                     onClick={() => {
                       setChoosing({ productId: p.id, variantId: v.id });
                       setChoosingChoices((current) =>
                         pruneSelectionsForVariant(groups, v.id, current));
                     }}>
-                    {v.name} · {money(v.price, tenant.currency)}
+                    {v.name} · <span className="chip-price">{moneyShort(v.price)}</span>
                     {v.available ? '' : ' · No disponible'}
                   </button>
                 ))}
@@ -881,7 +882,7 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
                 <Icon name="alerta" size={18} /><span>{errors[0]}</span>
               </p>
             )}
-            <div className="row wrap">
+            <div className="compact-actions">
               <button type="button" className="primary"
                 disabled={errors.length > 0
                   || (variants.length > 0 && !choosing.variantId)}
@@ -900,61 +901,104 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
         );
       })()}
             <div className="card"><h3>Menú digital (disponibilidad)</h3>
-        {categories.map((cat) => (
-          <div key={cat.id}><h4>{cat.name}</h4>
-            {products.filter((p) => p.categoryId === cat.id).map((p) => {
+        <div className="menu-edit-hint">
+          <p>
+            Aquí solo prendes/apagas disponibilidad y agregas al pedido.
+            Para agregar, editar o quitar productos, opciones, extras y
+            elecciones, ve al módulo <strong>Menú</strong>.
+          </p>
+          {ctx.canDo('productos.editar')
+            ? (ctx.onNavigate
+              ? (
+                <button type="button"
+                  onClick={() => ctx.onNavigate?.('productos')}>
+                  Editar menú
+                </button>
+              ) : <span>Ábrelo desde la navegación principal.</span>)
+            : (
+              <span>
+                Tu perfil no tiene permiso para editar el menú
+                (productos.editar); pide el cambio a quien lo administre.
+              </span>
+            )}
+        </div>
+        {categories.map((cat) => {
+          const inCategory = products.filter((p) => p.categoryId === cat.id);
+          if (inCategory.length === 0) return null;
+          return (
+          <div key={cat.id}><h4 className="menu-cat-title">{cat.name}</h4>
+            {inCategory.map((p) => {
               const variants = p.variants.filter((v) => v.active);
+              const groups = activeChoiceGroups(p);
+              // «Desde» honesto: incluye lo obligatorio de las elecciones
+              // (ej. Michelada $0 + cerveza desde $30 + sabor $20 = $50).
               const from = variants.filter((v) => v.available).length > 0
-                ? Math.min(...variants.filter((v) => v.available).map((v) => v.price))
-                : p.price;
+                ? Math.min(...variants.filter((v) => v.available)
+                  .map((v) => v.price + requiredChoicesFromPrice(groups, v.id)))
+                : p.price + requiredChoicesFromPrice(groups, null);
+              const showFrom = variants.length > 0
+                || groups.some((g) => g.options.some((o) => o.price > 0));
+              const extras = (p.extras ?? []).filter((e) => e.active);
               return (
-                <div key={p.id}>
-                  <div className="row spread">
-                    <span>{p.name} — {variants.length > 0
-                      ? `desde ${money(from, tenant.currency)}`
-                      : money(p.price, tenant.currency)}
-                      {p.available ? '' : ' (no disponible)'}</span>
-                    <span className="row">
-                      {ctx.canDo('productos.editar') && <button onClick={() => ctx.runRemote
-                        ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_available: !p.available }), 'Disponibilidad actualizada.')
-                        : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.available = !x.available; })}>{p.available ? 'Marcar no disponible' : 'Marcar disponible'}</button>}
-                      {variants.length === 0 && (
-                        <button disabled={!p.available || !ctx.canDo('operaciones.editar')}
-                          onClick={() => (activeChoiceGroups(p).length > 0
+                <div key={p.id}
+                  className={`menu-row${p.available ? '' : ' unavailable'}`}>
+                  <div className="menu-row-main">
+                    <span className="menu-row-info">
+                      <span className="menu-row-name">{p.name}</span>
+                      <span className="menu-row-price">
+                        {showFrom ? 'desde ' : ''}{moneyShort(from)}
+                      </span>
+                    </span>
+                    <span className="menu-row-actions">
+                      {ctx.canDo('productos.editar') ? (
+                        <AvailabilitySwitch available={p.available}
+                          label={p.name}
+                          onToggle={() => ctx.runRemote
+                            ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_available: !p.available }), 'Disponibilidad actualizada.')
+                            : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.available = !x.available; })} />
+                      ) : (
+                        <span className="menu-row-hint" style={{ marginLeft: 0 }}>
+                          {p.available ? 'Disponible' : 'No disponible'}
+                        </span>
+                      )}
+                      {variants.length === 0 ? (
+                        <button type="button" className="menu-add-btn"
+                          disabled={!p.available || !ctx.canDo('operaciones.editar')}
+                          aria-label={groups.length > 0
+                            ? `Agregar ${p.name} al pedido, eligiendo ${groups.map((g) => g.name).join(', ')}`
+                            : `Agregar ${p.name} al pedido`}
+                          onClick={() => (groups.length > 0
                             ? openChooser(p.id) : add(p.id))}>
-                          Agregar al pedido
-                          {activeChoiceGroups(p).length > 0
-                            ? ` · ${activeChoiceGroups(p)
-                              .map((g) => g.name).join(', ')}` : ''}
+                          + Agregar
                         </button>
+                      ) : (
+                        <span className="menu-row-hint">Elige opción ↓</span>
                       )}
                     </span>
                   </div>
-                  {variants.length > 0 && (
-                    <div className="row wrap" style={{ margin: '4px 0 10px' }}>
+                  {(variants.length > 0 || extras.length > 0) && (
+                    <div className="menu-variant-chips">
                       {variants.map((v) => (
                         <button key={v.id} type="button"
+                          className="menu-variant-chip"
                           disabled={!p.available || !v.available || !ctx.canDo('operaciones.editar')}
-                          onClick={() => (activeChoiceGroups(p).length > 0
+                          aria-label={`Agregar ${p.name}, ${v.name}, ${money(v.price, tenant.currency)}${v.available ? '' : ', no disponible'}`}
+                          onClick={() => (groups.length > 0
                             ? openChooser(p.id, v.id) : add(p.id, v.id))}>
-                          {v.name} · {money(v.price, tenant.currency)}
+                          {v.name} · <span className="chip-price">{moneyShort(v.price)}</span>
                           {v.available ? '' : ' · No disponible'}
                         </button>
                       ))}
-                    </div>
-                  )}
-                  {(p.extras ?? []).some((e) => e.active) && (
-                    <div className="op-menu-extras">
-                      <span className="muted small">
-                        Extras para la próxima unidad de {p.name}:
-                      </span>
-                      {(p.extras ?? []).filter((e) => e.active).map((e) => (
-                        <label key={e.id} className="check">
-                          <input
-                            type="checkbox"
-                            checked={(extrasByProduct[p.id] ?? []).includes(e.id)}
+                      {extras.map((e) => {
+                        const selected = (extrasByProduct[p.id] ?? [])
+                          .includes(e.id);
+                        return (
+                          <button key={e.id} type="button"
+                            className="menu-variant-chip"
+                            aria-pressed={selected}
                             disabled={!e.available || !ctx.canDo('operaciones.editar')}
-                            onChange={() => setExtrasByProduct((current) => {
+                            aria-label={`Extra ${e.name} para ${p.name}, más ${money(e.price, tenant.currency)}${e.available ? '' : ', no disponible'}`}
+                            onClick={() => setExtrasByProduct((current) => {
                               const list = current[p.id] ?? [];
                               return {
                                 ...current,
@@ -962,27 +1006,31 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
                                   ? list.filter((id) => id !== e.id)
                                   : [...list, e.id],
                               };
-                            })}
-                          />
-                          {e.name} +{money(e.price, tenant.currency)}
-                          {e.available ? '' : ' · No disponible'}
-                        </label>
-                      ))}
-                      <input
-                        type="text" maxLength={200}
-                        aria-label={`Comentario para ${p.name}`}
-                        placeholder={`Comentario para ${p.name} (opcional)`}
-                        value={noteByProduct[p.id] ?? ''}
-                        onChange={(ev) => setNoteByProduct((current) => ({
-                          ...current, [p.id]: ev.target.value,
-                        }))}
-                      />
+                            })}>
+                            {selected ? '✓ ' : '+ '}{e.name}{' '}
+                            <span className="chip-price">+{moneyShort(e.price)}</span>
+                            {e.available ? '' : ' · No disponible'}
+                          </button>
+                        );
+                      })}
+                      {extras.length > 0 && (
+                        <input
+                          type="text" maxLength={200} className="menu-note-input"
+                          aria-label={`Comentario para ${p.name}`}
+                          placeholder={`Comentario ${p.name} (opcional)`}
+                          value={noteByProduct[p.id] ?? ''}
+                          onChange={(ev) => setNoteByProduct((current) => ({
+                            ...current, [p.id]: ev.target.value,
+                          }))}
+                        />
+                      )}
                     </div>
                   )}
                 </div>
               );
             })}</div>
-        ))}
+          );
+        })}
       </div>
       </>)}
     </section>

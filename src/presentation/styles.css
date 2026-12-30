@@ -277,8 +277,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .product-grid { display: flex; flex-direction: column; }
 .product-btn {
   flex-direction: row; align-items: center; justify-content: flex-start;
-  text-align: left; width: 100%; min-height: 64px;
-  padding: var(--e2) var(--e3);
+  text-align: left; width: 100%; min-height: 56px;
+  padding: 6px var(--e3);
   border: 0; border-bottom: 1px solid var(--linea-suave); border-radius: 0;
   background: transparent;
   gap: var(--e3);
@@ -286,8 +286,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 .product-btn:hover:not(:disabled) { background: var(--cafe-50); border-color: var(--linea-suave); }
 .p-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
-.product-btn .p-name { font-size: var(--texto-base); font-weight: 700; color: var(--cafe-950); line-height: 1.3; }
-.product-btn .p-price { font-size: var(--texto-base); font-weight: 800; color: var(--cafe-800); white-space: nowrap; }
+.product-btn .p-name { font-size: 0.9375rem; font-weight: 700; color: var(--cafe-950); line-height: 1.25; overflow-wrap: anywhere; }
+.product-btn .p-price { font-size: var(--texto-sm); font-weight: 800; color: var(--cafe-800); white-space: nowrap; flex: none; }
 .product-btn .p-stock { font-size: var(--texto-sm); color: var(--tinta-suave); font-weight: 500; }
 .product-btn .p-stock.low { color: var(--rojo); font-weight: 700; }
 .product-btn .p-in-cart {
@@ -540,3 +540,141 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 }
 .usage-bar > span.full { background: var(--rojo); }
 .subscription-banner { margin-bottom: var(--e3); }
+
+/* ---------- Filas compactas de menú (Pedidos, POS, Menú) ----------
+   Causa del desacomodo en teléfono (captura iPhone, Pedidos →
+   «Menú digital»): las filas usaban .row.spread sin CSS propio y los
+   botones heredaban el botón global (padding ancho, texto largo tipo
+   «Marcar no disponible» / «Agregar al pedido · …»); al no caber, flex
+   los encogía y el texto se partía en varias líneas, inflando cada fila.
+   Aquí: nombre+precio a la izquierda (min-width:0, puede encoger),
+   acciones a la derecha con white-space:nowrap y flex:none (nunca se
+   parten ni se encogen), táctil ≥44px. En teléfono la fila son dos
+   líneas cortas (nombre/precio y acciones); desde 640px, una línea.
+   Altura teléfono: 4+20+4+44+4 = 76px por producto simple, así caben
+   ≥5 productos (380px) en la pantalla típica sin desplazar la lista. */
+.avail-switch {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  min-height: var(--toque); padding: 4px 8px 4px 4px;
+  border-radius: var(--radio-pill); border: 1px solid var(--linea);
+  background: var(--papel); cursor: pointer; font-weight: 700;
+  font-size: var(--texto-xs); white-space: nowrap;
+}
+.avail-switch .avail-track {
+  width: 40px; height: 24px; border-radius: var(--radio-pill);
+  background: #c9c2b8; position: relative; flex: none;
+  transition: background 0.15s;
+}
+.avail-switch .avail-thumb {
+  position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+  border-radius: 50%; background: #fff; transition: left 0.15s;
+  box-shadow: var(--sombra-sm);
+}
+.avail-switch.on { color: var(--verde); border-color: var(--verde); }
+.avail-switch.on .avail-track { background: var(--verde); }
+.avail-switch.on .avail-thumb { left: 19px; }
+.avail-switch.off { color: var(--tinta-tenue); }
+.avail-switch:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.menu-cat-title {
+  margin: var(--e3) 0 var(--e1); font-size: var(--texto-sm);
+  text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--cafe-800);
+}
+.menu-row {
+  padding: var(--e1) 0; border-bottom: 1px solid var(--linea-suave);
+}
+.menu-row:last-child { border-bottom: 0; }
+.menu-row-main {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--e1) var(--e2); min-width: 0;
+}
+.menu-row-info {
+  flex: 1 1 100%; min-width: 0;
+  display: flex; align-items: baseline; gap: var(--e2);
+}
+.menu-row-name {
+  flex: 1 1 auto; min-width: 0; font-weight: 700; color: var(--cafe-950);
+  font-size: 0.9375rem; line-height: 1.25; overflow-wrap: anywhere;
+}
+.menu-row.unavailable .menu-row-name { color: var(--tinta-tenue); }
+.menu-row-price {
+  flex: none; white-space: nowrap; font-weight: 800;
+  color: var(--cafe-800); font-size: var(--texto-sm);
+  font-variant-numeric: tabular-nums;
+}
+.menu-row-actions {
+  flex: 1 1 100%; min-width: 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2);
+}
+.menu-row-actions .menu-add-btn { margin-left: auto; }
+.menu-add-btn {
+  flex: none; white-space: nowrap; min-height: var(--toque);
+  padding: 0 10px; font-weight: 800;
+  border-color: var(--cafe-500); color: var(--cafe-800);
+  background: var(--cafe-50);
+}
+.menu-add-btn:hover:not(:disabled) {
+  background: var(--cafe-100); border-color: var(--cafe-700);
+}
+.menu-row-hint {
+  margin-left: auto; flex: none; white-space: nowrap;
+  color: var(--tinta-tenue); font-size: var(--texto-xs); font-weight: 600;
+}
+@media (min-width: 640px) {
+  .menu-row { padding: var(--e2) 0; }
+  .menu-row-main { flex-wrap: nowrap; }
+  .menu-row-info { flex: 1 1 auto; }
+  .menu-row-actions { flex: none; }
+  .menu-row-actions .menu-add-btn, .menu-row-hint { margin-left: 0; }
+}
+
+/* Chips secundarios de variantes/extras: compactos, sin partir texto. */
+.menu-variant-chips {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;
+  min-width: 0;
+}
+.menu-variant-chip {
+  flex: none; white-space: nowrap; min-height: var(--toque);
+  padding: 0 10px; font-size: var(--texto-xs); font-weight: 700;
+  border-radius: var(--radio-pill); max-width: 100%;
+}
+.menu-variant-chip .chip-price {
+  color: var(--cafe-800); font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.menu-variant-chip.selected, .menu-variant-chip[aria-pressed="true"] {
+  background: var(--cafe-100); border-color: var(--cafe-800);
+  color: var(--cafe-900);
+}
+.menu-note-input {
+  flex: 1 1 150px; min-width: 0; min-height: var(--toque);
+  padding: 0 var(--e3); font: inherit; font-size: var(--texto-sm);
+  border: 1px solid var(--linea); border-radius: var(--radio-pill);
+  background: var(--papel); color: var(--tinta);
+}
+
+/* Aviso «dónde se edita» con botón directo al módulo Menú. */
+.menu-edit-hint {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--e2) var(--e3); margin: 0 0 var(--e2);
+  padding: var(--e2) var(--e3); border-radius: var(--radio-sm);
+  background: var(--cafe-50); border: 1px solid var(--linea-suave);
+  font-size: var(--texto-sm); color: var(--tinta-suave);
+}
+.menu-edit-hint p { margin: 0; flex: 1 1 220px; min-width: 0; }
+.menu-edit-hint button {
+  flex: none; white-space: nowrap; min-height: var(--toque);
+  padding: 0 10px; font-weight: 800;
+  border-color: var(--cafe-500); color: var(--cafe-800);
+  background: var(--papel);
+}
+
+/* Botones de acción compactos (Menú, editor): nunca parten su texto. */
+.compact-actions {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.compact-actions button {
+  flex: none; white-space: nowrap; min-height: var(--toque);
+  padding: 0 var(--e3); font-size: var(--texto-xs);
+}

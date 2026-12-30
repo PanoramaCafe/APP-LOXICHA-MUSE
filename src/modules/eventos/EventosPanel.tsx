@@ -37,6 +37,7 @@ import {
   validateEventAccess,
 } from './services';
 import '../booking/booking.css';
+import { AvailabilitySwitch } from '../../shared/AvailabilitySwitch';
 
 type Section = 'ventas' | 'acceso' | 'eventos' | 'reglas';
 const PAY_METHODS: PublicPaymentMethod[] = [
@@ -1426,12 +1427,9 @@ function EventsConfig({ ctx, events, sessions, ticketTypes, canConfig,
                     {canConfig && (
                       <>
                         {' '}
-                        <button type="button"
-                          onClick={() => toggleSession(session)}>
-                          {session.available
-                            ? 'Marcar no disponible'
-                            : 'Marcar disponible'}
-                        </button>
+                        <AvailabilitySwitch available={session.available}
+                          label={`Sesión ${fmtAppointmentWhen(session.startsAt)}`}
+                          onToggle={() => toggleSession(session)} />
                       </>
                     )}
                   </li>

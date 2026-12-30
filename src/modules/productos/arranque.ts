@@ -15,6 +15,7 @@ import {
   activeChoiceGroups, activeExtras, activeVariants, normalizeName,
   type ImportPlan, type ImportPlanProduct,
 } from './catalogo';
+import { requiredChoicesFromPrice } from '../../domain/choiceGroups';
 
 // ------------------------------------------------------------ patrones ----
 
@@ -34,6 +35,22 @@ export interface ChoicePattern {
   options: string[];
   /** Pista de límites por variante (ej. salsas según tamaño). */
   variantLimitHint?: string;
+  /**
+   * Patrón de varios grupos a la vez (ej. bebida con base + sabor): al
+   * insertarlo se agregan TODOS estos grupos. Los campos de arriba
+   * describen el primer grupo (compatibilidad y resumen).
+   */
+  groups?: ChoicePatternGroup[];
+}
+
+export interface ChoicePatternGroup {
+  groupName: string;
+  kitchenLabel: string;
+  required: boolean;
+  min: number;
+  max: number;
+  /** Opciones de ejemplo editables con su precio adicional. */
+  options: { name: string; price: number }[];
 }
 
 /**
@@ -87,6 +104,42 @@ export const CHOICE_PATTERNS: ChoicePattern[] = [
     kitchenLabel: '',
     required: true, min: 1, max: 1,
     options: ['fresa', 'vainilla', 'chocolate', 'galleta', 'napolitano'],
+  },
+  {
+    id: 'bebida-base-sabor',
+    label: 'Bebida con base + sabor (michelada)',
+    help: 'Dos elecciones obligatorias: primero la base con su precio '
+      + '(ej. la cerveza: Corona $30, Modelo $40) y luego el sabor con '
+      + 'su precio adicional (ej. +$20 la base michelada escarchada). '
+      + 'Pon el precio del producto en $0: el total es base + sabor y '
+      + 'el cliente lo ve «desde» el mínimo. Edita nombres y precios '
+      + 'con los de tu negocio antes de guardar.',
+    groupName: 'Elige tu cerveza',
+    kitchenLabel: 'Cerveza',
+    required: true, min: 1, max: 1,
+    options: ['Corona', 'Victoria', 'Modelo Negra', 'Modelo Clara'],
+    groups: [
+      {
+        groupName: 'Elige tu cerveza', kitchenLabel: 'Cerveza',
+        required: true, min: 1, max: 1,
+        options: [
+          { name: 'Corona', price: 30 },
+          { name: 'Victoria', price: 30 },
+          { name: 'Modelo Negra', price: 40 },
+          { name: 'Modelo Clara', price: 40 },
+        ],
+      },
+      {
+        groupName: 'Elige tu sabor', kitchenLabel: 'Sabor',
+        required: true, min: 1, max: 1,
+        options: [
+          { name: 'clásica', price: 20 },
+          { name: 'tamarindo', price: 20 },
+          { name: 'mango', price: 20 },
+          { name: 'piña', price: 20 },
+        ],
+      },
+    ],
   },
 ];
 
@@ -587,9 +640,15 @@ export function menuSetupSteps(
 
 /** ¿El producto tiene precio real puesto (no el $0 de plantilla)? */
 export function productHasPrice(product: Product): boolean {
+  const groups = activeChoiceGroups(product);
   const variants = activeVariants(product).filter((v) => v.available);
-  if (variants.length > 0) return variants.every((v) => v.price > 0);
-  return product.price > 0;
+  if (variants.length > 0) {
+    return variants.every(
+      (v) => v.price + requiredChoicesFromPrice(groups, v.id) > 0);
+  }
+  // Producto en $0 cuyo precio vive en elecciones obligatorias (ej.
+  // Michelada: cerveza + sabor) sí tiene precio real.
+  return product.price + requiredChoicesFromPrice(groups, null) > 0;
 }
 
 export type ChecklistStatus = 'listo' | 'pendiente' | 'opcional';

@@ -8,7 +8,8 @@ import { audit } from '../../application/services';
 import { uid, type Product } from '../../domain/types';
 import { scoped } from '../../infrastructure/repository';
 import { Icon } from '../../shared/icons';
-import { money } from '../../shared/panel';
+import { money, moneyShort } from '../../shared/panel';
+import { AvailabilitySwitch } from '../../shared/AvailabilitySwitch';
 import { catalogItemLabel, catalogLabel, isFoodSector } from '../../shared/catalogLabels';
 import {
   activeChoiceGroups, activeExtras, activeVariants, applyImportPlanDemo,
@@ -63,21 +64,9 @@ const downloadCsv = (filename: string, content: string) => {
   URL.revokeObjectURL(url);
 };
 
-/** Interruptor grande y táctil: siempre dice «Disponible» o «No disponible». */
-export function AvailabilitySwitch({ available, label, disabled, onToggle }: {
-  available: boolean; label: string; disabled?: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button type="button" role="switch" aria-checked={available}
-      aria-label={`${label}: ${available ? 'disponible' : 'no disponible'}. Toca para cambiar.`}
-      className={`avail-switch ${available ? 'on' : 'off'}`}
-      disabled={disabled} onClick={onToggle}>
-      <span className="avail-track" aria-hidden="true"><span className="avail-thumb" /></span>
-      <span className="avail-text">{available ? 'Disponible' : 'No disponible'}</span>
-    </button>
-  );
-}
+// Interruptor Disponible/No disponible: compartido con Pedidos/Eventos
+// (src/shared/AvailabilitySwitch.tsx); se re-exporta por compatibilidad.
+export { AvailabilitySwitch };
 
 export function ProductosPanel({ ctx }: { ctx: Ctx }) {
   const { db, tenant } = ctx;
@@ -763,6 +752,13 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
             <input name="price" type="number" min="0" step="0.01" inputMode="decimal"
               required value={editorPrice}
               onChange={(e) => setEditorPrice(e.target.value)} />
+            {choiceRows.some((g) => g.required) && (
+              <span className="field-help">
+                Si el precio vive en las elecciones obligatorias (ej.
+                michelada: cerveza + sabor), deja este precio en 0: el
+                cliente verá «desde» el total mínimo.
+              </span>
+            )}
           </label>
           <ImageUploadField
             label="Foto del producto (opcional)"
@@ -788,11 +784,26 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                   <small>{editorDescription.trim()}</small>
                 )}
                 <span className="catalog-price">
-                  {variantRows.some((v) => v.name.trim())
-                    ? `desde ${money(Math.min(...variantRows
-                      .filter((v) => v.name.trim())
-                      .map((v) => Number(v.price) || 0)), tenant.currency)}`
-                    : money(Number(editorPrice) || 0, tenant.currency)}
+                  {(() => {
+                    const requiredMin = choiceRows
+                      .filter((g) => g.required)
+                      .reduce((sum, g) => {
+                        const prices = g.options
+                          .filter((o) => o.name.trim() && o.available)
+                          .map((o) => Number(o.price) || 0)
+                          .sort((a, b) => a - b)
+                          .slice(0, Math.max(1, Number(g.min) || 1));
+                        return sum + prices.reduce((a, b) => a + b, 0);
+                      }, 0);
+                    const named = variantRows.filter((v) => v.name.trim());
+                    const from = named.length > 0
+                      ? Math.min(...named.map(
+                        (v) => (Number(v.price) || 0) + requiredMin))
+                      : (Number(editorPrice) || 0) + requiredMin;
+                    return named.length > 0 || requiredMin > 0
+                      ? `desde ${moneyShort(from)}`
+                      : money(Number(editorPrice) || 0, tenant.currency);
+                  })()}
                 </span>
               </span>
               <EditorPreviewThumb imageValue={imageValue}
@@ -898,16 +909,27 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                   <button key={pattern.id} type="button"
                     title={pattern.help}
                     onClick={() => {
-                      setChoiceRows((rows) => [...rows, {
-                        key: uid(), name: pattern.groupName,
+                      const patternGroups = pattern.groups ?? [{
+                        groupName: pattern.groupName,
                         kitchenLabel: pattern.kitchenLabel,
                         required: pattern.required,
-                        min: String(pattern.min), max: String(pattern.max),
+                        min: pattern.min, max: pattern.max,
                         options: pattern.options.map((name) => ({
-                          key: uid(), name, price: '0', available: true,
+                          name, price: 0,
                         })),
-                        variantLimits: {}, bulk: '',
-                      }]);
+                      }];
+                      setChoiceRows((rows) => [...rows,
+                        ...patternGroups.map((g) => ({
+                          key: uid(), name: g.groupName,
+                          kitchenLabel: g.kitchenLabel,
+                          required: g.required,
+                          min: String(g.min), max: String(g.max),
+                          options: g.options.map((o) => ({
+                            key: uid(), name: o.name,
+                            price: String(o.price), available: true,
+                          })),
+                          variantLimits: {}, bulk: '',
+                        }))]);
                       ctx.notify(`${pattern.label}: ${pattern.help}`
                         + (pattern.variantLimitHint
                           ? ` ${pattern.variantLimitHint}` : ''));
@@ -1244,7 +1266,7 @@ export function ProductosPanel({ ctx }: { ctx: Ctx }) {
                     <AvailabilitySwitch available={p.available} label={p.name}
                       disabled={!canEdit} onToggle={() => toggleProduct(p)} />
                     {canEdit && (
-                      <span className="row">
+                      <span className="compact-actions">
                         <button type="button" aria-pressed={!!p.featured}
                           onClick={() => toggleFeatured(p)}>
                           {p.featured ? 'Quitar destacado' : 'Destacar'}

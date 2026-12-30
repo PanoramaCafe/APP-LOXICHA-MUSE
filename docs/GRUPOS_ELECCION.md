@@ -161,8 +161,8 @@ Detectados en el menú real; cargarlos cuando Jordy confirme reglas:
 - Sin aplicar/republicar: en línea nada de esto existe todavía.
 - La hoja de elecciones tiene `aria-modal`, Escape y toque fuera, pero
   no focus trap completo.
-- En POS, el precio «desde» de la tarjeta no suma elecciones
-  obligatorias (el total sí, al agregar); en Menú y tienda pública sí.
+- El precio «desde» suma elecciones obligatorias en Menú, tienda
+  pública, Pedidos y POS (corregido 30-dic-2026 para micheladas).
 - Máximos: 10 grupos por producto, 50 opciones por grupo, elegir hasta
   20. Una opción no puede bajar el precio (adicional ≥ $0).
 - Sin pasarela de pago: esto no cambia cobros; el pago sigue como hoy.
@@ -175,3 +175,111 @@ en el editor y dentro de las plantillas de arranque por giro
 (`docs/MENU_DESDE_CERO.md`). Siguen **sin cargarse en Panorama Café**
 hasta que Jordy confirme reglas y precios de la lista de candidatos de
 arriba.
+
+## Actualización 30-dic-2026: micheladas (cerveza + sabor)
+
+Pedido de Jordy con captura de iPhone: la sección Pedidos → «Menú
+digital (disponibilidad)» se veía con filas enormes y botones
+desacomodados, y las micheladas debían pedirse eligiendo cerveza y
+sabor. Sin push, sin aplicar migraciones ni tocar datos reales: esto
+queda construido localmente para que el agente principal lo publique y
+cargue los datos.
+
+### Causa del desacomodo y cómo queda la fila
+
+Causa: esa sección usaba `.row.spread` sin CSS propio; los botones
+heredaban el botón global (padding ancho) con textos largos («Marcar
+no disponible», «Agregar al pedido · …»). Al no caber en el teléfono,
+flex los encogía y el texto se partía en varias líneas, inflando cada
+fila; las variantes (Alitas) eran botones grandes iguales.
+
+Ahora (`.menu-row` en `src/presentation/styles.css`, compartido por
+Pedidos, POS y Menú): nombre + precio a la izquierda (`min-width: 0`,
+puede encoger), interruptor **Disponible/No disponible** claro
+(`src/shared/AvailabilitySwitch.tsx`, `role="switch"`) y botón corto
+**«+ Agregar»** a la derecha, con `white-space: nowrap` y `flex: none`
+(nunca se parten ni se encogen), táctil ≥44px. Variantes y extras son
+chips compactos secundarios (precio corto «$100», sin código de moneda;
+el total a cobrar sigue con precio completo). En teléfono la fila son
+dos líneas cortas: 4+20+4+44+4 = **76px por producto simple**, así
+caben ≥5 productos (380px) en la pantalla típica al llegar a la
+sección; desde 640px (tablet/escritorio) es una sola línea. Sin
+desborde a 320/360/390/430px: las acciones envuelven controladas y el
+nombre es lo único que encoge. Panel compacto café/terracota solo en
+acentos, fondo claro, sin degradados.
+
+Lo mismo se aplicó a las hermanas con el patrón: selector de variantes
+del pedido interno y del POS (chips), fila del POS (56px, precio
+«desde» honesto), acciones de la lista de Menú y filas del editor
+(botones sin partir texto), y el botón de sesiones de Eventos (mismo
+interruptor).
+
+### Dónde se edita
+
+Pedidos → «Menú digital (disponibilidad)» y Vender/POS traen aviso
+breve («Aquí solo prendes/apagas…») y botón **«Editar menú»** que lleva
+directo al módulo Menú (`ctx.onNavigate('productos')`), solo con
+permiso `productos.editar`; sin permiso se explica y no hay botón. En
+Menú, agregar/editar/quitar producto, opción (variante), extra y grupo
+de elección ya era evidente («+ Agregar opción/extra/grupo», «Quitar»)
+y quedó compacto en teléfono; la vista previa del editor muestra el
+«desde» incluyendo elecciones obligatorias.
+
+### Estructura de micheladas (datos reales, sin inventar)
+
+Los grupos existentes (migración 013) ya soportan **2 grupos
+obligatorios con precio**: no hizo falta migración nueva. El servidor
+revalida y suma; cliente/POS/pedido interno solo envían ids.
+
+- **Michelada** — precio base **$0**, dos grupos obligatorios, elegir 1
+  en cada uno:
+  - «Elige tu cerveza» (cocina: «Cerveza»): Corona $30, Victoria $30,
+    Modelo Negra $40, Modelo Clara $40, Pacífico $35, Ultra $35
+    (precio de la cerveza sola).
+  - «Elige tu sabor» (cocina: «Sabor»): clásica, tamarindo, tamarindo
+    chamoy, mango, mango chamoy, piña, piña chamoy, frutos rojos,
+    manzana verde, maracuyá — cada uno **+$20** (la base escarchada).
+  - Total servidor = cerveza + $20: **desde $50 hasta $60**. Cocina ve
+    «Michelada · Cerveza: Corona · Sabor: mango chamoy».
+- **Cervezas** sola: variantes como hoy, sin grupos.
+- **Base michelada** sola: **$20** + grupo obligatorio «Elige tu sabor»
+  con los mismos 10 sabores **incluidos ($0)**.
+
+Duda abierta para Jordy: la descripción de Michelada quedó «Cerveza
+escarchada con hielos. Elige tu cerveza y tu sabor.» (del texto real de
+la base); si quiere otra redacción o destacar el producto, se ajusta
+en el editor. Ningún precio ni sabor se inventó.
+
+### Carga de datos (agente principal) y proceso manual en panel
+
+Dos rutas equivalentes, ambas sin borrar historial:
+
+1. **Script** `docs/menus/panorama-cafe-micheladas.sql`: idempotente,
+   solo slug `panorama-cafe`, crea/actualiza Michelada y los 3 grupos,
+   desactiva lo que sobre (variantes/extras/grupos/opciones ajenas y
+   duplicados de nombre) y no revive lo apagado por agotado. Requiere
+   migración 013 aplicada y el menú agrupado ya importado.
+2. **CSV**: `panorama-cafe-2026-agrupado.csv` ya trae Michelada (16
+   filas) y Base michelada con sabores (10 filas); reimportarlo desde
+   Menú → Importar CSV actualiza sin duplicar. Si se reimporta, el
+   script solo confirma y limpia.
+3. **Manual en panel** (sin SQL): Menú → «+ Agregar platillo» →
+   Michelada, categoría «Cervezas y micheladas», precio **0** →
+   «Elecciones del cliente» → tocar el patrón **«Bebida con base +
+   sabor (michelada)»** (inserta los 2 grupos) → ajustar cervezas y
+   sabores con la lista y precios de arriba («+ Agregar opción»,
+   «Agregar lista» para sabores) → Guardar. Luego abrir «Base
+   michelada» → patrón «Sabor al mismo precio» o grupo manual «Elige tu
+   sabor» obligatorio con los 10 sabores a $0 → Guardar. Verificar en
+   tienda pública/POS/Pedidos: Michelada «desde $50», sin elegir
+   cerveza o sabor no deja agregar, y un pedido controlado se ve en
+   cocina con cerveza + sabor.
+
+### Patrón reutilizable
+
+«Bebida con base + sabor (michelada)» en el editor
+(`CHOICE_PATTERNS`, ahora con soporte de varios grupos a la vez):
+inserta «Elige tu cerveza» y «Elige tu sabor» obligatorios con precios
+de ejemplo editables y explica dejar el precio del producto en $0.
+Sirve para cualquier bebida armada base + sabor de otro negocio
+cambiando nombres y precios antes de guardar.
