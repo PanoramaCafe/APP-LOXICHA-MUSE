@@ -202,7 +202,7 @@ begin
     'María López', '+52 951 111 2233', 'Maria@Registro.Test.Mx',
     'Tacos y tlayudas', true, false, 'registro-tacos-1', '');
   v_folio := v_result ->> 'folio';
-  if v_folio !~ '^NEG-[0-9A-F]{8}$' or v_result ->> 'status' <> 'pendiente' then
+  if v_folio !~ '^NEG-[0-9A-F]{12}$' or v_result ->> 'status' <> 'pendiente' then
     raise exception 'FALLO: solicitud válida sin folio pendiente: %', v_result;
   end if;
 
@@ -238,13 +238,13 @@ begin
      or v_status ? 'phone' or v_status ? 'email' then
     raise exception 'FALLO: estado público incorrecto o expone contacto: %', v_status;
   end if;
-  begin
-    perform public.get_business_registration_status(
-      v_folio, 'otra@registro.test.mx');
-    raise exception 'FALLO: estado visible con correo ajeno';
-  exception when others then
-    if sqlerrm not like '%No encontramos una solicitud%' then raise; end if;
-  end;
+  -- 026: no encontrado devuelve found=false (sin raise, para que el
+  -- intento cuente en el límite anti-enumeración) y no revela nada.
+  v_status := public.get_business_registration_status(
+    v_folio, 'otra@registro.test.mx');
+  if (v_status ->> 'found') <> 'false' or v_status ? 'business_name' then
+    raise exception 'FALLO: estado visible con correo ajeno: %', v_status;
+  end if;
 
   -- anon no lee la tabla de solicitudes ni tiendas base.
   begin

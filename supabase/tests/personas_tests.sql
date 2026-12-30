@@ -475,7 +475,7 @@ begin
     'personas-a', 'Visitante Sin Cuenta', '9517654321', 'efectivo',
     jsonb_build_array(jsonb_build_object(
       'product_id', 'c1000000-0000-4000-8000-000000000001', 'quantity', 1)),
-    'personas-anon-1');
+    'personas-anon-publico-1');
   insert into personas_ctx values ('folio_anon', v_result ->> 'folio');
 end $$;
 

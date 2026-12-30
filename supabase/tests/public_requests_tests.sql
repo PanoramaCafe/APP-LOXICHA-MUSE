@@ -145,7 +145,7 @@ begin
       'Ana Prueba', '9510000001', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', 'c0000000-0000-4000-8000-000000000004', 'quantity', 1)),
-      'clave-cerrada-1');
+      'clave-publica-cerrada-1');
     raise exception 'FALLO: se creó la solicitud pese al cierre';
   exception when others then
     if sqlerrm not like '%cerrada%' then raise; end if;
@@ -155,7 +155,7 @@ begin
       'Ana Prueba', '9510000001', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', 'c0000000-0000-4000-8000-000000000005', 'quantity', 1)),
-      'clave-oculta-1');
+      'clave-publica-oculta-1');
     raise exception 'FALLO: tienda no visible aceptó la solicitud';
   exception when others then
     if sqlerrm not like '%no está disponible%' then raise; end if;
@@ -165,7 +165,7 @@ begin
       'Ana Prueba', '9510000001', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', 'c0000000-0000-4000-8000-000000000006', 'quantity', 1)),
-      'clave-no-acepta-1');
+      'clave-publica-no-acepta-1');
     raise exception 'FALLO: se creó la solicitud sin opt-in del negocio';
   exception when others then
     if sqlerrm not like '%no acepta pedidos%' then raise; end if;
@@ -177,7 +177,7 @@ begin
       'Ana Prueba', '9510000001', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_ajeno, 'quantity', 1)),
-      'clave-ajeno-1');
+      'clave-publica-ajeno-1');
     raise exception 'FALLO: producto de otra tienda fue aceptado';
   exception when others then
     if sqlerrm not like '%ya no está disponible%' then raise; end if;
@@ -187,7 +187,7 @@ begin
       'Ana Prueba', '9510000001', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_agotado, 'quantity', 1)),
-      'clave-agotado-1');
+      'clave-publica-agotado-1');
     raise exception 'FALLO: producto no disponible fue aceptado';
   exception when others then
     if sqlerrm not like '%ya no está disponible%' then raise; end if;
@@ -196,7 +196,7 @@ begin
   -- Método no aceptado por la tienda (tarjeta) y método inválido.
   begin
     perform public.create_public_request('prueba-publica-a',
-      'Ana Prueba', '9510000001', 'tarjeta', v_items, 'clave-metodo-1');
+      'Ana Prueba', '9510000001', 'tarjeta', v_items, 'clave-publica-metodo-1');
     raise exception 'FALLO: método no aceptado fue aceptado';
   exception when others then
     if sqlerrm not like '%no acepta ese método%' then raise; end if;
@@ -208,7 +208,7 @@ begin
       'Ana Prueba', '9510000001', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_cafe, 'quantity', 1.5)),
-      'clave-cantidad-1');
+      'clave-publica-cantidad-1');
     raise exception 'FALLO: cantidad no entera fue aceptada';
   exception when others then
     if sqlerrm not like '%entero entre 1 y 99%' then raise; end if;
@@ -219,14 +219,14 @@ begin
       jsonb_build_array(jsonb_build_object(
         'product_id', v_cafe, 'quantity', 1,
         'variant_id', 'c0000000-0000-4000-8000-000000000099')),
-      'clave-variante-1');
+      'clave-publica-variante-1');
     raise exception 'FALLO: variante fue aceptada/fingida';
   exception when others then
     if sqlerrm not like '%variante%' then raise; end if;
   end;
   begin
     perform public.create_public_request('prueba-publica-a',
-      'Ana Prueba', '123', 'efectivo', v_items, 'clave-telefono-1');
+      'Ana Prueba', '123', 'efectivo', v_items, 'clave-publica-telefono-1');
     raise exception 'FALLO: teléfono inválido fue aceptado';
   exception when others then
     if sqlerrm not like '%teléfono válido%' then raise; end if;
@@ -235,7 +235,7 @@ begin
   -- Éxito con precio manipulado (0.01): el total sale de la base (2 × 45).
   v_result := public.create_public_request('prueba-publica-a',
     'Ana Prueba', '+52 951 000 0001', 'transferencia', v_items,
-    'clave-exito-1');
+    'clave-publica-exito-1');
   if (v_result ->> 'total')::numeric <> 90 then
     raise exception 'FALLO: total esperado 90 desde la base, actual %',
       v_result ->> 'total';
@@ -251,7 +251,7 @@ begin
   -- Idempotencia: misma clave devuelve la misma solicitud, sin duplicar
   -- (la verificación de conteo va abajo, ya como dueño de la base).
   v_replay := public.create_public_request('prueba-publica-a',
-    'Ana Prueba', '9510000001', 'transferencia', v_items, 'clave-exito-1');
+    'Ana Prueba', '9510000001', 'transferencia', v_items, 'clave-publica-exito-1');
   if not (v_replay ->> 'idempotent_replay')::boolean
      or v_replay ->> 'folio' <> v_result ->> 'folio'
      or v_replay ->> 'tracking_code' <> v_result ->> 'tracking_code' then

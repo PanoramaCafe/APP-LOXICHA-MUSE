@@ -123,7 +123,7 @@ begin
       'extra_ids', jsonb_build_array(v_chorizo),
       'quantity', 2, 'note', 'sin cebolla',
       'unit_price', 1, 'price', 1, 'extra_price', 0)),
-    'extras-pedido-1', 'recoger', '', '', '');
+    'extras-pedido-publico-1', 'recoger', '', '', '');
   if (v_result ->> 'total')::numeric <> 140
      or (v_result ->> 'subtotal')::numeric <> 140 then
     raise exception 'FALLO: total con extras no salió de la BD: %', v_result;

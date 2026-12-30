@@ -12,7 +12,7 @@
 -- y por tipo, taquilla, validar acceso sin duplicar, aislamiento entre
 -- tiendas, sin permiso, anon mínimo, superadmin sin acceso y fotos.
 
-delete from public.stores where slug like 'aloj-%';
+delete from public.stores where slug like 'alojamiento-%';
 delete from auth.users where email like '%@aloj.test.mx';
 
 insert into auth.users (id, email) values
@@ -30,11 +30,11 @@ insert into public.stores
   (id, slug, name, sector, municipality, is_active, is_public, is_open,
    public_payment_methods, contact_phone, contact_whatsapp)
 values
-  ('a2000000-0000-4000-8000-0000000000f1', 'aloj-a', 'Cabañas Prueba A',
+  ('a2000000-0000-4000-8000-0000000000f1', 'alojamiento-a', 'Cabañas Prueba A',
    'cabanas', 'San Agustín Loxicha', true, true, true,
    array['efectivo', 'tarjeta', 'transferencia'],
    '9510000000', '9510000000'),
-  ('a2000000-0000-4000-8000-0000000000f2', 'aloj-b', 'Hotel Prueba B',
+  ('a2000000-0000-4000-8000-0000000000f2', 'alojamiento-b', 'Hotel Prueba B',
    'hotel', 'San Agustín Loxicha', true, true, true,
    array['efectivo'], null, null);
 insert into public.branches (id, store_id, name) values
@@ -192,7 +192,7 @@ begin
 
   select * into v_avail
     from public.get_public_lodging_availability(
-      'aloj-a', v_day + 7, v_day + 9, 2)
+      'alojamiento-a', v_day + 7, v_day + 9, 2)
    where unit_id = v_unit;
   if v_avail.available_quantity <> 2 or v_avail.nights <> 2
      or v_avail.total <> 1300 or v_avail.deposit_due <> 390 then
@@ -201,7 +201,7 @@ begin
   -- Capacidad: 3 huéspedes no caben en la cabaña para 2.
   select count(*) into v_count
     from public.get_public_lodging_availability(
-      'aloj-a', v_day + 7, v_day + 9, 3)
+      'alojamiento-a', v_day + 7, v_day + 9, 3)
    where unit_id = v_unit;
   if v_count <> 0 then
     raise exception 'FALLO: capacidad de huéspedes ignorada';
@@ -209,7 +209,7 @@ begin
   -- Horizonte: 200 días adelante se rechaza en español.
   begin
     perform 1 from public.get_public_lodging_availability(
-      'aloj-a', v_day + 200, v_day + 202, 2);
+      'alojamiento-a', v_day + 200, v_day + 202, 2);
     raise exception 'FALLO: horizonte ignorado en disponibilidad';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -219,9 +219,9 @@ begin
   end;
 
   v_result := public.create_public_lodging_reservation(
-    'aloj-a', v_unit, v_day + 7, v_day + 9, 2,
+    'alojamiento-a', v_unit, v_day + 7, v_day + 9, 2,
     'Cliente Prueba', '9511111111', 'transferencia',
-    'Llegamos en la tarde', 'aloj-test-0001');
+    'Llegamos en la tarde', 'alojamiento-test-0001');
   if v_result ->> 'status' <> 'solicitada'
      or v_result ->> 'folio' not like 'RES-%'
      or (v_result ->> 'total')::numeric <> 1300
@@ -233,45 +233,45 @@ begin
 
   -- Idempotencia.
   v_result := public.create_public_lodging_reservation(
-    'aloj-a', v_unit, v_day + 7, v_day + 9, 2,
+    'alojamiento-a', v_unit, v_day + 7, v_day + 9, 2,
     'Cliente Prueba', '9511111111', 'transferencia',
-    'Llegamos en la tarde', 'aloj-test-0001');
+    'Llegamos en la tarde', 'alojamiento-test-0001');
   if (v_result ->> 'idempotent_replay')::boolean is not true then
     raise exception 'FALLO: idempotencia de reservación';
   end if;
 
   -- Segunda idéntica cabe (cantidad 2); tercera traslapa: rechazada.
   v_result := public.create_public_lodging_reservation(
-    'aloj-a', v_unit, v_day + 7, v_day + 9, 2,
-    'Cliente Dos', '9512222222', 'efectivo', '', 'aloj-test-0002');
+    'alojamiento-a', v_unit, v_day + 7, v_day + 9, 2,
+    'Cliente Dos', '9512222222', 'efectivo', '', 'alojamiento-test-0002');
   insert into aloj_json values ('res_online2', v_result);
   begin
     perform public.create_public_lodging_reservation(
-      'aloj-a', v_unit, v_day + 8, v_day + 10, 2,
-      'Cliente Tres', '9513333333', 'efectivo', '', 'aloj-test-0003');
+      'alojamiento-a', v_unit, v_day + 8, v_day + 10, 2,
+      'Cliente Tres', '9513333333', 'efectivo', '', 'alojamiento-test-0003');
     raise exception 'FALLO: traslape sobre cantidad aceptado';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
   end;
   -- Entrada el día de salida de las anteriores: libre.
   v_result := public.create_public_lodging_reservation(
-    'aloj-a', v_unit, v_day + 9, v_day + 10, 2,
-    'Cliente Salida', '9514444444', 'efectivo', '', 'aloj-test-0004');
+    'alojamiento-a', v_unit, v_day + 9, v_day + 10, 2,
+    'Cliente Salida', '9514444444', 'efectivo', '', 'alojamiento-test-0004');
   insert into aloj_json values ('res_checkout_day', v_result);
 
   -- Noches máxima y capacidad en creación.
   begin
     perform public.create_public_lodging_reservation(
-      'aloj-a', v_family, v_day + 7, v_day + 40, 2,
-      'Cliente Largo', '9515555555', 'efectivo', '', 'aloj-test-0005');
+      'alojamiento-a', v_family, v_day + 7, v_day + 40, 2,
+      'Cliente Largo', '9515555555', 'efectivo', '', 'alojamiento-test-0005');
     raise exception 'FALLO: noches máxima ignorada';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
   end;
   begin
     perform public.create_public_lodging_reservation(
-      'aloj-a', v_unit, v_day + 20, v_day + 21, 5,
-      'Cliente Muchos', '9516666666', 'efectivo', '', 'aloj-test-0006');
+      'alojamiento-a', v_unit, v_day + 20, v_day + 21, 5,
+      'Cliente Muchos', '9516666666', 'efectivo', '', 'alojamiento-test-0006');
     raise exception 'FALLO: capacidad ignorada al crear';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -279,8 +279,8 @@ begin
   -- Unidad de otra tienda con slug propio: rechazada.
   begin
     perform public.create_public_lodging_reservation(
-      'aloj-b', v_unit, v_day + 20, v_day + 21, 2,
-      'Cliente Ajeno', '9517777777', 'efectivo', '', 'aloj-test-0007');
+      'alojamiento-b', v_unit, v_day + 20, v_day + 21, 2,
+      'Cliente Ajeno', '9517777777', 'efectivo', '', 'alojamiento-test-0007');
     raise exception 'FALLO: reservó unidad ajena';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -360,7 +360,7 @@ begin
   -- Anticipo en efectivo sin caja abierta: rechazado.
   begin
     perform public.register_operation_partial_payment(
-      v_op, 'efectivo', 390, 'aloj-pay-0001', 'anticipo');
+      v_op, 'efectivo', 390, 'alojamiento-pay-0001', 'anticipo');
     raise exception 'FALLO: anticipo efectivo sin caja aceptado';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -371,7 +371,7 @@ begin
   -- Sobrepago rechazado.
   begin
     perform public.register_operation_partial_payment(
-      v_op, 'tarjeta', 9999, 'aloj-pay-sobre', 'cobro');
+      v_op, 'tarjeta', 9999, 'alojamiento-pay-sobre', 'cobro');
     raise exception 'FALLO: sobrepago aceptado';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -395,7 +395,7 @@ declare
   v_amount numeric;
 begin
   v_result := public.register_operation_partial_payment(
-    v_op, 'efectivo', 390, 'aloj-pay-0001', 'anticipo');
+    v_op, 'efectivo', 390, 'alojamiento-pay-0001', 'anticipo');
   if v_result ->> 'payment_status' <> 'parcial'
      or (v_result ->> 'balance_due')::numeric <> 910
      or (v_result ->> 'cash_movement')::boolean is not true then
@@ -411,7 +411,7 @@ begin
   end if;
   -- Idempotencia del anticipo: no duplica.
   v_result := public.register_operation_partial_payment(
-    v_op, 'efectivo', 390, 'aloj-pay-0001', 'anticipo');
+    v_op, 'efectivo', 390, 'alojamiento-pay-0001', 'anticipo');
   if (v_result ->> 'idempotent_replay')::boolean is not true then
     raise exception 'FALLO: anticipo no idempotente';
   end if;
@@ -440,14 +440,14 @@ begin
   -- Aceptada lejana (manual vía owner en siguiente bloque no aplica a
   -- anon): aquí se crea en línea y se acepta en el bloque del owner.
   v_result := public.create_public_lodging_reservation(
-    'aloj-a', v_family, v_day + 20, v_day + 22, 4,
+    'alojamiento-a', v_family, v_day + 20, v_day + 22, 4,
     'Cliente Cancelable', '9518888888', 'efectivo', '',
-    'aloj-test-cancel-ok');
+    'alojamiento-test-cancel-ok');
   insert into aloj_json values ('res_cancel_ok', v_result);
   v_result := public.create_public_lodging_reservation(
-    'aloj-a', v_family, v_day + 1, v_day + 2, 4,
+    'alojamiento-a', v_family, v_day + 1, v_day + 2, 4,
     'Cliente Cercano', '9519999999', 'efectivo', '',
-    'aloj-test-cancel-late');
+    'alojamiento-test-cancel-late');
   insert into aloj_json values ('res_cancel_late', v_result);
 end $$;
 
@@ -520,7 +520,7 @@ begin
     perform public.create_manual_lodging_reservation(
       v_store, v_branch, v_unit, v_day + 30, v_day + 32, 2,
       'Cliente Bloqueo', '9511010101', 'efectivo', '',
-      'aloj-manual-block');
+      'alojamiento-manual-block');
     raise exception 'FALLO: bloqueo no contó contra disponibilidad';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -538,7 +538,7 @@ begin
   v_result := public.create_manual_lodging_reservation(
     v_store, v_branch, v_family, v_day + 40, v_day + 42, 4,
     'Cliente Manual', '9512020202', 'efectivo', '',
-    'aloj-manual-0001');
+    'alojamiento-manual-0001');
   if v_result ->> 'status' <> 'confirmada'
      or (v_result ->> 'total')::numeric <> 1900 then
     raise exception 'FALLO: manual inesperada: %', v_result;
@@ -550,11 +550,11 @@ begin
   v_result := public.create_manual_lodging_reservation(
     v_store, v_branch, v_family, v_day + 50, v_day + 52, 4,
     'Cliente Anticipo', '9513030303', 'efectivo', '',
-    'aloj-manual-0002');
+    'alojamiento-manual-0002');
   v_op := (v_result ->> 'operation_id')::uuid;
   insert into aloj_json values ('res_deposit_cancel', v_result);
   perform public.register_operation_partial_payment(
-    v_op, 'efectivo', 570, 'aloj-pay-cancel', 'anticipo');
+    v_op, 'efectivo', 570, 'alojamiento-pay-cancel', 'anticipo');
   perform public.cancel_operation(v_op, 'El negocio cerró esas fechas');
   select payment_status into v_status from public.operations
    where id = v_op;
@@ -698,7 +698,7 @@ begin
     raise exception 'FALLO: vista eventos debe traer 1, trae %', v_count;
   end if;
   select * into v_avail
-    from public.get_public_event_availability('aloj-a', v_session)
+    from public.get_public_event_availability('alojamiento-a', v_session)
    where ticket_type_id = v_general;
   if v_avail.remaining <> 3 or v_avail.session_remaining <> 5 then
     raise exception 'FALLO: cupo inicial inesperado: %', v_avail;
@@ -710,12 +710,12 @@ begin
   end;
 
   v_result := public.create_public_event_order(
-    'aloj-a', v_session,
+    'alojamiento-a', v_session,
     jsonb_build_array(
       jsonb_build_object('ticket_type_id', v_general, 'quantity', 2),
       jsonb_build_object('ticket_type_id', v_kids, 'quantity', 1)),
     'Cliente Boletos', '9511112222', 'tarjeta', '',
-    'aloj-bol-0001');
+    'alojamiento-bol-0001');
   if v_result ->> 'status' <> 'solicitada'
      or v_result ->> 'folio' not like 'BOL-%'
      or (v_result ->> 'total')::numeric <> 250
@@ -725,12 +725,12 @@ begin
   insert into aloj_json values ('bol_online1', v_result);
 
   v_result := public.create_public_event_order(
-    'aloj-a', v_session,
+    'alojamiento-a', v_session,
     jsonb_build_array(
       jsonb_build_object('ticket_type_id', v_general, 'quantity', 2),
       jsonb_build_object('ticket_type_id', v_kids, 'quantity', 1)),
     'Cliente Boletos', '9511112222', 'tarjeta', '',
-    'aloj-bol-0001');
+    'alojamiento-bol-0001');
   if (v_result ->> 'idempotent_replay')::boolean is not true then
     raise exception 'FALLO: idempotencia de compra';
   end if;
@@ -738,11 +738,11 @@ begin
   -- Sobreventa por tipo: quedan 1 General, pedir 2 rechaza.
   begin
     perform public.create_public_event_order(
-      'aloj-a', v_session,
+      'alojamiento-a', v_session,
       jsonb_build_array(jsonb_build_object(
         'ticket_type_id', v_general, 'quantity', 2)),
       'Cliente Sobreventa', '9512223333', 'efectivo', '',
-      'aloj-bol-sobre-tipo');
+      'alojamiento-bol-sobre-tipo');
     raise exception 'FALLO: sobreventa por tipo aceptada';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -751,11 +751,11 @@ begin
   -- aunque el cupo Niños alcance.
   begin
     perform public.create_public_event_order(
-      'aloj-a', v_session,
+      'alojamiento-a', v_session,
       jsonb_build_array(jsonb_build_object(
         'ticket_type_id', v_kids, 'quantity', 3)),
       'Cliente Sobreventa', '9512223333', 'efectivo', '',
-      'aloj-bol-sobre-total');
+      'alojamiento-bol-sobre-total');
     raise exception 'FALLO: sobreventa capacidad total aceptada';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -763,10 +763,10 @@ begin
   -- Selección malformada: error en español, no técnico.
   begin
     perform public.create_public_event_order(
-      'aloj-a', v_session,
+      'alojamiento-a', v_session,
       '[{"ticket_type_id":"no-es-uuid","quantity":1}]'::jsonb,
       'Cliente Mal', '9512223333', 'efectivo', '',
-      'aloj-bol-mal');
+      'alojamiento-bol-mal');
     raise exception 'FALLO: selección malformada aceptada';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -833,7 +833,7 @@ begin
   end if;
   -- Cobro en caja (efectivo con caja abierta) y finalizar.
   v_result := public.register_operation_partial_payment(
-    v_op, 'efectivo', 250, 'aloj-bol-pay-0001', 'cobro');
+    v_op, 'efectivo', 250, 'alojamiento-bol-pay-0001', 'cobro');
   if v_result ->> 'payment_status' <> 'pagada' then
     raise exception 'FALLO: cobro boletos: %', v_result;
   end if;
@@ -862,7 +862,7 @@ begin
     jsonb_build_array(jsonb_build_object(
       'ticket_type_id', v_general, 'quantity', 1)),
     'Cliente Taquilla', '9513334444', 'efectivo', '',
-    'aloj-bol-taquilla-1');
+    'alojamiento-bol-taquilla-1');
   if v_result ->> 'status' <> 'confirmada'
      or (v_result ->> 'total')::numeric <> 100 then
     raise exception 'FALLO: taquilla inesperada: %', v_result;
@@ -870,7 +870,7 @@ begin
   v_op := (v_result ->> 'operation_id')::uuid;
   -- Cobrar y cancelar: reversa de caja por lo cobrado.
   perform public.register_operation_partial_payment(
-    v_op, 'efectivo', 100, 'aloj-bol-pay-taquilla', 'cobro');
+    v_op, 'efectivo', 100, 'alojamiento-bol-pay-taquilla', 'cobro');
   perform public.cancel_operation(v_op, 'Sesión cancelada por lluvia');
   select amount into v_amount from public.cash_movements
    where store_id = v_store and operation_id = v_op and movement_type = 'reembolso'
@@ -884,7 +884,7 @@ begin
     jsonb_build_array(jsonb_build_object(
       'ticket_type_id', v_kids, 'quantity', 2)),
     'Cliente Vivo', '9516667777', 'efectivo', '',
-    'aloj-bol-vivo-1');
+    'alojamiento-bol-vivo-1');
   -- Reducir capacidad por debajo de lo vendido vivo (2): rechazado.
   begin
     perform public.save_event_session(
@@ -921,11 +921,11 @@ declare
   v_result jsonb;
 begin
   v_result := public.create_public_event_order(
-    'aloj-a', v_session,
+    'alojamiento-a', v_session,
     jsonb_build_array(jsonb_build_object(
       'ticket_type_id', v_kids, 'quantity', 1)),
     'Cliente Cancelable', '9514445555', 'efectivo', '',
-    'aloj-bol-cancel-ok');
+    'alojamiento-bol-cancel-ok');
   insert into aloj_json values ('bol_cancel_ok', v_result);
   v_result := public.cancel_public_event_order(
     (v_result ->> 'tracking_code')::uuid, 'Ya no voy');
@@ -975,7 +975,7 @@ begin
       (now() at time zone 'America/Mexico_City')::date + 60,
       (now() at time zone 'America/Mexico_City')::date + 61, 2,
       'Cliente Ajeno', '9515556666', 'efectivo', '',
-      'aloj-ajeno-0001');
+      'alojamiento-ajeno-0001');
     raise exception 'FALLO: manual con unidad ajena aceptada';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;
@@ -994,7 +994,7 @@ begin
       jsonb_build_array(jsonb_build_object(
         'ticket_type_id', v_general, 'quantity', 1)),
       'Cliente Ajeno', '9515556666', 'efectivo', '',
-      'aloj-bol-ajeno');
+      'alojamiento-bol-ajeno');
     raise exception 'FALLO: taquilla con sesión ajena aceptada';
   exception when others then
     if sqlerrm like 'FALLO:%' then raise; end if;

@@ -73,7 +73,15 @@ export async function fetchRequestStatus(
     { p_folio: folio.trim().toUpperCase(), p_email: normalizeEmail(email) },
   );
   if (error) throw new Error(friendlyPlatformError(error));
-  return mapStatusResult(asRow(data));
+  const row = asRow(data);
+  // La RPC devuelve found=false (sin error) para que el intento cuente
+  // en el límite anti-enumeración de la migración 026.
+  if (row.found === false) {
+    throw new Error(typeof row.message === 'string' && row.message
+      ? row.message
+      : 'No encontramos una solicitud con ese folio y correo. Revisa ambos datos.');
+  }
+  return mapStatusResult(row);
 }
 
 export async function listBusinessRequests(

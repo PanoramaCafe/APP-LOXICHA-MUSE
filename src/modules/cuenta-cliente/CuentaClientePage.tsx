@@ -162,7 +162,7 @@ function AccountAuth() {
               placeholder="tu@correo.com" />
           </label>
           <label>Contraseña
-            <input name="password" type="password" required minLength={6}
+            <input name="password" type="password" required minLength={mode === 'register' ? 8 : undefined}
               autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
           </label>
           <button className="primary" disabled={busy}>
@@ -170,6 +170,13 @@ function AccountAuth() {
               : mode === 'register' ? 'Crear mi cuenta' : 'Iniciar sesión'}
           </button>
         </form>
+        {mode === 'login' && (
+          <p className="muted small">
+            <a href={`${import.meta.env.BASE_URL}recuperar`}>
+              Olvidé mi contraseña
+            </a>
+          </p>
+        )}
         <p className="muted small">
           ¿Trabajas en un negocio? Tu acceso al panel es con la invitación de
           tu equipo; esta cuenta de cliente es otra cosa.

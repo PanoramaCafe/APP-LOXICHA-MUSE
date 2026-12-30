@@ -6,7 +6,9 @@
 -- anon solo ejecuta las RPC públicas conocidas, no escribe tablas y
 -- todas las tablas públicas tienen RLS. (30-dic-2026: se agregó
 -- get_food_home de la migración 025 a la lista, revisada a propósito:
--- solo lee las vistas públicas que anon ya podía leer.)
+-- solo lee las vistas públicas que anon ya podía leer. 30-dic-2026
+-- auditoría (026): store_subscription_state salió de la superficie
+-- anon/authenticated; las vistas lo usan por dentro.)
 
 do $$
 declare
@@ -25,7 +27,7 @@ declare
     'store_media_can_read_member', 'store_media_can_write',
     'store_media_is_public', 'store_media_store_id',
     'store_module_activated', 'store_publicly_visible',
-    'store_subscription_state', 'submit_business_registration'
+    'submit_business_registration'
   ];
 begin
   -- 1) Funciones de trigger: ni anon ni authenticated las ejecutan.

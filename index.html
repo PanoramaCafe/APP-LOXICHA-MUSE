@@ -2,6 +2,14 @@
 <html lang="es-MX">
   <head>
     <meta charset="UTF-8" />
+    <!-- Seguridad (auditoría 30-dic-2026): CSP viable en GitHub Pages
+         (sin cabeceras propias). script solo propio; estilos en línea
+         del esqueleto/React; fotos https/data/blob (firmadas de
+         Supabase y externas https); conexión solo a Supabase. Sin
+         object-src ni base ajena. frame-ancestors no aplica en meta:
+         queda como riesgo aceptado documentado. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self' data:; media-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta name="referrer" content="no-referrer" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />

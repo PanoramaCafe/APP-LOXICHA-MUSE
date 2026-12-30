@@ -97,6 +97,11 @@ export function LoginPage({
         </form>
 
         <p className="login-footer">
+          <a href={`${import.meta.env.BASE_URL}recuperar`}>
+            Olvidé mi contraseña
+          </a>
+        </p>
+        <p className="login-footer">
           Acceso exclusivo para personal autorizado de tu establecimiento.
         </p>
       </section>

@@ -45,6 +45,23 @@ export function parseStorageRef(
 export const isStorageRef = (value: string | null | undefined): boolean =>
   parseStorageRef(value) !== null;
 
+/**
+ * URL de imagen segura para pintar (auditoría 30-dic-2026): solo https
+ * o data:image. javascript:, data:text/html, http: y demás esquemas
+ * guardados en la base (o pegados a mano) nunca llegan a un <img> ni a
+ * un enlace de comprobante en la sesión de otra persona.
+ */
+export function safeImageUrl(
+  value: string | null | undefined,
+): string | null {
+  if (!value) return null;
+  if (/^https:\/\/[^\s]+$/.test(value)) return value;
+  if (/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value)) {
+    return value;
+  }
+  return null;
+}
+
 /** Ruta nueva para una foto: siempre dentro de la carpeta de la tienda. */
 export function buildMediaPath(
   storeId: string, kind: MediaKind, extension: string,
@@ -210,7 +227,8 @@ const SIGNED_URL_SECONDS = 60 * 60 * 12;
 
 /**
  * Resuelve referencias internas a URLs firmadas para mostrar (en lote).
- * URLs https/data pasan tal cual; lo que no se pueda firmar (foto de
+ * URLs https/data:image pasan por la lista blanca de safeImageUrl; lo
+ * que no se pueda firmar (foto de
  * tienda no pública, migración sin aplicar) devuelve null y la UI
  * muestra el icono de categoría, sin romper la pantalla.
  */
@@ -226,7 +244,7 @@ export async function resolveImageValues(
       paths.push(path);
       resolved.set(value, null);
     } else {
-      resolved.set(value, value);
+      resolved.set(value, safeImageUrl(value));
     }
   }
   if (paths.length === 0 || !supabase) return resolved;
@@ -250,7 +268,7 @@ export async function resolveImageValue(
   value: string | null | undefined,
 ): Promise<string | null> {
   if (!value) return null;
-  if (!isStorageRef(value)) return value;
+  if (!isStorageRef(value)) return safeImageUrl(value);
   const resolved = await resolveImageValues([value]);
   return resolved.get(value) ?? null;
 }

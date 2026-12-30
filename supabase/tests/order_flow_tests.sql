@@ -100,7 +100,7 @@ begin
       '9510000001', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_tlayuda, 'quantity', 1)),
-      'flujo-no-ofrecida-1', 'comer_dentro', '', '', 'Mesa 3');
+      'flujo-publico-no-ofrecida-1', 'comer_dentro', '', '', 'Mesa 3');
     raise exception 'FALLO: entrega no ofrecida fue aceptada';
   exception when others then
     if sqlerrm not like '%no ofrece esa forma de entrega%' then raise; end if;
@@ -112,7 +112,7 @@ begin
       '9510000001', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_tlayuda, 'quantity', 1)),
-      'flujo-sin-direccion-1', 'domicilio', 'Corta', '', '');
+      'flujo-publico-sin-direccion-1', 'domicilio', 'Corta', '', '');
     raise exception 'FALLO: domicilio sin dirección fue aceptado';
   exception when others then
     if sqlerrm not like '%dirección de entrega%' then raise; end if;
@@ -124,7 +124,7 @@ begin
       '12345', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_tlayuda, 'quantity', 1)),
-      'flujo-telefono-1', 'recoger', '', '', '');
+      'flujo-publico-telefono-1', 'recoger', '', '', '');
     raise exception 'FALLO: teléfono inválido fue aceptado';
   exception when others then
     if sqlerrm not like '%10 dígitos%' then raise; end if;
@@ -136,7 +136,7 @@ begin
       '9510000001', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_cafe, 'quantity', 1)),
-      'flujo-minimo-1', 'domicilio', 'Calle Hidalgo 12, Centro', '', '');
+      'flujo-publico-minimo-1', 'domicilio', 'Calle Hidalgo 12, Centro', '', '');
     raise exception 'FALLO: pedido bajo el mínimo de envío fue aceptado';
   exception when others then
     if sqlerrm not like '%pedido mínimo para envío%' then raise; end if;
@@ -149,7 +149,7 @@ begin
     jsonb_build_array(jsonb_build_object(
       'product_id', v_tlayuda, 'variant_id', v_variant, 'quantity', 1,
       'price', 0.01, 'delivery_fee', 0, 'note', 'Sin cebolla')),
-    'flujo-domicilio-1', 'domicilio', 'Calle Hidalgo 12, Centro',
+    'flujo-publico-domicilio-1', 'domicilio', 'Calle Hidalgo 12, Centro',
     'Casa azul, junto a la tienda', '');
   if (v_result ->> 'subtotal')::numeric <> 115
      or (v_result ->> 'delivery_fee')::numeric <> 25
@@ -167,7 +167,7 @@ begin
     jsonb_build_array(jsonb_build_object(
       'product_id', v_tlayuda, 'variant_id', v_variant, 'quantity', 1,
       'note', 'Sin cebolla')),
-    'flujo-domicilio-1', 'domicilio', 'Calle Hidalgo 12, Centro',
+    'flujo-publico-domicilio-1', 'domicilio', 'Calle Hidalgo 12, Centro',
     'Casa azul, junto a la tienda', '');
   if v_replay ->> 'tracking_code' <> v_result ->> 'tracking_code'
      or not (v_replay ->> 'replayed')::boolean then
@@ -216,7 +216,7 @@ begin
     '9510000002', 'tarjeta',
     jsonb_build_array(jsonb_build_object(
       'product_id', 'c9000000-0000-4000-8000-000000000001', 'quantity', 2)),
-    'flujo-pickup-1', 'recoger', 'Dirección que no debe guardarse', '', '');
+    'flujo-publico-pickup-1', 'recoger', 'Dirección que no debe guardarse', '', '');
   if (v_result ->> 'delivery_fee')::numeric <> 0
      or (v_result ->> 'total')::numeric <> 90 then
     raise exception 'FALLO: pick up cobró envío: %', v_result;
@@ -381,7 +381,7 @@ begin
     '9510000003', 'efectivo',
     jsonb_build_array(jsonb_build_object(
       'product_id', 'c9000000-0000-4000-8000-000000000001', 'quantity', 1)),
-    'flujo-rechazo-1', 'recoger', '', '', '');
+    'flujo-publico-rechazo-1', 'recoger', '', '', '');
   select id into v_op from public.operations
    where public_tracking_code = (v_result ->> 'tracking_code')::uuid;
   begin
@@ -413,7 +413,7 @@ begin
     '9510000004', 'tarjeta',
     jsonb_build_array(jsonb_build_object(
       'product_id', 'c9000000-0000-4000-8000-000000000001', 'quantity', 1)),
-    'flujo-tarjeta-1', 'recoger', '', '', '');
+    'flujo-publico-tarjeta-1', 'recoger', '', '', '');
   select id into v_op from public.operations
    where public_tracking_code = (v_result ->> 'tracking_code')::uuid;
   perform public.transition_operation(v_op, 'confirmada');
@@ -431,7 +431,7 @@ begin
     '9510000001', 'efectivo',
     jsonb_build_array(jsonb_build_object(
       'product_id', 'c9000000-0000-4000-8000-000000000001', 'quantity', 2)),
-    'flujo-cancel-pagado-1', 'recoger', '', '', '');
+    'flujo-publico-cancel-pagado-1', 'recoger', '', '', '');
   select id into v_op from public.operations
    where public_tracking_code = (v_result ->> 'tracking_code')::uuid;
   perform public.transition_operation(v_op, 'confirmada');

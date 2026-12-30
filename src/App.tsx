@@ -38,6 +38,11 @@ const InvitationAcceptPage = lazyScreen(
     .then((m) => ({ default: m.InvitationAcceptPage })),
   "Cargando invitación…",
 );
+const PasswordRecoveryPage = lazyScreen(
+  () => import("./features/auth/PasswordRecoveryPage")
+    .then((m) => ({ default: m.PasswordRecoveryPage })),
+  "Cargando recuperación…",
+);
 const RegistroNegocioPage = lazyScreen(
   () => import("./modules/plataforma/RegistroNegocioPage")
     .then((m) => ({ default: m.RegistroNegocioPage })),
@@ -141,6 +146,7 @@ function AppRoutes() {
       <Route path="/marketplace" element={<MarketplacePage />} />
       <Route path="/marketplace/:slug" element={<MarketplaceStorePage />} />
       <Route path="/cuenta" element={<CuentaClientePage />} />
+      <Route path="/recuperar" element={<PasswordRecoveryPage />} />
       <Route path="/invitacion/:token" element={<InvitationAcceptPage />} />
       <Route path="/registra-tu-negocio" element={<RegistroNegocioPage />} />
       <Route path="/soy-negocio" element={<SoyNegocioPage />} />

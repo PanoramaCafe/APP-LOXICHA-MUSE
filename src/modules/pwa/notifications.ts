@@ -44,10 +44,23 @@ export interface NewRequestNotice {
  * Muestra la notificación del sistema. Devuelve false sin permiso o sin
  * soporte (la alarma y la tarjeta urgente siguen siendo el aviso base).
  */
+/**
+ * Ruta interna segura para abrir desde una notificación (auditoría
+ * 30-dic-2026): nunca una URL externa ni un esquema peligroso, venga
+ * de donde venga el aviso.
+ */
+export function safeInternalUrl(url: string): string {
+  const base = import.meta.env.BASE_URL || '/';
+  if (url.startsWith(base) && !url.startsWith('//')) return url;
+  if (url.startsWith('/') && !url.startsWith('//')) return url;
+  return base;
+}
+
 export async function notifyNewRequest(
   notice: NewRequestNotice,
 ): Promise<boolean> {
   if (notificationPermission() !== 'granted') return false;
+  notice = { ...notice, url: safeInternalUrl(notice.url) };
   const options: NotificationOptions = {
     body: notice.body,
     icon: `${import.meta.env.BASE_URL || '/'}icons/icon-192.png`,

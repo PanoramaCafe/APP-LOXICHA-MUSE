@@ -75,9 +75,11 @@ export function friendlyAuthError(error: unknown): string {
   if (m.includes('email not confirmed'))
     return 'Tu correo aún no está confirmado. Revisa tu bandeja de entrada y confirma tu cuenta; después vuelve a este enlace.';
   if (m.includes('user already registered') || m.includes('already been registered'))
-    return 'Ya existe una cuenta con ese correo. Inicia sesión en vez de registrarte.';
-  if (m.includes('password') && (m.includes('6') || m.includes('short') || m.includes('weak')))
-    return 'La contraseña debe tener al menos 6 caracteres.';
+    // Neutro a propósito (auditoría 30-dic-2026): no confirmar si el
+    // correo ya tiene cuenta (enumeración de correos registrados).
+    return 'Si ya tienes cuenta con ese correo, inicia sesión; si acabas de registrarte, revisa tu bandeja para confirmar tu correo.';
+  if (m.includes('password') && (m.includes('6') || m.includes('8') || m.includes('short') || m.includes('weak')))
+    return 'La contraseña debe tener al menos 8 caracteres.';
   if (m.includes('invalid email') || m.includes('unable to validate email'))
     return 'Escribe un correo electrónico válido.';
   if (m.includes('rate limit') || m.includes('too many'))
@@ -106,9 +108,14 @@ export async function signInWithEmail(email: string, password: string): Promise<
  * false si el proyecto exige confirmar el correo antes de entrar (no se
  * finge la sesión: la persona confirma y vuelve).
  */
+export const MIN_PASSWORD_LENGTH = 8;
+
 export async function signUpWithEmail(input: {
   email: string; password: string; displayName?: string;
 }): Promise<boolean> {
+  if (input.password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error('La contraseña debe tener al menos 8 caracteres.');
+  }
   const { data, error } = await requireClient().auth.signUp({
     email: input.email.trim().toLowerCase(),
     password: input.password,
@@ -122,5 +129,31 @@ export async function signUpWithEmail(input: {
 
 export async function signOut(): Promise<void> {
   const { error } = await requireClient().auth.signOut();
+  if (error) throw new Error(friendlyAuthError(error));
+}
+
+/**
+ * Recuperación de contraseña (auditoría 30-dic-2026: no existía y un
+ * dueño que la olvidara quedaba fuera). El mensaje de la UI es neutro:
+ * no revela si el correo tiene cuenta. El enlace llega a /recuperar,
+ * que debe estar en la lista de redirecciones permitidas de Supabase
+ * Auth (Authentication → URL Configuration); ver
+ * docs/AUDITORIA_SEGURIDAD_2026-12-30.md.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+  const base = import.meta.env.BASE_URL || '/';
+  const { error } = await requireClient().auth.resetPasswordForEmail(
+    email.trim().toLowerCase(),
+    { redirectTo: `${window.location.origin}${base}recuperar` },
+  );
+  if (error) throw new Error(friendlyAuthError(error));
+}
+
+/** Nueva contraseña con la sesión temporal del enlace de recuperación. */
+export async function updatePassword(password: string): Promise<void> {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error('La contraseña debe tener al menos 8 caracteres.');
+  }
+  const { error } = await requireClient().auth.updateUser({ password });
   if (error) throw new Error(friendlyAuthError(error));
 }

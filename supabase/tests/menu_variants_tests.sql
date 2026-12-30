@@ -194,7 +194,7 @@ begin
     jsonb_build_array(jsonb_build_object(
       'product_id', v_alitas, 'variant_id', v_7, 'quantity', 2,
       'price', 0.01, 'unit_price', 0.01)),
-    'clave-menu-variante-1');
+    'clave-publica-menu-variante-1');
   if (v_result ->> 'total')::numeric <> 250 then
     raise exception 'FALLO: total con variante no salió de la base: %', v_result;
   end if;
@@ -203,7 +203,7 @@ begin
     '9510000011', 'efectivo',
     jsonb_build_array(jsonb_build_object(
       'product_id', v_alitas, 'variant_id', v_7, 'quantity', 2)),
-    'clave-menu-variante-1');
+    'clave-publica-menu-variante-1');
   if not (v_replay ->> 'idempotent_replay')::boolean
      or v_replay ->> 'folio' <> v_result ->> 'folio' then
     raise exception 'FALLO: replay idempotente con variante incorrecto';
@@ -215,7 +215,7 @@ begin
       '9510000012', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_alitas, 'variant_id', v_10, 'quantity', 1)),
-      'clave-menu-variante-2');
+      'clave-publica-menu-variante-2');
     raise exception 'FALLO: variante no disponible fue aceptada';
   exception when others then
     if sqlerrm not like '%variante ya no está disponible%' then raise; end if;
@@ -226,7 +226,7 @@ begin
       '9510000013', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_alitas, 'quantity', 1)),
-      'clave-menu-variante-3');
+      'clave-publica-menu-variante-3');
     raise exception 'FALLO: producto con variantes sin variante fue aceptado';
   exception when others then
     if sqlerrm not like '%Elige una variante%' then raise; end if;
@@ -239,7 +239,7 @@ begin
         'product_id', v_alitas,
         'variant_id', 'c1000000-0000-4000-8000-0000000000b2',
         'quantity', 1)),
-      'clave-menu-variante-4');
+      'clave-publica-menu-variante-4');
     raise exception 'FALLO: variante de otra tienda fue aceptada';
   exception when others then
     if sqlerrm not like '%variante ya no está disponible%' then raise; end if;
@@ -250,7 +250,7 @@ begin
       '9510000015', 'efectivo',
       jsonb_build_array(jsonb_build_object(
         'product_id', v_pan, 'quantity', 1)),
-      'clave-menu-variante-5');
+      'clave-publica-menu-variante-5');
     raise exception 'FALLO: producto no disponible fue aceptado';
   exception when others then
     if sqlerrm not like '%ya no está disponible%' then raise; end if;
@@ -293,7 +293,7 @@ begin
     jsonb_build_array(jsonb_build_object(
       'product_id', v_alitas, 'variant_id', v_7, 'quantity', 1,
       'unit_price', 0.01)),
-    0, 'tarjeta', 'clave-menu-pos-1', null);
+    0, 'tarjeta', 'clave-publica-menu-pos-1', null);
   if (v_result ->> 'total')::numeric <> 125 then
     raise exception 'FALLO: total POS con variante incorrecto: %', v_result;
   end if;
@@ -309,7 +309,7 @@ begin
     perform public.confirm_sale(v_store, v_branch,
       jsonb_build_array(jsonb_build_object(
         'product_id', v_alitas, 'variant_id', v_10, 'quantity', 1)),
-      0, 'tarjeta', 'clave-menu-pos-2', null);
+      0, 'tarjeta', 'clave-publica-menu-pos-2', null);
     raise exception 'FALLO: POS vendió variante no disponible';
   exception when others then
     if sqlerrm not like '%no está disponible%' then raise; end if;
@@ -318,7 +318,7 @@ begin
     perform public.confirm_sale(v_store, v_branch,
       jsonb_build_array(jsonb_build_object(
         'product_id', v_alitas, 'quantity', 1)),
-      0, 'tarjeta', 'clave-menu-pos-3', null);
+      0, 'tarjeta', 'clave-publica-menu-pos-3', null);
     raise exception 'FALLO: POS vendió sin elegir variante';
   exception when others then
     if sqlerrm not like '%Elige una variante%' then raise; end if;
@@ -329,7 +329,7 @@ begin
         'product_id', v_alitas,
         'variant_id', 'c1000000-0000-4000-8000-0000000000b2',
         'quantity', 1)),
-      0, 'tarjeta', 'clave-menu-pos-4', null);
+      0, 'tarjeta', 'clave-publica-menu-pos-4', null);
     raise exception 'FALLO: POS vendió variante de otra tienda';
   exception when others then
     if sqlerrm not like '%no está disponible%' then raise; end if;
@@ -339,7 +339,7 @@ begin
     perform public.confirm_sale(v_store, v_branch,
       jsonb_build_array(jsonb_build_object(
         'product_id', v_cafe, 'quantity', 1)),
-      0, 'tarjeta', 'clave-menu-pos-5', null);
+      0, 'tarjeta', 'clave-publica-menu-pos-5', null);
     raise exception 'FALLO: POS vendió café sin variante';
   exception when others then
     if sqlerrm not like '%Elige una variante%' then raise; end if;

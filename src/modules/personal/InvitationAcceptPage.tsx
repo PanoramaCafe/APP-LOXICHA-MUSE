@@ -139,7 +139,7 @@ export function InvitationAcceptPage() {
                       autoComplete="email" placeholder="tu@correo.com" />
                   </label>
                   <label>Contraseña
-                    <input name="password" type="password" required minLength={6}
+                    <input name="password" type="password" required minLength={mode === 'register' ? 8 : undefined}
                       autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
                   </label>
                   <button className="primary" disabled={busy}>

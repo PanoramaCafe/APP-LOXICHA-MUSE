@@ -264,6 +264,14 @@ self.addEventListener('push', function (event) {
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
   var target = (event.notification.data && event.notification.data.url) || './';
+  // Seguridad: solo rutas del propio origen (nunca URL externa).
+  try {
+    var parsed = new URL(target, self.location.href);
+    target = parsed.origin === self.location.origin
+      ? parsed.href : self.registration.scope;
+  } catch (e) {
+    target = self.registration.scope;
+  }
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       .then(function (clients) {

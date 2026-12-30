@@ -1015,3 +1015,54 @@ desde cero (consulta de ACL reales, no solo lectura de SQL):
   rate limiting de borde ni captcha; push con app cerrada sigue sin
   servidor VAPID; seguridad **sin certificar** hasta verificar con
   cuentas reales tras aplicar 021+022+023.
+
+## Auditoría integral de seguridad por módulos (30-dic-2026, local)
+
+Informe completo: `docs/AUDITORIA_SEGURIDAD_2026-12-30.md`. Revisión de
+todos los módulos (BD/RLS, RPC públicas, frontend, auth/sesiones, datos
+sensibles, dependencias/build) con consultas de privilegios reales en
+Postgres embebido. Sin tocar el proyecto real, sin push.
+
+- **Alta cerrada en migración 026 sin aplicar**
+  (`20261230002600_auditoria_seguridad.sql`, idempotente, no destructiva,
+  RLS intacto; `install.sql` regenerado 001–026): la escritura directa
+  por API de personal con permiso podía falsificar totales/folio/código
+  de seguimiento, marcar operaciones pagadas sin pago, insertar pagos
+  sueltos, cerrar/borrar caja, falsificar `created_by` y cambiar slug o
+  desactivar la tienda. Guardas de escritura directa (las RPC
+  `security definer` no cambian); pagos solo por RPC.
+- **Media cerrada:** folio de registro de 12 hex (antes 8) + límite de
+  10 consultas/hora por correo/folio con hash sin PII (la RPC devuelve
+  `found=false`; aplicar migración y republicar en la misma sesión);
+  recuperación de contraseña nueva en `/recuperar` (falta permitir la
+  redirección en Supabase Auth); CSP + `no-referrer` en `index.html`;
+  lista blanca de esquemas en fotos (base + frontend).
+- **Baja cerrada:** anti-abuso público global por teléfono (9/15 min
+  entre canales/tiendas), guarda de suspensión en 7 tablas que faltaban,
+  estado de suscripción no consultable por anon ni por ajenos con
+  sesión, llaves de idempotencia públicas mínimas de 16, registro sin
+  enumeración de correos y contraseña mínima de 8 en registros nuevos,
+  auditoría en pagos/caja/membresías/permisos, pago de suscripción sin
+  cruce, push solo https, `.env*` fuera de Git, notificaciones solo a
+  rutas internas.
+- **Verificado bien:** RLS 72/72 tablas, superficie anon exacta y
+  congelada por prueba, vistas públicas sin costo/SKU/stock/clientes,
+  `security definer` con `search_path` fijo, FK compuestas anti-cruce,
+  superadmin sin datos internos ajenos, anti-escalación de membresías y
+  permisos, precios en servidor, invitaciones con token hasheado y
+  expiración, Storage privado con URLs firmadas, sin sinks XSS en
+  frontend, sin `service_role`/`sb_secret` en repo ni `dist/`, sin datos
+  de tarjeta.
+- **Verificación:** `npm test` 357/357 (9 nuevas de seguridad), lint 0,
+  build con `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` verde, SQL embebido
+  001–026 + 20 archivos de pruebas verdes (nuevo
+  `auditoria_seguridad_tests.sql` con ataques negativos),
+  `install.sql` desde cero verde y 026 reaplicada sin error.
+- **Riesgo que queda (credenciales/servidor, no código):** ajustes de
+  Supabase Auth (redirección de recuperación, contraseña mínima en
+  servidor, límites, captcha), rate limiting de borde por IP, servidor
+  push VAPID, cabeceras que GitHub Pages no da (`frame-ancestors`),
+  `npm audit` no corrido en este entorno (registro bloqueado),
+  retención de auditoría/historial y verificación con cuentas reales
+  tras aplicar la 026. Seguridad probada con pruebas negativas, **no
+  certificada**.

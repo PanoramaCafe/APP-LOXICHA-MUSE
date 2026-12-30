@@ -39,7 +39,7 @@ begin
     'Dental Prueba Perfil', 'odontologia', 'San Agustín Loxicha',
     'Barrio Santa María', 'Dueña Dental', '9512223355',
     'dental@perfil.test.mx', '', false, true,
-    'perfil-dental-1', '');
+    'perfil-dental-clave-1', '');
   select id into v_id from public.business_registration_requests
    where folio = v_submit ->> 'folio';
   perform set_config('app.current_user_id',
@@ -283,7 +283,7 @@ begin
     '9510000001', 'efectivo',
     jsonb_build_array(jsonb_build_object(
       'product_id', v_product, 'quantity', 1)),
-    'perfil-mixto-1', 'recoger', '', '', '');
+    'perfil-mixto-clave-1', 'recoger', '', '', '');
   if v_result ->> 'fulfillment_type' <> 'recoger' then
     raise exception 'FALLO: mixto con extra no pudo recibir pedido';
   end if;

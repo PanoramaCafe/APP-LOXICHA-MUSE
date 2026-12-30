@@ -189,7 +189,7 @@ export function RegistroNegocioPage() {
           <div className="form-grid plataforma-two">
             <label>Folio
               <input
-                value={statusFolio} placeholder="NEG-XXXXXXXX"
+                value={statusFolio} placeholder="NEG-XXXXXXXXXXXX"
                 autoComplete="off"
                 onChange={(e) => setStatusFolio(e.target.value)}
               />
