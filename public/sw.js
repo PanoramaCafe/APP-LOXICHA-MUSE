@@ -19,7 +19,7 @@
 'use strict';
 
 // Subir la versión en cada publicación que cambie el cascarón.
-var CACHE_VERSION = 'v1';
+var CACHE_VERSION = 'v2';
 var SHELL_CACHE = 'app-restaurante-cascaron-' + CACHE_VERSION;
 var ASSET_CACHE = 'app-restaurante-archivos-' + CACHE_VERSION;
 
@@ -41,9 +41,31 @@ self.addEventListener('install', function (event) {
     caches.open(SHELL_CACHE).then(function (cache) {
       // Cada archivo por separado: si falta uno (publicación parcial),
       // el resto sí queda guardado y la instalación no se cae.
-      return Promise.all(SHELL_FILES.map(function (file) {
+      var shell = Promise.all(SHELL_FILES.map(function (file) {
         return cache.add(file).catch(function () { /* opcional */ });
       }));
+      // Cascarón completo: los JS/CSS con huella que referencia el index
+      // (carga inicial dividida) también se guardan al instalar. Sin esto,
+      // abrir sin conexión tras la primera visita podía quedarse sin
+      // código que ejecutar, porque esa primera carga aún no pasaba por
+      // el service worker. Los módulos diferidos se guardan al abrirlos.
+      var assets = fetch('./index.html', { cache: 'no-cache' })
+        .then(function (response) { return response.text(); })
+        .then(function (html) {
+          var found = {};
+          var pattern = /(?:src|href)="([^"]*\/assets\/[^"]+\.(?:js|css))"/g;
+          var match;
+          while ((match = pattern.exec(html)) !== null) {
+            found[match[1]] = true;
+          }
+          return caches.open(ASSET_CACHE).then(function (assetCache) {
+            return Promise.all(Object.keys(found).map(function (file) {
+              return assetCache.add(file).catch(function () { /* opcional */ });
+            }));
+          });
+        })
+        .catch(function () { /* sin red al instalar: se guarda al navegar */ });
+      return Promise.all([shell, assets]);
     })
   );
   // Sin skipWaiting automático: la actualización la confirma la persona.

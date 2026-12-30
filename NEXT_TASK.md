@@ -995,3 +995,21 @@ aplicar**, sin push ni republicar en esta sesión.
    precios reales de planes, menú/precios confirmados de Panorama Café
    e integraciones una por una con credenciales del negocio
    (WhatsApp, impresora, CFDI, push) cuando existan las cuentas.
+
+## Puesta en producción (29-dic-2026, local sin aplicar/republicar)
+
+1. Agente principal: aplicar migración **023**
+   (`20261229002300_puesta_en_produccion.sql`, después de 021+022; no
+   toca datos) y verificar con cuentas reales: panel con
+   Alojamiento/Eventos visibles, alarma a reservación/boletos, cambio
+   de pestaña sin recarga completa.
+2. **Publicación cambió**: subir TODO `dist/` (raíz + `icons/` +
+   `assets/` completo) según `docs/PUBLICACION_Y_RENDIMIENTO.md`;
+   `404.html` = copia del `index.html` nuevo; no subir solo el HTML.
+   SW va en `CACHE_VERSION v2`.
+3. Entregar a Jordy `docs/LANZAMIENTO_PARA_JORDY.md` y la liga directa;
+   su prueba en teléfono con datos móviles manda sobre cualquier
+   verificación local.
+4. Pendientes que no cambian: precios reales de planes, horario/fotos/
+   entregas de Panorama Café, precios dudosos del menú, servidor VAPID
+   para push con app cerrada, validación piloto con negocio real.

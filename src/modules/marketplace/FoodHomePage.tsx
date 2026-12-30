@@ -16,10 +16,10 @@ import {
 } from './services';
 import { Icon } from '../../shared/icons';
 import { useSession } from '../../shared/auth';
-import { useFavorites } from '../cuenta-cliente';
+import { useFavorites } from '../cuenta-cliente/hooks';
 import {
   MarketSkeleton, ProductThumb, PromoCarousel, StoreCard,
-} from './Marketplace';
+} from './cards';
 import { iconForCategory } from '../../shared/categoryIcon';
 import { activeChoiceGroups } from '../../domain/choiceGroups';
 import { friendlyError, money } from './format';

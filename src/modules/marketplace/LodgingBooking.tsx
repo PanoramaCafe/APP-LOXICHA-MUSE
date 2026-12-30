@@ -443,7 +443,7 @@ export function LodgingBooking({ store, lodging, demo = false }: {
             className={`booking-card${unitId === option.unitId ? ' focused' : ''}`}>
             {unit?.imageUrl && (
               <img className="booking-photo" src={unit.imageUrl}
-                alt={option.unitName} loading="lazy" />
+                alt={option.unitName} loading="lazy" decoding="async" />
             )}
             <div className="booking-row">
               <span className="booking-title">{option.unitName}</span>

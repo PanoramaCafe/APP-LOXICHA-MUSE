@@ -18,7 +18,7 @@ export function LealtadPanel({ ctx }: { ctx: Ctx }) {
   return (
     <section><h1>Lealtad / Sellos</h1>
       <p className="muted">{ctx.source === 'supabase'
-        ? 'Tarjetas de sellos reales en Supabase (loyalty_cards). Las ventas POS también suman sellos por RPC cuando el cliente está identificado.'
+        ? 'Tarjetas de sellos de tus clientes. Las ventas en caja también suman sellos cuando el cliente está identificado.'
         : 'Tarjetas de sellos locales de demostración.'}</p>
       {canEdit && (
         <form className="card form inline" onSubmit={(e) => {
@@ -29,7 +29,7 @@ export function LealtadPanel({ ctx }: { ctx: Ctx }) {
             void ctx.runRemote(() => upsertLoyaltyCard({
               store_id: tenant.id, customer_id: customerId, stamps: 0,
               goal: Number(f.get('goal') || 10), rewards_redeemed: 0, is_active: true,
-            }), 'Tarjeta creada en Supabase.');
+            }), 'Tarjeta creada.');
             return;
           }
           if (ctx.mutate((d) => { d.loyaltyCards.unshift({ id: uid(), tenantId: tenant.id, customerId, stamps: 0, goal: Number(f.get('goal') || 10), rewardsRedeemed: 0, active: true }); audit(d, tenant.id, ctx.userId, 'lealtad.tarjeta_crear', customerId); }))
@@ -58,14 +58,14 @@ export function LealtadPanel({ ctx }: { ctx: Ctx }) {
                       id: card.id, store_id: tenant.id, customer_id: card.customerId,
                       stamps: card.stamps + 1, goal: card.goal,
                       rewards_redeemed: card.rewardsRedeemed, is_active: true,
-                    }), 'Sello agregado en Supabase.')
+                    }), 'Sello agregado.')
                   : ctx.mutate((d) => { const x = d.loyaltyCards.find((y) => y.id === card.id)!; x.stamps += 1; audit(d, tenant.id, ctx.userId, 'lealtad.sello', customer?.name ?? card.customerId); })}>Agregar sello</button>
                 <button disabled={!complete} onClick={() => ctx.runRemote
                   ? void ctx.runRemote(() => upsertLoyaltyCard({
                       id: card.id, store_id: tenant.id, customer_id: card.customerId,
                       stamps: 0, goal: card.goal,
                       rewards_redeemed: card.rewardsRedeemed + 1, is_active: true,
-                    }), 'Recompensa canjeada en Supabase; tarjeta reiniciada.')
+                    }), 'Recompensa canjeada; tarjeta reiniciada.')
                   : (ctx.mutate((d) => { const x = d.loyaltyCards.find((y) => y.id === card.id)!; x.stamps = 0; x.rewardsRedeemed += 1; audit(d, tenant.id, ctx.userId, 'lealtad.canje', customer?.name ?? card.customerId); }) && ctx.notify('Recompensa canjeada; tarjeta reiniciada.'))}>Canjear recompensa</button>
               </span>}
             </div>

@@ -148,7 +148,7 @@ export function EventosPanel({ ctx }: { ctx: Ctx }) {
           : transitionOperationRemote(op.id, to, note),
         to === 'cancelada'
           ? `${op.folio} cancelada; el cliente ve el motivo y la base revirtió cobro/caja si aplicaba.`
-          : `${op.folio}: ${eventBusinessLabel(to)} (Supabase).`,
+          : `${op.folio}: ${eventBusinessLabel(to)}.`,
       ).then((ok) => {
         if (ok) { setReasonFor(null); setReason(''); }
       });
@@ -220,7 +220,7 @@ export function EventosPanel({ ctx }: { ctx: Ctx }) {
           idempotencyKey: newIdempotencyKey('pago-bol'), kind,
         }),
         method === 'efectivo'
-          ? `${label} de ${money(amount, tenant.currency)} registrado en caja para ${op.folio} (Supabase).`
+          ? `${label} de ${money(amount, tenant.currency)} registrado en caja para ${op.folio}.`
           : `${label} de ${money(amount, tenant.currency)} registrado para ${op.folio}; sin movimiento de caja.`,
       );
       return;
@@ -244,7 +244,7 @@ export function EventosPanel({ ctx }: { ctx: Ctx }) {
       void ctx.runRemote(
         () => updateEventPrivateNote({
           orderId: order.id, privateNote: note }),
-        'Nota privada guardada. El cliente nunca la ve (Supabase).',
+        'Nota privada guardada. El cliente nunca la ve.',
       );
       return;
     }
@@ -893,7 +893,7 @@ function ManualSaleForm({ ctx, events, sessions, ticketTypes,
           paymentMethod: method, note: note.trim(),
           idempotencyKey: key,
         }),
-        'Venta en taquilla creada y aceptada (Supabase).',
+        'Venta en taquilla creada y aceptada.',
       ).then((ok) => { if (ok) onDone(); });
       return;
     }
@@ -1086,7 +1086,7 @@ function EventsConfig({ ctx, events, sessions, ticketTypes, canConfig,
           imageRef: eventForm.imageRef || null,
           available: eventForm.available, active: eventForm.active,
         }),
-        'Evento guardado (Supabase).',
+        'Evento guardado.',
       ).then((ok) => { if (ok) setEditingEvent(null); });
       return;
     }
@@ -1126,7 +1126,7 @@ function EventsConfig({ ctx, events, sessions, ticketTypes, canConfig,
       void ctx.runRemote(
         () => applyEventTemplate({
           storeId: tenant.id, branchId: ctx.branchId, templateId }),
-        `Plantilla ${label} aplicada: evento y boletos en $0/no disponibles, sin sesión (la fecha la pones tú) (Supabase).`,
+        `Plantilla ${label} aplicada: evento y boletos en $0/no disponibles, sin sesión (la fecha la pones tú).`,
       );
       return;
     }
@@ -1187,7 +1187,7 @@ function EventsConfig({ ctx, events, sessions, ticketTypes, canConfig,
           capacityTotal: Number(sessionForm.capacityTotal),
           available: sessionForm.available,
         }),
-        'Sesión guardada (Supabase).',
+        'Sesión guardada.',
       );
       return;
     }
@@ -1212,8 +1212,8 @@ function EventsConfig({ ctx, events, sessions, ticketTypes, canConfig,
           available: !session.available, active: session.active,
         }),
         session.available
-          ? 'Sesión marcada no disponible (Supabase).'
-          : 'Sesión marcada disponible (Supabase).',
+          ? 'Sesión marcada no disponible.'
+          : 'Sesión marcada disponible.',
       );
       return;
     }
@@ -1246,7 +1246,7 @@ function EventsConfig({ ctx, events, sessions, ticketTypes, canConfig,
           quotaPerSession: Number(typeForm.quotaPerSession),
           available: typeForm.available,
         }),
-        'Tipo de boleto guardado (Supabase).',
+        'Tipo de boleto guardado.',
       );
       return;
     }
@@ -1286,8 +1286,8 @@ function EventsConfig({ ctx, events, sessions, ticketTypes, canConfig,
           available, active: type.active, sortOrder: type.sortOrder,
         }),
         available
-          ? 'Precio guardado y boleto disponible (Supabase).'
-          : 'Precio en $0: boleto no disponible (Supabase).',
+          ? 'Precio guardado y boleto disponible.'
+          : 'Precio en $0: boleto no disponible.',
       );
       return;
     }
@@ -1623,7 +1623,7 @@ function RulesConfig({ ctx, events, sessions, ticketTypes, settings,
         await updateStore(tenant.id, {
           public_payment_methods: methods });
         return saveEventSettings({ storeId: tenant.id, ...values });
-      }, 'Reglas de eventos guardadas (Supabase).');
+      }, 'Reglas de eventos guardadas.');
       return;
     }
     const ok = ctx.mutate((d) => {

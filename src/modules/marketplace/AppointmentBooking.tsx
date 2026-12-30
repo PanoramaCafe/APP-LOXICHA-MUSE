@@ -585,7 +585,7 @@ export function AppointmentBooking({ store, agenda, demo,
                     setSlotTime(''); if (!demo) setSlotsLoading(true);
                   }}>
                   {option.imageUrl && (
-                    <img src={option.imageUrl} alt="" loading="lazy" />
+                    <img src={option.imageUrl} alt="" loading="lazy" decoding="async" />
                   )}
                   <strong>{option.name}</strong>
                   {option.description && <small>{option.description}</small>}

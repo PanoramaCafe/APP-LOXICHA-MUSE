@@ -7,7 +7,11 @@ import {
   type MarketCategory, type MarketProduct,
 } from '../src/infrastructure/marketplace';
 import type { Category, DB, Product } from '../src/domain/types';
-import marketplaceTsx from '../src/modules/marketplace/Marketplace.tsx?raw';
+import marketplacePageTsx from '../src/modules/marketplace/Marketplace.tsx?raw';
+import marketplaceCardsTsx from '../src/modules/marketplace/cards.tsx?raw';
+// Las tarjetas compartidas viven en cards.tsx (rendimiento: la primera
+// pantalla no arrastra todo Marketplace.tsx).
+const marketplaceTsx = marketplacePageTsx + marketplaceCardsTsx;
 import { readFileSync } from 'node:fs';
 const marketplaceCss = readFileSync(
   new URL('../src/modules/marketplace/Marketplace.css', import.meta.url),

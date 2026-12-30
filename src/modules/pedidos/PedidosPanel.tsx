@@ -204,7 +204,7 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
           choices: buildChoicesPayload(i.choiceSelections),
           note: i.note ?? '',
         })),
-      }), 'Pedido creado en Supabase (solicitado). Acéptalo para enviarlo a cocina.')
+      }), 'Pedido creado (solicitado). Acéptalo para enviarlo a cocina.')
         .then((ok) => { if (ok) setCart([]); });
       return;
     }
@@ -317,7 +317,7 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
           : transitionOperationRemote(op.id, to, note),
         to === 'cancelada'
           ? `${op.folio} cancelado; el cliente ve el motivo y la base revirtió cobro/caja si aplicaba.`
-          : `${op.folio}: ${businessStatusLabel(to, op.fulfillmentType)} (Supabase).`,
+          : `${op.folio}: ${businessStatusLabel(to, op.fulfillmentType)}.`,
       ).then((ok) => { if (ok) { setPendingReason(null); setReason(''); } });
       return;
     }
@@ -360,7 +360,7 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
           userId: ctx.userId, method,
         }),
         method === 'efectivo'
-          ? `${op.folio} cobrado en efectivo y registrado en caja (Supabase).`
+          ? `${op.folio} cobrado en efectivo y registrado en caja.`
           : `${op.folio} marcado cobrado (${PAY_METHOD_LABEL[method]}); sin movimiento de caja.`,
       );
       return;
@@ -619,7 +619,7 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
           {op.paymentStatus === 'pagada' && (
             <button type="button" disabled={!ctx.canDo('operaciones.editar')}
               onClick={() => ctx.runRemote
-                ? void ctx.runRemote(() => refundOperationRemote(op.id), `${op.folio} marcado reembolsado en Supabase.`)
+                ? void ctx.runRemote(() => refundOperationRemote(op.id), `${op.folio} marcado reembolsado.`)
                 : act((d) => {
                   const i = d.operations.findIndex((o) => o.id === op.id);
                   d.operations[i] = refundOperation(d.operations[i], ctx.userId);
@@ -916,7 +916,7 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
                       {p.available ? '' : ' (no disponible)'}</span>
                     <span className="row">
                       {ctx.canDo('productos.editar') && <button onClick={() => ctx.runRemote
-                        ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_available: !p.available }), 'Disponibilidad actualizada en Supabase.')
+                        ? void ctx.runRemote(() => upsertProduct({ id: p.id, store_id: tenant.id, name: p.name, is_available: !p.available }), 'Disponibilidad actualizada.')
                         : ctx.mutate((d) => { const x = d.products.find((y) => y.id === p.id)!; x.available = !x.available; })}>{p.available ? 'Marcar no disponible' : 'Marcar disponible'}</button>}
                       {variants.length === 0 && (
                         <button disabled={!p.available || !ctx.canDo('operaciones.editar')}

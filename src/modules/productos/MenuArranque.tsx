@@ -31,7 +31,7 @@ function PreviewRow({ product, categoryName }: {
       </span>
       <span className="arranque-preview-thumb" aria-hidden="true">
         {image
-          ? <img src={image} alt="" loading="lazy" />
+          ? <img src={image} alt="" loading="lazy" decoding="async" />
           : <Icon name={iconForCategory(categoryName)} size={26} />}
       </span>
     </li>
@@ -241,13 +241,13 @@ export function MenuArranque({
         <div className="arranque-phone">
           <div className="arranque-preview-cover" aria-hidden="true">
             {cover
-              ? <img src={cover} alt="" />
+              ? <img src={cover} alt="" loading="lazy" decoding="async" />
               : <Icon name={iconForSector(tenant.sector)} size={44} />}
           </div>
           <div className="arranque-preview-identity">
             <span className="arranque-preview-logo" aria-hidden="true">
               {logo
-                ? <img src={logo} alt="" />
+                ? <img src={logo} alt="" loading="lazy" decoding="async" />
                 : <Icon name={iconForSector(tenant.sector)} size={22} />}
             </span>
             <span>

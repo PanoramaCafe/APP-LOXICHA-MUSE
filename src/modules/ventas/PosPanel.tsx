@@ -138,7 +138,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
             userId: ctx.userId, createdAt: nowISO(), folio: r.folio,
           });
           setCart([]); setDiscount(0);
-          ctx.notify(`Venta ${r.folio} confirmada en Supabase (RPC confirm_sale); inventario descontado por la base.`);
+          ctx.notify(`Venta ${r.folio} confirmada; inventario descontado.`);
         }
       })();
       return;
@@ -411,7 +411,7 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
           {s.status === 'confirmada' && ctx.canDo('ventas.cancelar') && <button className="danger" onClick={() => {
             if (!window.confirm(`¿Cancelar la venta ${s.folio} por ${money(s.total, tenant.currency)}? Se revertirá el inventario y el pago.`)) return;
             if (ctx.runRemote) {
-              void ctx.runRemote(() => cancelOperationRemote(s.id, 'Cancelación desde POS'), `Venta ${s.folio} cancelada en Supabase; la base revirtió inventario, pago y caja.`);
+              void ctx.runRemote(() => cancelOperationRemote(s.id, 'Cancelación desde POS'), `Venta ${s.folio} cancelada; se revirtió inventario, pago y caja.`);
             } else if (ctx.mutate((d) => { cancelSale(d, tenant.id, s.id, ctx.userId); })) {
               ctx.notify(`Venta ${s.folio} cancelada; inventario revertido.`);
             }

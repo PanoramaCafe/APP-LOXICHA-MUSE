@@ -240,3 +240,16 @@ Detalle: `docs/ALOJAMIENTO_EVENTOS.md`.
   ampliación. Precios semilla provisionales sin validar con negocios
   reales; soporte con acceso trazado e incidencias siguen faltando.
   Detalle: `docs/PLANES_LIMITES_COBROS.md`.
+
+## Puesta en producción (29-dic-2026, local sin aplicar)
+
+- Auditoría integral A–H: recorridos críticos revisados en código y
+  pruebas; corregidos Alojamiento/Eventos inalcanzables en panel real,
+  recarga completa al cambiar de pestaña, consultas sin paginar con
+  corte silencioso, errores técnicos visibles y favicon de plantilla.
+- Rendimiento móvil medido: primera pantalla −54 %/−49 % gzip con
+  división por ruta/módulo (detalle y publicación nueva en
+  `docs/PUBLICACION_Y_RENDIMIENTO.md`). Migración 023 de mínimo
+  privilegio + índices, sin aplicar; superficie anon congelada por
+  prueba SQL. Guía de lanzamiento para Jordy en
+  `docs/LANZAMIENTO_PARA_JORDY.md`.

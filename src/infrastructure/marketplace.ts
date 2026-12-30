@@ -1703,6 +1703,56 @@ async function resolveCategoryImages(
   }));
 }
 
+/**
+ * Junta páginas hasta agotar: PostgREST corta en 1000 filas por respuesta
+ * SIN avisar, así que una consulta sin paginar desaparece productos en
+ * silencio cuando la plataforma crece. Aquí se pide página por página
+ * (solo hay peticiones extra si de verdad hay más de una página).
+ */
+export async function collectPages<T>(
+  fetchPage: (from: number, to: number) => Promise<T[]>,
+  pageSize = 1000,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const page = await fetchPage(from, from + pageSize - 1);
+    all.push(...page);
+    if (page.length < pageSize) return all;
+  }
+}
+
+interface ViewQueryResult { data: Row[] | null; error: unknown }
+
+/**
+ * Lee una vista pública completa (paginada), opcionalmente acotada a
+ * ciertas tiendas. Devuelve el error en vez de lanzarlo para conservar el
+ * comportamiento «sin migración X, esa parte llega vacía».
+ */
+async function fetchViewRows(
+  view: string,
+  options: { storeIds?: string[]; orderBy?: string[] } = {},
+): Promise<{ rows: Row[]; error: unknown }> {
+  const client = requireClient();
+  if (options.storeIds && options.storeIds.length === 0) {
+    return { rows: [], error: null };
+  }
+  let firstError: unknown = null;
+  const rows = await collectPages<Row>(async (from, to) => {
+    let query = client.from(view).select('*');
+    if (options.storeIds) query = query.in('store_id', options.storeIds);
+    for (const column of options.orderBy ?? []) {
+      query = query.order(column);
+    }
+    const result = await query.range(from, to) as unknown as ViewQueryResult;
+    if (result.error) {
+      firstError = result.error;
+      return [];
+    }
+    return result.data ?? [];
+  });
+  return { rows, error: firstError };
+}
+
 export async function fetchMarketStores(): Promise<MarketStore[]> {
   const { data, error } = await requireClient()
     .from('marketplace_stores')
@@ -1749,18 +1799,24 @@ export function storePromotions(
  * base (sin costos, stock, SKU ni datos internos) y sin migración nueva.
  */
 export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
-  const client = requireClient();
-  const [stores, products, categories, variants, extras,
+  // Primero las tiendas (consulta chica) y después SOLO el catálogo de las
+  // de comida: en datos móviles no se descarga el catálogo de todos los
+  // giros para mostrar la primera pantalla. Todo paginado (sin corte
+  // silencioso en 1000 filas).
+  const stores = await fetchMarketStores();
+  const foodStoreIds = stores
+    .filter((store) => isFoodSector(store.sector))
+    .map((store) => store.id);
+  const [products, categories, variants, extras,
     choiceGroups, choiceOptions, choiceLimits, promotions] = await Promise.all([
-    fetchMarketStores(),
-    client.from('marketplace_products').select('*').order('name'),
-    client.from('marketplace_categories').select('*').order('sort_order').order('name'),
-    client.from('marketplace_product_variants').select('*').order('sort_order'),
-    client.from('marketplace_product_extras').select('*').order('sort_order'),
-    client.from('marketplace_product_choice_groups').select('*').order('sort_order'),
-    client.from('marketplace_product_choice_options').select('*').order('sort_order'),
-    client.from('marketplace_product_choice_variant_limits').select('*'),
-    client.from('marketplace_promotions').select('*').order('name'),
+    fetchViewRows('marketplace_products', { storeIds: foodStoreIds, orderBy: ['name'] }),
+    fetchViewRows('marketplace_categories', { storeIds: foodStoreIds, orderBy: ['sort_order', 'name'] }),
+    fetchViewRows('marketplace_product_variants', { storeIds: foodStoreIds, orderBy: ['sort_order'] }),
+    fetchViewRows('marketplace_product_extras', { storeIds: foodStoreIds, orderBy: ['sort_order'] }),
+    fetchViewRows('marketplace_product_choice_groups', { storeIds: foodStoreIds, orderBy: ['sort_order'] }),
+    fetchViewRows('marketplace_product_choice_options', { storeIds: foodStoreIds, orderBy: ['sort_order'] }),
+    fetchViewRows('marketplace_product_choice_variant_limits', { storeIds: foodStoreIds }),
+    fetchViewRows('marketplace_promotions', { storeIds: foodStoreIds, orderBy: ['name'] }),
   ]);
   if (products.error) throw products.error;
   if (categories.error) throw categories.error;
@@ -1768,30 +1824,30 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
   // catálogo sin variantes (nada se inventa) hasta que el servidor la tenga.
   const marketVariants = variants.error
     ? []
-    : (variants.data ?? []).map((row) => mapMarketVariant(row as Row));
+    : variants.rows.map((row) => mapMarketVariant(row as Row));
   // Sin la migración 012 la vista de extras aún no existe: sin extras.
   const marketExtras = extras.error
     ? []
-    : (extras.data ?? []).map((row) => mapMarketExtra(row as Row));
+    : extras.rows.map((row) => mapMarketExtra(row as Row));
   // Sin la migración 013 las vistas de elecciones aún no existen.
   const marketChoices: MarketChoiceRows = choiceGroups.error
       || choiceOptions.error || choiceLimits.error
     ? emptyChoiceRows()
     : {
-      groups: (choiceGroups.data ?? []) as Row[],
-      options: (choiceOptions.data ?? []) as Row[],
-      limits: (choiceLimits.data ?? []) as Row[],
+      groups: choiceGroups.rows,
+      options: choiceOptions.rows,
+      limits: choiceLimits.rows,
     };
   const marketProducts = await resolveProductImages(
     attachChoiceGroups(attachExtras(attachVariants(
-      (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
+      products.rows.map((row) => mapMarketProduct(row as Row)),
       marketVariants), marketExtras), marketChoices));
   return {
     stores,
     foodProducts: buildFoodProducts(
       stores,
       marketProducts,
-      (categories.data ?? []).map((row) => {
+      categories.rows.map((row) => {
         const r = row as Row;
         return { id: str(r.id), storeId: str(r.store_id), name: str(r.name), sortOrder: num(r.sort_order), imageUrl: strOrNull(r.image_url) };
       }),
@@ -1800,7 +1856,7 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
     promotions: promotions.error
       ? []
       : storePromotions(stores,
-        (promotions.data ?? []).map((row) => mapMarketPromotion(row as Row))),
+        promotions.rows.map((row) => mapMarketPromotion(row as Row))),
   };
 }
 
@@ -1813,27 +1869,26 @@ export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
 export async function fetchMarketSearchItems(
   stores?: MarketStore[],
 ): Promise<MarketSearchItem[]> {
-  const client = requireClient();
   const [storeRows, products, categories, variants,
     services, lodgingUnits, events] = await Promise.all([
     stores ? Promise.resolve(stores) : fetchMarketStores(),
-    client.from('marketplace_products').select('*').order('name'),
-    client.from('marketplace_categories').select('*').order('name'),
-    client.from('marketplace_product_variants').select('*').order('sort_order'),
-    client.from('marketplace_appointment_services').select('*').order('name'),
-    client.from('marketplace_lodging_units').select('*').order('name'),
-    client.from('marketplace_events').select('*').order('name'),
+    fetchViewRows('marketplace_products', { orderBy: ['name'] }),
+    fetchViewRows('marketplace_categories', { orderBy: ['name'] }),
+    fetchViewRows('marketplace_product_variants', { orderBy: ['sort_order'] }),
+    fetchViewRows('marketplace_appointment_services', { orderBy: ['name'] }),
+    fetchViewRows('marketplace_lodging_units', { orderBy: ['name'] }),
+    fetchViewRows('marketplace_events', { orderBy: ['name'] }),
   ]);
   if (products.error) throw products.error;
   if (categories.error) throw categories.error;
   const marketProducts = attachVariants(
-    (products.data ?? []).map((row) => mapMarketProduct(row as Row)),
+    products.rows.map((row) => mapMarketProduct(row as Row)),
     variants.error
-      ? [] : (variants.data ?? []).map((row) => mapMarketVariant(row as Row)));
+      ? [] : variants.rows.map((row) => mapMarketVariant(row as Row)));
   return buildMarketSearchItems({
     stores: storeRows,
     products: marketProducts,
-    categories: (categories.data ?? []).map((row) => {
+    categories: categories.rows.map((row) => {
       const r = row as Row;
       return {
         id: str(r.id), storeId: str(r.store_id), name: str(r.name),
@@ -1841,12 +1896,12 @@ export async function fetchMarketSearchItems(
       };
     }),
     services: services.error ? [] : mapMarketAgenda({
-      services: (services.data ?? []) as Row[], professionals: [],
+      services: services.rows, professionals: [],
     }).services,
     lodgingUnits: lodgingUnits.error
-      ? [] : mapMarketLodging((lodgingUnits.data ?? []) as Row[]).units,
+      ? [] : mapMarketLodging(lodgingUnits.rows).units,
     events: events.error ? [] : mapMarketEvents({
-      events: (events.data ?? []) as Row[], sessions: [],
+      events: events.rows, sessions: [],
       ticketTypes: [], sessionTickets: [],
     }).events,
   });

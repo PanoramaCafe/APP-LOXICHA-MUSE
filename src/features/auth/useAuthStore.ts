@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../../lib/supabase";
+import { friendlyAuthError } from "../../shared/auth";
+import { friendlyError, SESSION_EXPIRED_MESSAGE } from "../../shared/friendlyError";
 
 export type StoreRole = "owner" | "staff" | "admin";
 
@@ -36,6 +38,7 @@ export function useAuthStore(): UseAuthStoreReturn {
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const intentionalSignOut = useRef(false);
 
   useEffect(() => {
     let mounted = true;
@@ -46,7 +49,7 @@ export function useAuthStore(): UseAuthStoreReturn {
 
       if (!mounted) return;
 
-      if (error) setError(error.message);
+      if (error) setError(friendlyError(error, SESSION_EXPIRED_MESSAGE));
       setSession(data.session);
       setLoading(false);
     }
@@ -56,8 +59,21 @@ export function useAuthStore(): UseAuthStoreReturn {
     if (!supabase) return () => { mounted = false; };
 
     const { data: { subscription } } =
-      supabase.auth.onAuthStateChange((_event, newSession) => {
-        if (mounted) setSession(newSession);
+      supabase.auth.onAuthStateChange((event, newSession) => {
+        if (!mounted) return;
+        // Sesión vencida/cerrada: se explica en español en el login, en
+        // vez de regresar a la pantalla de acceso sin decir por qué.
+        if (event === "SIGNED_OUT") {
+          setSession((current) => {
+            if (current && !intentionalSignOut.current) {
+              setError(SESSION_EXPIRED_MESSAGE);
+            }
+            intentionalSignOut.current = false;
+            return null;
+          });
+          return;
+        }
+        setSession(newSession);
       });
 
     return () => {
@@ -75,7 +91,8 @@ export function useAuthStore(): UseAuthStoreReturn {
       setActiveStoreIdState(null);
       setError(null);
 
-      if (!session?.user || !supabase) return;
+      const userId = session?.user?.id;
+      if (!userId || !supabase) return;
 
       setLoading(true);
 
@@ -92,12 +109,12 @@ export function useAuthStore(): UseAuthStoreReturn {
             sector
           )
         `)
-        .eq("user_id", session.user.id);
+        .eq("user_id", userId);
 
       if (cancelled) return;
 
       if (membershipError) {
-        setError(membershipError.message);
+        setError(friendlyError(membershipError, 'No se pudo comprobar tu acceso al negocio. Revisa tu conexión e inténtalo de nuevo.'));
         setLoading(false);
         return;
       }
@@ -126,7 +143,7 @@ export function useAuthStore(): UseAuthStoreReturn {
       if (cancelled) return;
 
       if (adminError) {
-        setError(adminError.message);
+        setError(friendlyError(adminError, 'No se pudo comprobar tu acceso. Inténtalo de nuevo.'));
       } else {
         setIsPlatformAdmin(adminResult === true);
       }
@@ -140,7 +157,7 @@ export function useAuthStore(): UseAuthStoreReturn {
     return () => {
       cancelled = true;
     };
-  }, [session?.user.id]);
+  }, [session?.user?.id]);
 
   const setActiveStoreId = useCallback((storeId: string) => {
     setActiveStoreIdState((current) =>
@@ -157,7 +174,7 @@ export function useAuthStore(): UseAuthStoreReturn {
   const signIn = useCallback(async (email: string, password: string) => {
     setError(null);
     if (!supabase) {
-      const msg = "Supabase no está configurado en este entorno (faltan VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY). Usa el modo demo local.";
+      const msg = "El acceso de negocios aún no está activado en este entorno. Puedes ver la demostración local.";
       setError(msg);
       throw new Error(msg);
     }
@@ -168,18 +185,21 @@ export function useAuthStore(): UseAuthStoreReturn {
     });
 
     if (error) {
-      setError(error.message);
-      throw error;
+      const friendly = friendlyAuthError(error);
+      setError(friendly);
+      throw new Error(friendly);
     }
   }, []);
 
   const signOut = useCallback(async () => {
     if (!supabase) return;
+    intentionalSignOut.current = true;
     const { error } = await supabase.auth.signOut();
 
     if (error) {
-      setError(error.message);
-      throw error;
+      const friendly = friendlyAuthError(error);
+      setError(friendly);
+      throw new Error(friendly);
     }
   }, []);
 

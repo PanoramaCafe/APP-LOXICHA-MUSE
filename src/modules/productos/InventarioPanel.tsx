@@ -41,7 +41,7 @@ export function InventarioPanel({ ctx }: { ctx: Ctx }) {
               storeId: tenant.id, branchId: ctx.branchId,
               productId: String(f.get('productId')), quantityDelta: delta,
               reason: `${type}: ${String(f.get('reason') || type)}`,
-            }), 'Movimiento registrado en Supabase (RPC adjust_inventory).')
+            }), 'Movimiento registrado.')
               .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
             return;
           }

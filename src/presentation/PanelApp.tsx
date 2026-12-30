@@ -17,13 +17,19 @@ import {
   supabasePanelRepository, type StorePanelData,
 } from '../infrastructure/supabaseRepository';
 import { PANEL_MODULES, panelModuleById } from '../modules/registry';
-import {
-  ConfiguracionPanel, SubscriptionBanner,
-} from '../modules/configuracion';
-import { PedidosAlarm } from '../modules/pedidos';
+import { SubscriptionBanner } from '../modules/configuracion/SubscriptionBanner';
+import { PedidosAlarm } from '../modules/pedidos/PedidosAlarm';
+import { lazyScreen } from '../shared/lazy';
+
+// Solo se descarga si el establecimiento aún no tiene sucursal.
+const ConfiguracionPanel = lazyScreen(
+  () => import('../modules/configuracion/ConfiguracionPanel')
+    .then((m) => ({ default: m.ConfiguracionPanel })),
+  'Cargando configuración…');
 import { nowISO, uid } from '../domain/types';
 import { moduleLabel, moduleShortLabel, type PanelContext, type PanelModuleDef, type PanelTabKey } from '../shared/panel';
 import { Icon } from '../shared/icons';
+import { friendlyError } from '../shared/friendlyError';
 import './styles.css';
 
 export type { PanelTabKey };
@@ -49,6 +55,15 @@ interface PanelAppProps {
   focusOperationId?: string | null;
   /** Navegación del layout que lo embebe (panel real): accesos del resumen. */
   onNavigateTab?: (tab: PanelTabKey) => void;
+  /**
+   * Pestaña controlada por el layout real. Antes el layout remontaba todo
+   * el panel en cada cambio de pestaña (key con la pestaña), lo que
+   * recargaba TODOS los datos del negocio en datos móviles. Ahora cambiar
+   * de módulo no recarga datos; solo `reloadSignal` fuerza recarga.
+   */
+  activeTab?: PanelTabKey;
+  /** Al aumentar, recarga los datos reales sin remontar (alarma). */
+  reloadSignal?: number;
 }
 
 /**
@@ -62,7 +77,7 @@ export default function PanelApp({
   initialTab = 'dashboard', embedded = false, storeName, userRole,
   storeId, userId: remoteUserId, userEmail = '', isPlatformAdmin = false,
   forceDemo = false, hideNav = false, focusOperationId = null,
-  onNavigateTab,
+  onNavigateTab, activeTab: controlledTab, reloadSignal = 0,
 }: PanelAppProps) {
   const source = selectPanelDataSource({
     supabaseConfigured: isSupabaseConfigured,
@@ -78,7 +93,12 @@ export default function PanelApp({
   const [demoUserId, setDemoUserId] = useState(userRole === 'staff' ? 'u-staff' : userRole === 'admin' ? 'u-admin' : 'u-owner');
   const [tenantId, setTenantId] = useState('tenant-panorama-demo');
   const [branchId, setBranchId] = useState('');
-  const [tab, setTab] = useState<PanelTabKey>(initialTab);
+  const [ownTab, setOwnTab] = useState<PanelTabKey>(initialTab);
+  const tab = controlledTab ?? ownTab;
+  const setTab = (next: PanelTabKey) => {
+    setOwnTab(next);
+    onNavigateTab?.(next);
+  };
   const [toast, setToast] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
   const [demoFocusOperationId, setDemoFocusOperationId] =
@@ -100,7 +120,7 @@ export default function PanelApp({
           ? current
           : (data.branches.find((b) => b.is_active)?.id ?? data.branches[0]?.id ?? ''));
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'No se pudieron cargar los datos de Supabase.');
+      setLoadError(friendlyError(e, 'No se pudieron cargar los datos de tu negocio. Revisa tu conexión e inténtalo de nuevo.'));
     } finally {
       setLoading(false);
     }
@@ -119,7 +139,7 @@ export default function PanelApp({
           ?? data.branches[0]?.id ?? '');
       } catch (e) {
         if (!cancelled) {
-          setLoadError(e instanceof Error ? e.message : 'No se pudieron cargar los datos de Supabase.');
+          setLoadError(friendlyError(e, 'No se pudieron cargar los datos de tu negocio. Revisa tu conexión e inténtalo de nuevo.'));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -127,6 +147,16 @@ export default function PanelApp({
     })();
     return () => { cancelled = true; };
   }, [isRemote, storeId]);
+
+  // Recarga pedida por el layout (p. ej. al abrir un pedido desde la
+  // alarma) sin remontar el panel ni perder la pestaña actual.
+  useEffect(() => {
+    if (!reloadSignal || !isRemote || !storeId) return;
+    // Señal externa del layout (alarma): sincronizar datos es el efecto.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadSignal]);
 
   const db = useMemo<DB | null>(() => {
     if (!isRemote) return demoDb;
@@ -145,7 +175,7 @@ export default function PanelApp({
       if (successMsg) notify(successMsg);
       return true;
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'La operación fue rechazada por la base de datos.');
+      notify(friendlyError(e, 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo; no se guardó nada a medias.'));
       return false;
     }
   };
@@ -187,15 +217,15 @@ export default function PanelApp({
 
   const mutate = (fn: (draft: DB) => void): boolean => {
     if (isRemote) {
-      // Salvaguarda: ninguna escritura local debe fingir guardar en Supabase.
-      notify('Esta acción aún no está cableada a Supabase; no se guardó nada.');
+      // Salvaguarda: ninguna escritura local debe fingir guardar.
+      notify('Esta acción todavía no está disponible para tu negocio; no se guardó nada.');
       return false;
     }
     try {
       const draft = structuredClone(demoDb);
       fn(draft);
       repo.save(draft); setDemoDb(draft); return true;
-    } catch (e) { notify(e instanceof Error ? e.message : 'Error inesperado.'); return false; }
+    } catch (e) { notify(friendlyError(e)); return false; }
   };
   const canDo = (p: Permission) => (tenant ? can(user, membership, p) : false);
   const moduleOn = (key: string) => !!db.tenantModules.find((m) => m.tenantId === tenant?.id && m.moduleKey === key && m.activated);
@@ -462,6 +492,15 @@ function ModuleGuard({ def, moduleOn, canDo, children }: {
       )}
     </section>
   );
-  if (!canDo(def.permission)) return <section className="card"><h2>Sin permiso</h2><p>Tu rol/perfil no incluye <code>{def.permission}</code>. Denegación por defecto.</p></section>;
+  if (!canDo(def.permission)) return (
+    <section className="card" role="alert">
+      <h2>{def.label}: sin permiso</h2>
+      <p>
+        Tu cuenta no tiene acceso a esta parte del negocio. Si lo
+        necesitas para tu trabajo, pide a la persona propietaria que
+        revise tus permisos en Personal.
+      </p>
+    </section>
+  );
   return <>{children}</>;
 }

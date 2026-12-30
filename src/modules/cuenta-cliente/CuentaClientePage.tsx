@@ -65,7 +65,7 @@ function DemoAccount() {
       <section className="card">
         <h1>Mi cuenta <span className="badge">Demostración</span></h1>
         <p className="muted">
-          Este entorno no está conectado a Supabase, así que no hay cuentas
+          Este entorno no está conectado, así que no hay cuentas
           reales aquí. Tus favoritos de ejemplo se guardan solo en este
           navegador; el historial y el seguimiento reales aparecen cuando la
           app está conectada y envías pedidos con tu sesión iniciada.

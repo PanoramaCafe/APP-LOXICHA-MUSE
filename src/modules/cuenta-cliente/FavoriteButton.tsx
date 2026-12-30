@@ -3,6 +3,7 @@
 // a crearla; en demo guarda favoritos locales etiquetados.
 import { useState } from 'react';
 import type { FavoritesState } from './hooks';
+import './cuenta.css';
 
 export function FavoriteButton({ storeId, storeName, storeSlug, favorites, onNeedsLogin }: {
   storeId: string;

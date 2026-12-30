@@ -68,7 +68,7 @@ export function InvitationAcceptPage() {
           <>
             <p className="notice" role="note">
               <Icon name="alerta" /> Demostración: este entorno no está
-              conectado a Supabase, así que aquí no se puede aceptar ninguna
+              conectado, así que aquí no se puede aceptar ninguna
               invitación real. Abre el enlace en la app conectada de tu negocio.
             </p>
             <p><Link to="/marketplace">Ver tiendas abiertas</Link></p>

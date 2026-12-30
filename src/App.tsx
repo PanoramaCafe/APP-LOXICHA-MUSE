@@ -9,20 +9,65 @@ import {
 
 import { useAuthStore } from "./features/auth/useAuthStore";
 import { StoreRouteGuard } from "./features/auth/StoreRouteGuard";
-import { DashboardLayout } from "./features/store-tablet/DashboardLayout";
-import PanelApp from "./presentation/PanelApp";
-import { FoodHomePage, MarketplacePage, MarketplaceStorePage } from "./modules/marketplace";
-import { CuentaClientePage } from "./modules/cuenta-cliente";
-import { InvitationAcceptPage } from "./modules/personal";
-import {
-  RegistroNegocioPage, SoyNegocioPage, SuperadminPage,
-} from "./modules/plataforma";
+import { FoodHomePage } from "./modules/marketplace/FoodHomePage";
 import { PwaBanner } from "./modules/pwa";
+import { lazyScreen } from "./shared/lazy";
 import "./App.css";
+
+// Rendimiento móvil: la primera pantalla (comida) carga de inmediato;
+// tienda, cuenta, registro, superadministrador y panel se descargan al
+// abrirlos (archivos con huella junto al HTML, guardados por la PWA).
+// Ver docs/PUBLICACION_Y_RENDIMIENTO.md.
+const MarketplacePage = lazyScreen(
+  () => import("./modules/marketplace/Marketplace")
+    .then((m) => ({ default: m.MarketplacePage })),
+  "Cargando tiendas…",
+);
+const MarketplaceStorePage = lazyScreen(
+  () => import("./modules/marketplace/Marketplace")
+    .then((m) => ({ default: m.MarketplaceStorePage })),
+  "Cargando tienda…",
+);
+const CuentaClientePage = lazyScreen(
+  () => import("./modules/cuenta-cliente/CuentaClientePage")
+    .then((m) => ({ default: m.CuentaClientePage })),
+  "Cargando tu cuenta…",
+);
+const InvitationAcceptPage = lazyScreen(
+  () => import("./modules/personal/InvitationAcceptPage")
+    .then((m) => ({ default: m.InvitationAcceptPage })),
+  "Cargando invitación…",
+);
+const RegistroNegocioPage = lazyScreen(
+  () => import("./modules/plataforma/RegistroNegocioPage")
+    .then((m) => ({ default: m.RegistroNegocioPage })),
+  "Cargando registro…",
+);
+const SoyNegocioPage = lazyScreen(
+  () => import("./modules/plataforma/SoyNegocioPage")
+    .then((m) => ({ default: m.SoyNegocioPage })),
+  "Cargando acceso de negocio…",
+);
+const SuperadminPage = lazyScreen(
+  () => import("./modules/plataforma/SuperadminPage")
+    .then((m) => ({ default: m.SuperadminPage })),
+  "Cargando administración…",
+);
+const DashboardLayout = lazyScreen(
+  () => import("./features/store-tablet/DashboardLayout")
+    .then((m) => ({ default: m.DashboardLayout })),
+  "Cargando tu negocio…",
+);
+const PanelAppDemo = lazyScreen(
+  () => import("./presentation/PanelApp")
+    .then((m) => ({ default: m.default })),
+  "Cargando demostración…",
+);
 
 const PANEL_TABS = [
   "dashboard", "productos", "inventario", "ventas", "gastronomia", "mesas",
-  "agenda", "clientes", "lealtad", "proveedores", "compras", "gastos",
+  "agenda", "alojamiento", "eventos", "clientes", "lealtad", "proveedores",
+  "compras", "gastos",
   "caja", "reportes", "personal",
   "planes", "configuracion",
 ] as const;
@@ -92,7 +137,7 @@ function AppRoutes() {
         )}
       />
 
-      <Route path="/demo" element={<PanelApp forceDemo />} />
+      <Route path="/demo" element={<PanelAppDemo forceDemo />} />
       <Route path="/marketplace" element={<MarketplacePage />} />
       <Route path="/marketplace/:slug" element={<MarketplaceStorePage />} />
       <Route path="/cuenta" element={<CuentaClientePage />} />

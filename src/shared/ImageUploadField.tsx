@@ -63,7 +63,7 @@ export function ImageUploadField({
       <div className={`image-upload-row${wide ? ' wide' : ''}`}>
         <span className="image-upload-preview" aria-hidden="true">
           {preview
-            ? <img src={preview} alt="" />
+            ? <img src={preview} alt="" loading="lazy" decoding="async" />
             : <Icon name={icon} size={wide ? 40 : 28} />}
         </span>
         <span className="image-upload-actions">

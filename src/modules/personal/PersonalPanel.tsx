@@ -52,7 +52,7 @@ export function PersonalPanel({ ctx }: { ctx: Ctx }) {
             denies: denies.map(toDbPermission),
             createdBy: ctx.userId,
           });
-        }, 'Membresía y permisos actualizados en Supabase (las guardas de la BD también validan).')
+        }, 'Membresía y permisos actualizados.')
           .then((ok) => { if (ok) setEditingId(null); });
         return;
       }
@@ -74,13 +74,13 @@ export function PersonalPanel({ ctx }: { ctx: Ctx }) {
 
   return (
     <section><h1>Personal y permisos</h1>
-      <p className="muted">RBAC + ABAC: rol + perfiles combinables + permisos individuales; las denegaciones explícitas prevalecen. Nadie eleva sus propios privilegios; un admin no nombra admins ni modifica owners.</p>
+      <p className="muted">Cada persona tiene un rol y permisos según su trabajo. Nadie puede darse más permisos a sí mismo, y un administrador no nombra administradores ni modifica a la persona propietaria.</p>
       <div className="card">
         {memberships.map((m) => {
           const u = db.users.find((x) => x.id === m.userId);
           return (
             <div key={m.id} className="op">
-              <div className="row spread"><strong>{u?.name} <span className="muted small">{u?.email}</span></strong><span>{m.role}{m.active ? '' : ' · inactivo'}</span></div>
+              <div className="row spread"><strong>{u?.name} <span className="muted small">{u?.email}</span></strong><span>{{ owner: 'Propietario', admin: 'Administrador', staff: 'Personal' }[m.role] ?? m.role}{m.active ? '' : ' · inactivo'}</span></div>
               <p className="small">Perfiles: {m.profiles.join(', ') || '—'} · Extras: {m.grants.join(', ') || '—'} · Denegados: {m.denies.join(', ') || '—'}</p>
               <p className="muted small">Sucursal: {db.branches.find((b) => b.id === m.branchId)?.name ?? 'Sin asignar (toda la tienda)'}</p>
               <p className="muted small">Permisos efectivos: {[...effectivePermissions(m)].join(', ') || 'ninguno'}</p>
@@ -92,7 +92,7 @@ export function PersonalPanel({ ctx }: { ctx: Ctx }) {
                   if (ctx.runRemote) {
                     void ctx.runRemote(
                       () => updateMember({ memberId: m.id, isActive: !m.active }),
-                      m.active ? 'Miembro desactivado en Supabase.' : 'Miembro activado en Supabase.',
+                      m.active ? 'Miembro desactivado.' : 'Miembro activado.',
                     );
                     return;
                   }
@@ -113,7 +113,7 @@ export function PersonalPanel({ ctx }: { ctx: Ctx }) {
       )}
       {ctx.source === 'demo' && !editing && (
         <section className="card"><h3>Invitaciones</h3>
-          <p className="muted">Demostración: las invitaciones reales por enlace funcionan en el panel conectado a Supabase. Aquí abajo puedes agregar miembros de ejemplo locales; no se envía ningún correo ni se crea ninguna cuenta real.</p>
+          <p className="muted">Demostración: las invitaciones reales por enlace funcionan en el panel de tu negocio. Aquí abajo puedes agregar miembros de ejemplo locales; no se envía ningún correo ni se crea ninguna cuenta real.</p>
         </section>
       )}
       <MyDisplayName ctx={ctx} currentName={actor.name} />

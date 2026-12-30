@@ -151,7 +151,7 @@ export function AlojamientoPanel({ ctx }: { ctx: Ctx }) {
           : transitionOperationRemote(op.id, to, note),
         to === 'cancelada'
           ? `${op.folio} cancelada; el huésped ve el motivo y la base revirtió cobro/caja si aplicaba.`
-          : `${op.folio}: ${lodgingBusinessLabel(to)} (Supabase).`,
+          : `${op.folio}: ${lodgingBusinessLabel(to)}.`,
       ).then((ok) => {
         if (ok) { setReasonFor(null); setReason(''); }
       });
@@ -227,7 +227,7 @@ export function AlojamientoPanel({ ctx }: { ctx: Ctx }) {
           idempotencyKey: newIdempotencyKey('pago-res'), kind,
         }),
         method === 'efectivo'
-          ? `${label} de ${money(amount, tenant.currency)} registrado en caja para ${op.folio} (Supabase).`
+          ? `${label} de ${money(amount, tenant.currency)} registrado en caja para ${op.folio}.`
           : `${label} de ${money(amount, tenant.currency)} registrado para ${op.folio}; sin movimiento de caja.`,
       );
       return;
@@ -252,7 +252,7 @@ export function AlojamientoPanel({ ctx }: { ctx: Ctx }) {
       void ctx.runRemote(
         () => updateLodgingPrivateNote({
           reservationId: reservation.id, privateNote: note }),
-        'Nota privada guardada. El huésped nunca la ve (Supabase).',
+        'Nota privada guardada. El huésped nunca la ve.',
       );
       return;
     }
@@ -809,7 +809,7 @@ function ManualReservationForm({ ctx, units, reservations, blocks, onDone }: {
           paymentMethod: method, note: note.trim(),
           idempotencyKey: key,
         }),
-        'Reservación manual creada y aceptada (Supabase).',
+        'Reservación manual creada y aceptada.',
       ).then((ok) => { if (ok) onDone(); });
       return;
     }
@@ -994,7 +994,7 @@ function UnitsConfig({ ctx, units, blocks, canConfig }: {
           imageRef: form.imageRef || null,
           available: form.available, active: form.active,
         }),
-        'Unidad guardada (Supabase).',
+        'Unidad guardada.',
       ).then((ok) => { if (ok) setEditing(null); });
       return;
     }
@@ -1033,7 +1033,7 @@ function UnitsConfig({ ctx, units, blocks, canConfig }: {
       void ctx.runRemote(
         () => applyLodgingTemplate({
           storeId: tenant.id, branchId: ctx.branchId, templateId }),
-        `Plantilla ${label} aplicada: unidades en $0 y no disponibles hasta que pongas tarifa y actives (Supabase).`,
+        `Plantilla ${label} aplicada: unidades en $0 y no disponibles hasta que pongas tarifa y actives.`,
       );
       return;
     }
@@ -1079,7 +1079,7 @@ function UnitsConfig({ ctx, units, blocks, canConfig }: {
           quantity: Number(blockForm.quantity),
           reason: blockForm.reason.trim(),
         }),
-        'Bloqueo guardado: esas fechas ya no se ofrecen (Supabase).',
+        'Bloqueo guardado: esas fechas ya no se ofrecen.',
       );
       return;
     }
@@ -1099,7 +1099,7 @@ function UnitsConfig({ ctx, units, blocks, canConfig }: {
     if (ctx.runRemote) {
       void ctx.runRemote(
         () => deleteLodgingBlock({ storeId: tenant.id, blockId }),
-        'Bloqueo eliminado (Supabase).',
+        'Bloqueo eliminado.',
       );
       return;
     }
@@ -1377,7 +1377,7 @@ function RulesConfig({ ctx, units, settings, canConfig }: {
         await updateStore(tenant.id, {
           public_payment_methods: methods });
         return saveLodgingSettings({ storeId: tenant.id, ...values });
-      }, 'Reglas de alojamiento guardadas (Supabase).');
+      }, 'Reglas de alojamiento guardadas.');
       return;
     }
     const ok = ctx.mutate((d) => {

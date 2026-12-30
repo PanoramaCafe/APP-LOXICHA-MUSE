@@ -5,7 +5,8 @@ import PanelApp, { type PanelTabKey } from "../../presentation/PanelApp";
 import { Icon } from "../../shared/icons";
 import { panelModuleById } from "../../modules/registry";
 import { moduleLabel, moduleShortLabel, type PanelModuleDef } from "../../shared/panel";
-import { PedidosAlarm } from "../../modules/pedidos";
+import { PedidosAlarm } from "../../modules/pedidos/PedidosAlarm";
+import { NAV_ORDER } from "./navOrder";
 
 export type PanelTab = PanelTabKey;
 
@@ -28,11 +29,6 @@ interface DashboardLayoutProps {
 // (src/modules/registry.ts): agregar/quitar un módulo no toca este layout.
 // Solo se fija aquí el orden visual de la barra lateral (ventas y pedidos
 // primero, como en una app de delivery).
-const NAV_ORDER: PanelTab[] = [
-  "dashboard", "ventas", "gastronomia", "mesas", "agenda", "productos", "inventario",
-  "compras", "gastos", "clientes", "lealtad", "proveedores", "caja",
-  "reportes", "personal", "planes", "configuracion",
-];
 
 const NAV_ITEMS: PanelModuleDef[] = NAV_ORDER
   .map((id) => panelModuleById(id))
@@ -144,14 +140,19 @@ export function DashboardLayout({
             storeId={storeId}
             onOpenOrders={(operationId, kind) => {
               setFocusOperationId(operationId);
-              goTo(kind === "cita" ? "agenda" : "gastronomia");
+              goTo(kind === "cita" ? "agenda"
+                : kind === "reservacion" ? "alojamiento"
+                : kind === "boleto" ? "eventos"
+                : "gastronomia");
               setPanelReload((n) => n + 1);
             }}
           />
           <PanelApp
-            key={`${storeId}-${activeTab}-${panelReload}`}
+            key={storeId}
             embedded
             hideNav
+            activeTab={activeTab}
+            reloadSignal={panelReload}
             storeId={storeId}
             storeName={storeName}
             userId={userId}

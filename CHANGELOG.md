@@ -734,3 +734,21 @@ reales, mapear permisos a los 18 del catálogo, incorporar DA-001…DT-001.
   desde cero, `tsc -b`, lint 0 errores (1 aviso previo), build base
   `/APP-LOXICHA-MUSE/` y preview con manifest/service worker/offline/
   iconos en 200. Roadmap A–H completo en local.
+
+## 29-dic-2026 — Puesta en producción (auditoría integral, local)
+
+- Panel real: Alojamiento/Eventos vuelven a ser alcanzables
+  (navegación, `?tab=` y alarma); cambiar de pestaña ya no recarga
+  todos los datos; carga del panel en una oleada paralela.
+- Rendimiento móvil: división por ruta/módulo + vendor con huella;
+  primera pantalla −54 % sin comprimir / −49 % gzip (medido en
+  `docs/PUBLICACION_Y_RENDIMIENTO.md`, con el procedimiento exacto de
+  publicación nuevo: subir todo `dist/` incluido `assets/`).
+- Primera pantalla acotada a comida, vistas públicas paginadas, fotos
+  diferidas, SW v2 con precache del cascarón, aviso en español si un
+  módulo no descarga y recarga única por versión nueva.
+- Errores en español en toda la app, sesión vencida explicada, sin
+  textos técnicos visibles, favicon de marca.
+- Migración 023 sin aplicar (mínimo privilegio en triggers + índices
+  FK), `install.sql` regenerado y superficie anon congelada por
+  prueba SQL. Guía `docs/LANZAMIENTO_PARA_JORDY.md`.

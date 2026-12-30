@@ -25,7 +25,7 @@ export function CajaPanel({ ctx }: { ctx: Ctx }) {
             void ctx.runRemote(() => openCashSession({
               storeId: tenant.id, branchId: ctx.branchId,
               openedBy: ctx.userId, openingAmount: amt,
-            }), 'Caja abierta en Supabase.');
+            }), 'Caja abierta.');
             return;
           }
           if (ctx.mutate((d) => openCash(d, tenant.id, ctx.branchId, ctx.userId, amt))) ctx.notify('Caja abierta.');
@@ -46,7 +46,7 @@ export function CajaPanel({ ctx }: { ctx: Ctx }) {
                   type: String(f.get('type')) as 'entrada' | 'salida' | 'retiro',
                   amount: Number(f.get('amount')),
                   reason: String(f.get('reason') ?? ''), userId: ctx.userId,
-                }), 'Movimiento de caja registrado en Supabase.')
+                }), 'Movimiento de caja registrado.')
                   .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
                 return;
               }
@@ -61,7 +61,7 @@ export function CajaPanel({ ctx }: { ctx: Ctx }) {
               if (!window.confirm(`¿Cerrar la caja con ${money(counted, tenant.currency)} contados? Se registrará la diferencia contra lo esperado.`)) return;
               if (ctx.runRemote) {
                 void ctx.runRemote(() => closeCashSession(open.id, counted),
-                  'Caja cerrada en Supabase (RPC close_cash_session); revisa la diferencia en el historial.');
+                  'Caja cerrada; revisa la diferencia en el historial.');
                 return;
               }
               if (ctx.mutate((d) => closeCash(d, tenant.id, open.id, ctx.userId, counted))) ctx.notify('Caja cerrada; revisa la diferencia en el historial.');

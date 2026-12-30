@@ -196,7 +196,7 @@ export function AgendaServices({ ctx, data, canConfig }: {
             ? services.find((s) => s.id === form.id)?.sortOrder ?? 99
             : services.length,
         }),
-        `Servicio «${input.name}» guardado (Supabase).`,
+        `Servicio «${input.name}» guardado.`,
       ).then((ok) => { if (ok) setForm(emptyServiceForm); });
       return;
     }
@@ -416,7 +416,7 @@ export function AgendaProfessionals({ ctx, data, canConfig }: {
           professionalId: saved.professional_id, ranges,
         });
         return saved;
-      }, `«${cleanName}» y su horario quedaron guardados (Supabase).`)
+      }, `«${cleanName}» y su horario quedaron guardados.`)
         .then((ok) => { if (ok) startEdit(null); });
       return;
     }
@@ -472,7 +472,7 @@ export function AgendaProfessionals({ ctx, data, canConfig }: {
           storeId: ctx.tenant.id, professionalId, startsAt, endsAt,
           reason: blockForm.reason.trim(),
         }),
-        'Bloqueo guardado: esas horas ya no se ofrecen (Supabase).',
+        'Bloqueo guardado: esas horas ya no se ofrecen.',
       ).then((ok) => {
         if (ok) setBlockForm({
           professionalId: '', startsAt: '', endsAt: '', reason: '' });
@@ -496,7 +496,7 @@ export function AgendaProfessionals({ ctx, data, canConfig }: {
       void ctx.runRemote(
         () => deleteProfessionalBlock({
           storeId: ctx.tenant.id, blockId: block.id }),
-        'Bloqueo quitado (Supabase).',
+        'Bloqueo quitado.',
       );
       return;
     }
@@ -777,8 +777,8 @@ export function AgendaRules({ ctx, data, canConfig }: {
           });
         }
       }, online
-        ? 'Reglas guardadas: tu tienda pública ya puede recibir citas en línea (Supabase).'
-        : 'Reglas guardadas: citas solo internas (teléfono/presencial) (Supabase).');
+        ? 'Reglas guardadas: tu tienda pública ya puede recibir citas en línea.'
+        : 'Reglas guardadas: citas solo internas (teléfono/presencial).');
       return;
     }
     ctx.mutate((d) => {

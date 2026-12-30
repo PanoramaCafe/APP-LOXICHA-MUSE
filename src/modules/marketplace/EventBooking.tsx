@@ -435,7 +435,7 @@ export function EventBooking({ store, events, demo = false }: {
         <article key={item.id} className="booking-card">
           {item.imageUrl && (
             <img className="booking-photo" src={item.imageUrl}
-              alt={item.name} loading="lazy" />
+              alt={item.name} loading="lazy" decoding="async" />
           )}
           <div className="booking-title">{item.name}</div>
           {item.venue && <p className="booking-sub">{item.venue}</p>}

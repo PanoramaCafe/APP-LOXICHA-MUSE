@@ -1557,3 +1557,44 @@ que subir junto a `index.html`/`404.html` los archivos PWA
 lint 0 errores, build base `/APP-LOXICHA-MUSE/` y preview PWA en 200.
 Roadmap A–H completo en local. Detalle: `docs/PWA_CONECTIVIDAD.md` y
 `docs/RESPALDO_RESTAURACION.md`.
+
+## Actualización 29-dic-2026 — Puesta en producción (auditoría integral, local sin aplicar/republicar)
+
+Auditoría completa de recorridos, seguridad, accesibilidad y
+rendimiento móvil; correcciones aplicadas en local. El agente principal
+verifica, aplica la migración 023 si hace falta y republica con el
+procedimiento NUEVO de `docs/PUBLICACION_Y_RENDIMIENTO.md` (ya no es
+HTML único: se sube todo `dist/`, incluido `assets/`).
+
+- **ALTO corregido**: Alojamiento y Eventos eran inalcanzables en el
+  panel real (faltaban en la navegación de `DashboardLayout`, en
+  `?tab=` y en el destino de la alarma). Ahora están, con prueba de
+  regresión que exige que la navegación cubra todo el registro.
+- **Rendimiento móvil**: código dividido por ruta/módulo + librerías
+  con huella. Primera pantalla JS+CSS+HTML: 1,421,559 → 648,298 B
+  (−54 %; gzip 360,974 → ≈184,000 B, −49 %). Cambiar de pestaña ya no
+  recarga todos los datos del negocio; la carga del panel es una sola
+  oleada en paralelo (antes ~8 secuenciales); la primera pantalla solo
+  baja catálogo de comida y las vistas públicas van paginadas (sin
+  corte silencioso en 1000 filas); fotos diferidas; SW v2 precachea el
+  cascarón con huella. Pedazo que no carga = aviso en español con
+  reintento y recarga única por versión nueva, nunca pantalla en
+  blanco; sesión y carrito se conservan.
+- **Errores en español**: traductor compartido
+  (`src/shared/friendlyError.ts`); sesión vencida se explica en el
+  login; fuera textos técnicos visibles (Supabase/RPC/RBAC/roles en
+  inglés/«Dashboard» → «Resumen») y favicon de plantilla reemplazado
+  por la marca café/terracota.
+- **Seguridad**: superficie anon exacta y limpia en Postgres embebido
+  (solo RPC públicas conocidas + vistas públicas; anon no escribe
+  tablas; 71/71 tablas con RLS; definer con search_path). Migración
+  `20261229002300_puesta_en_produccion.sql` **sin aplicar**: revoca
+  EXECUTE heredado en funciones de trigger e índices FK operativos;
+  `install.sql` regenerado 00100–02300 y regresión permanente en
+  `supabase/tests/puesta_en_produccion_tests.sql` (la superficie anon
+  queda congelada por prueba).
+- **Guía para Jordy**: `docs/LANZAMIENTO_PARA_JORDY.md` (qué probar en
+  el teléfono con datos móviles, qué configurar, qué vigilar).
+- Verificación local: ver reporte de la sesión (unitarias, lint,
+  build, SQL embebido e install.sql). Sin push, sin aplicar
+  migraciones, sin tocar Supabase real, sin republicar.

@@ -196,7 +196,7 @@ export function AgendaPanel({ ctx }: { ctx: Ctx }) {
           : transitionOperationRemote(op.id, to, note),
         to === 'cancelada'
           ? `${op.folio} cancelada; el cliente ve el motivo y la base revirtió cobro/caja si aplicaba.`
-          : `${op.folio}: ${appointmentBusinessLabel(to)} (Supabase).`,
+          : `${op.folio}: ${appointmentBusinessLabel(to)}.`,
       ).then((ok) => {
         if (ok) { setReasonFor(null); setReason(''); }
       });
@@ -240,7 +240,7 @@ export function AgendaPanel({ ctx }: { ctx: Ctx }) {
           userId: ctx.userId, method,
         }),
         method === 'efectivo'
-          ? `${op.folio} cobrada en efectivo y registrada en caja (Supabase).`
+          ? `${op.folio} cobrada en efectivo y registrada en caja.`
           : `${op.folio} marcada cobrada (${PAY_METHOD_LABEL[method]}); sin movimiento de caja.`,
       );
       return;
@@ -281,7 +281,7 @@ export function AgendaPanel({ ctx }: { ctx: Ctx }) {
       void ctx.runRemote(
         () => updateAppointmentPrivateNote({
           appointmentId: appointment.id, privateNote: note }),
-        'Nota privada guardada. El cliente nunca la ve (Supabase).',
+        'Nota privada guardada. El cliente nunca la ve.',
       );
       return;
     }
@@ -301,7 +301,7 @@ export function AgendaPanel({ ctx }: { ctx: Ctx }) {
       void ctx.runRemote(
         () => rescheduleAppointment({
           appointmentId: appointment.id, startsAt, professionalId }),
-        `${op.folio} reprogramada para ${fmtAppointmentWhen(startsAt)} con ${professionalName} (Supabase).`,
+        `${op.folio} reprogramada para ${fmtAppointmentWhen(startsAt)} con ${professionalName}.`,
       ).then((ok) => { if (ok) setRescheduleFor(null); });
       return;
     }
@@ -819,7 +819,7 @@ function ManualAppointmentForm({ ctx, data, appointments, occupyingIds }: {
           paymentMethod: method, note: note.trim(),
           idempotencyKey: idemKey,
         }),
-        `Cita manual creada y aceptada para ${fmtAppointmentWhen(slot.startsAt)} (Supabase).`,
+        `Cita manual creada y aceptada para ${fmtAppointmentWhen(slot.startsAt)}.`,
       ).then((ok) => {
         if (ok) {
           setName(''); setPhone(''); setNote(''); setSlotTime('');

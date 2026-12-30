@@ -1344,7 +1344,7 @@ function CatalogThumb({ product, categoryName }: {
   return (
     <span className="catalog-thumb" aria-hidden="true">
       {image
-        ? <img src={image} alt="" loading="lazy" />
+        ? <img src={image} alt="" loading="lazy" decoding="async" />
         : <Icon name={iconForCategory(categoryName)} size={24} />}
     </span>
   );
@@ -1357,7 +1357,7 @@ function EditorPreviewThumb({ imageValue, icon }: {
   return (
     <span className="arranque-preview-thumb" aria-hidden="true">
       {image
-        ? <img src={image} alt="" />
+        ? <img src={image} alt="" loading="lazy" decoding="async" />
         : <Icon name={icon} size={26} />}
     </span>
   );

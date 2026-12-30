@@ -128,7 +128,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
                 ? { cover_image_url: coverImage || null } : {}),
               ...(logoImage !== (tenant.logoImageUrl ?? '')
                 ? { logo_image_url: logoImage || null } : {}),
-            }), 'Configuración guardada en Supabase solo para este establecimiento.')
+            }), 'Configuración guardada solo para este establecimiento.')
               .then((ok) => {
                 if (!ok) return;
                 if (tenant.coverImageUrl
@@ -279,7 +279,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
             void ctx.runRemote(() => upsertBranch({
               store_id: tenant.id, name: String(f.get('name')),
               address: String(f.get('address') ?? '') || null, is_active: true,
-            }), 'Sucursal creada en Supabase.')
+            }), 'Sucursal creada.')
               .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
             return;
           }
@@ -308,7 +308,7 @@ export function ConfiguracionPanel({ ctx, resetDemo }: { ctx: Ctx; resetDemo?: (
                   if (ctx.runRemote) {
                     void ctx.runRemote(
                       () => setModuleActivated(tenant.id, m.key, e.target.checked),
-                      e.target.checked ? `Módulo ${m.name} activado en Supabase.` : `Módulo ${m.name} desactivado en Supabase.`,
+                      e.target.checked ? `Módulo ${m.name} activado.` : `Módulo ${m.name} desactivado.`,
                     );
                     return;
                   }

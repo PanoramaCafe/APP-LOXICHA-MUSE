@@ -984,3 +984,34 @@ La auditoría podrá considerarse cerrada cuando:
   duplicados y aislamiento entre dueñas/superadmin. **Sin aplicar** al
   proyecto real; seguridad sigue sin certificar y falta verificar con
   cuentas reales tras aplicar 021+022.
+
+## Auditoría integral de puesta en producción (29-dic-2026, local)
+
+Verificado en Postgres embebido con migraciones 001–022 aplicadas
+desde cero (consulta de ACL reales, no solo lectura de SQL):
+
+- **Superficie anon exacta**: 25 funciones ejecutables (RPC públicas de
+  pedido/cita/reservación/boletos/registro con anti-abuso por
+  teléfono/tienda, estados por código de seguimiento UUID, helpers de
+  visibilidad/horario/módulo y de media pública) + SELECT solo en
+  vistas `marketplace_*` y `business_sectors`. **anon no escribe
+  ninguna tabla.** La única columna sensible en vistas públicas es
+  `contact_phone`, pública por diseño.
+- **71/71 tablas con RLS**; políticas `using(true)` solo en catálogos
+  (permisos/módulos/planes) para authenticated; ninguna función
+  `security definer` sin `search_path` fijo; aislamiento entre
+  establecimientos y superadministrador sin ventas/clientes/caja
+  ajenos cubiertos por las pruebas SQL existentes (bloques A–H).
+- Hallazgos cerrados con la migración **023 sin aplicar**
+  (`20261229002300_puesta_en_produccion.sql`): EXECUTE heredado de
+  PUBLIC en 8 funciones de trigger (no explotable como RPC, mínimo
+  privilegio) e índices en 21 llaves foráneas operativas sin índice.
+  Regresión permanente: `supabase/tests/puesta_en_produccion_tests.sql`
+  congela la superficie anon (una RPC nueva expuesta rompe la prueba a
+  propósito), RLS total, definer con search_path e índices.
+- Riesgos honestos que quedan: el código de seguimiento es una
+  capacidad UUID (quien tenga el enlace ve estado y dirección de
+  entrega de ese pedido); anti-abuso es por teléfono/tienda en BD, sin
+  rate limiting de borde ni captcha; push con app cerrada sigue sin
+  servidor VAPID; seguridad **sin certificar** hasta verificar con
+  cuentas reales tras aplicar 021+022+023.

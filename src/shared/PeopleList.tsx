@@ -43,7 +43,7 @@ export function PeopleList({ ctx, kind }: { ctx: Ctx; kind: 'customers' | 'suppl
                   email: String(f.get('email') ?? '') || null,
                   terms: String(f.get('terms') ?? ''),
                   products_summary: String(f.get('products') ?? ''),
-                }), 'Registro guardado en Supabase.')
+                }), 'Registro guardado.')
               .then((ok) => { if (ok) (e.target as HTMLFormElement).reset(); });
             return;
           }
@@ -75,7 +75,7 @@ export function PeopleList({ ctx, kind }: { ctx: Ctx; kind: 'customers' | 'suppl
               ? void ctx.runRemote(() => isCustomers
                   ? upsertCustomer({ id: r.id, store_id: tenant.id, name: r.name, is_active: !r.active })
                   : upsertSupplier({ id: r.id, store_id: tenant.id, name: r.name, is_active: !r.active }),
-                  r.active ? 'Registro desactivado en Supabase.' : 'Registro activado en Supabase.')
+                  r.active ? 'Registro desactivado.' : 'Registro activado.')
               : ctx.mutate((d) => {
                   const list = (isCustomers ? d.customers : d.suppliers) as { id: string; active: boolean }[];
                   const x = list.find((y) => y.id === r.id)!; x.active = !x.active;

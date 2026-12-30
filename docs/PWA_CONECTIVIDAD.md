@@ -202,3 +202,16 @@ respaldo completo de la base en Supabase.
   superadmin, auditoría) e `install.sql` desde cero.
 - Build con `VITE_BASE_PATH=/APP-LOXICHA-MUSE/` y preview: manifest,
   service worker, offline e iconos servidos desde `dist/`.
+
+## Actualización puesta en producción (29-dic-2026)
+
+El cascarón ahora es **dividido**: `index.html` + `assets/` con huella
+(ver `docs/PUBLICACION_Y_RENDIMIENTO.md` para el procedimiento exacto;
+ya no basta subir el HTML único). El service worker sube a
+`CACHE_VERSION v2` y al instalar precachea los JS/CSS que referencia el
+index, para que abrir sin conexión tras la primera visita no se quede
+sin código. Los módulos diferidos se guardan al abrirlos por primera
+vez; si uno no puede descargar (sin conexión o versión nueva), la app
+avisa en español con reintento y recarga una sola vez conservando
+sesión y carrito. La política de caché no cambia: datos nunca se
+cachean ni se sirven viejos como actuales.

@@ -1101,139 +1101,131 @@ export const supabasePanelRepository: SupabasePanelRepository = {
   status: supabaseAdapterStatus(),
   async loadStorePanel(storeId: string): Promise<StorePanelData> {
     client(); // error claro si no está configurado
-    const operations = await listPanelOperations(storeId);
-    const [store, branches, categories, products, inventory, customers,
-      suppliers, cashSessions, members, modules, operationItems,
+    // Rendimiento móvil: TODAS las consultas salen en paralelo (antes eran
+    // ~8 oleadas secuenciales por bloque y en datos móviles cada oleada es
+    // un viaje de ida y vuelta). Los bloques opcionales conservan su
+    // semántica: sin su migración llegan vacíos con su bandera en false y
+    // el panel avisa en español; nunca se sustituyen por datos demo.
+    // Ojo: sin permiso de lectura RLS devuelve [] (no error), así que un
+    // staff sin compras.ver ve listas vacías, no un falso «falta migración».
+    const optional = async <T,>(
+      load: () => Promise<T>, fallback: T,
+    ): Promise<{ value: T; available: boolean }> => {
+      try {
+        return { value: await load(), available: true };
+      } catch {
+        return { value: fallback, available: false };
+      }
+    };
+    const operationsPromise = listPanelOperations(storeId);
+    const [
+      store, branches, categories, products, inventory, customers,
+      suppliers, cashSessions, members, modules,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
-      memberPermissions, restaurantTables, subscription] = await Promise.all([
+      memberPermissions, restaurantTables, subscription,
+      variantsBlock, extrasBlock, choicesBlock, personasBlock,
+      finanzasBlock, recetasBlock, agendaBlock, alojamientoBlock,
+    ] = await Promise.all([
       getStore(storeId), listBranches(storeId), listCategories(storeId),
       listProducts(storeId), listInventory(storeId), listCustomers(storeId),
       listSuppliers(storeId),
       listCashSessions(storeId), listMembers(storeId),
       listStoreModules(storeId),
-      listOperationItemsFor(storeId, operations.map((o) => o.id)),
       listPayments(storeId), listInventoryMovements(storeId),
       listCashMovements(storeId), listLoyaltyCards(storeId),
       listAuditLog(storeId), listMemberPermissions(storeId),
       listRestaurantTables(storeId), listSubscription(storeId),
-    ]);
-    // Bloque B opcional: si la migración 009 aún no está aplicada en el
-    // proyecto, el panel sigue funcionando y Personal lo explica; nunca se
-    // sustituye por datos demo.
-    let productVariants: ProductVariantRow[];
-    try {
-      productVariants = await listProductVariants(storeId);
-    } catch {
-      productVariants = []; // sin variantes legibles: no se inventan
-    }
-    let productExtras: ProductExtraRow[];
-    try {
-      productExtras = await listProductExtras(storeId);
-    } catch {
-      productExtras = []; // sin migración 012: sin extras, nada se inventa
-    }
-    let productChoiceGroups: ProductChoiceGroupRow[] = [];
-    let productChoiceOptions: ProductChoiceOptionRow[] = [];
-    let productChoiceVariantLimits: ProductChoiceVariantLimitRow[] = [];
-    try {
-      [productChoiceGroups, productChoiceOptions,
-        productChoiceVariantLimits] = await Promise.all([
-        listProductChoiceGroups(storeId),
-        listProductChoiceOptions(storeId),
-        listProductChoiceVariantLimits(storeId),
-      ]);
-    } catch {
-      // sin migración 013: sin elecciones, nada se inventa
-    }
-    let invitations: InvitationRow[] = [];
-    let memberDirectory: MemberDirectoryRow[] = [];
-    let personasAvailable = true;
-    try {
-      [invitations, memberDirectory] = await Promise.all([
-        listInvitations(storeId), listMemberDirectory(storeId),
-      ]);
-    } catch {
-      personasAvailable = false;
-    }
-    // Bloque C opcional: sin la migración 017 el panel sigue funcionando
-    // y Compras/Gastos/Reportes avisan en español; nunca demo en su lugar.
-    // Ojo: sin permiso de lectura RLS devuelve [] (no error), así que un
-    // staff sin compras.ver ve listas vacías, no un falso «falta migración».
-    let purchases: PurchaseRow[] = [];
-    let purchaseItems: PurchaseItemRow[] = [];
-    let purchasePayments: PurchasePaymentRow[] = [];
-    let expenseCategories: ExpenseCategoryRow[] = [];
-    let expenses: ExpenseRow[] = [];
-    let recurringExpenses: RecurringExpenseRow[] = [];
-    let finanzasAvailable = true;
-    try {
-      [purchases, purchaseItems, purchasePayments, expenseCategories,
-        expenses, recurringExpenses] = await Promise.all([
-        listPurchases(storeId), listPurchaseItems(storeId),
-        listPurchasePayments(storeId), listExpenseCategories(storeId),
-        listExpenses(storeId), listRecurringExpenses(storeId),
-      ]);
-    } catch {
-      finanzasAvailable = false;
-    }
-    // Bloque D opcional: sin la migración 018 no hay recetas legibles;
-    // el panel avisa y el resto sigue funcionando igual que hoy.
-    let recipeIngredients: RecipeIngredientRow[] = [];
-    let variantRecipeFactors: VariantRecipeFactorRow[] = [];
-    let recipeConsumptions: RecipeConsumptionRow[] = [];
-    let gastronomiaAvanzadaAvailable = true;
-    try {
-      [recipeIngredients, variantRecipeFactors, recipeConsumptions] =
-        await Promise.all([
-          listRecipeIngredients(storeId),
-          listVariantRecipeFactors(storeId),
-          listRecipeConsumptions(storeId),
+      // Bloque menú opcional (010/012/013): sin migración, sin inventar.
+      optional(() => listProductVariants(storeId), [] as ProductVariantRow[]),
+      optional(() => listProductExtras(storeId), [] as ProductExtraRow[]),
+      optional(async () => {
+        const [groups, options, limits] = await Promise.all([
+          listProductChoiceGroups(storeId),
+          listProductChoiceOptions(storeId),
+          listProductChoiceVariantLimits(storeId),
         ]);
-    } catch {
-      gastronomiaAvanzadaAvailable = false;
-    }
-    // Bloque E opcional: sin la migración 019 la agenda avisa en español
-    // y el resto del panel sigue funcionando; nunca se finge guardar.
-    let appointmentServices: AppointmentServiceRow[] = [];
-    let professionals: ProfessionalRow[] = [];
-    let professionalServices: ProfessionalServiceRow[] = [];
-    let professionalSchedules: ProfessionalScheduleRow[] = [];
-    let professionalBlocks: ProfessionalBlockRow[] = [];
-    let agendaSettings: AgendaSettingsRow | null = null;
-    let appointments: AppointmentRow[] = [];
-    let agendaAvailable = true;
-    try {
-      [appointmentServices, professionals, professionalServices,
-        professionalSchedules, professionalBlocks, appointments] =
-        await Promise.all([
+        return { groups, options, limits };
+      }, {
+        groups: [] as ProductChoiceGroupRow[],
+        options: [] as ProductChoiceOptionRow[],
+        limits: [] as ProductChoiceVariantLimitRow[],
+      }),
+      // Bloque B opcional (009 Personas).
+      optional(async () => {
+        const [invitations, memberDirectory] = await Promise.all([
+          listInvitations(storeId), listMemberDirectory(storeId),
+        ]);
+        return { invitations, memberDirectory };
+      }, {
+        invitations: [] as InvitationRow[],
+        memberDirectory: [] as MemberDirectoryRow[],
+      }),
+      // Bloque C opcional (017 compras/gastos).
+      optional(async () => {
+        const [purchases, purchaseItems, purchasePayments, expenseCategories,
+          expenses, recurringExpenses] = await Promise.all([
+          listPurchases(storeId), listPurchaseItems(storeId),
+          listPurchasePayments(storeId), listExpenseCategories(storeId),
+          listExpenses(storeId), listRecurringExpenses(storeId),
+        ]);
+        return {
+          purchases, purchaseItems, purchasePayments, expenseCategories,
+          expenses, recurringExpenses,
+        };
+      }, {
+        purchases: [] as PurchaseRow[],
+        purchaseItems: [] as PurchaseItemRow[],
+        purchasePayments: [] as PurchasePaymentRow[],
+        expenseCategories: [] as ExpenseCategoryRow[],
+        expenses: [] as ExpenseRow[],
+        recurringExpenses: [] as RecurringExpenseRow[],
+      }),
+      // Bloque D opcional (018 recetas/mesas).
+      optional(async () => {
+        const [recipeIngredients, variantRecipeFactors, recipeConsumptions] =
+          await Promise.all([
+            listRecipeIngredients(storeId),
+            listVariantRecipeFactors(storeId),
+            listRecipeConsumptions(storeId),
+          ]);
+        return { recipeIngredients, variantRecipeFactors, recipeConsumptions };
+      }, {
+        recipeIngredients: [] as RecipeIngredientRow[],
+        variantRecipeFactors: [] as VariantRecipeFactorRow[],
+        recipeConsumptions: [] as RecipeConsumptionRow[],
+      }),
+      // Bloque E opcional (019 agenda).
+      optional(async () => {
+        const [appointmentServices, professionals, professionalServices,
+          professionalSchedules, professionalBlocks, appointments,
+          agendaSettings] = await Promise.all([
           listAppointmentServices(storeId),
           listProfessionals(storeId),
           listProfessionalServices(storeId),
           listProfessionalSchedules(storeId),
           listProfessionalBlocks(storeId),
           listAppointments(storeId),
+          getAgendaSettings(storeId),
         ]);
-      agendaSettings = await getAgendaSettings(storeId);
-    } catch {
-      agendaAvailable = false;
-    }
-    // Bloque F opcional: sin la migración 020, Alojamiento/Eventos avisan
-    // en español y el resto del panel sigue funcionando; nunca demo.
-    let lodgingUnits: LodgingUnitRow[] = [];
-    let lodgingSettings: LodgingSettingsRow | null = null;
-    let lodgingBlocks: LodgingBlockRow[] = [];
-    let lodgingReservations: LodgingReservationRow[] = [];
-    let eventItems: EventRow[] = [];
-    let eventSessions: EventSessionRow[] = [];
-    let eventTicketTypes: EventTicketTypeRow[] = [];
-    let eventSettings: EventSettingsRow | null = null;
-    let eventOrders: EventOrderRow[] = [];
-    let eventTickets: EventTicketRow[] = [];
-    let alojamientoEventosAvailable = true;
-    try {
-      [lodgingUnits, lodgingBlocks, lodgingReservations, eventItems,
-        eventSessions, eventTicketTypes, eventOrders, eventTickets] =
-        await Promise.all([
+        return {
+          appointmentServices, professionals, professionalServices,
+          professionalSchedules, professionalBlocks, appointments,
+          agendaSettings,
+        };
+      }, {
+        appointmentServices: [] as AppointmentServiceRow[],
+        professionals: [] as ProfessionalRow[],
+        professionalServices: [] as ProfessionalServiceRow[],
+        professionalSchedules: [] as ProfessionalScheduleRow[],
+        professionalBlocks: [] as ProfessionalBlockRow[],
+        appointments: [] as AppointmentRow[],
+        agendaSettings: null as AgendaSettingsRow | null,
+      }),
+      // Bloque F opcional (020 alojamiento/eventos).
+      optional(async () => {
+        const [lodgingUnits, lodgingBlocks, lodgingReservations, eventItems,
+          eventSessions, eventTicketTypes, eventOrders, eventTickets,
+          lodgingSettings, eventSettings] = await Promise.all([
           listLodgingUnits(storeId),
           listLodgingBlocks(storeId),
           listLodgingReservations(storeId),
@@ -1242,30 +1234,72 @@ export const supabasePanelRepository: SupabasePanelRepository = {
           listEventTicketTypes(storeId),
           listEventOrders(storeId),
           listEventTickets(storeId),
+          getLodgingSettings(storeId),
+          getEventSettings(storeId),
         ]);
-      lodgingSettings = await getLodgingSettings(storeId);
-      eventSettings = await getEventSettings(storeId);
-    } catch {
-      alojamientoEventosAvailable = false;
-    }
+        return {
+          lodgingUnits, lodgingBlocks, lodgingReservations, eventItems,
+          eventSessions, eventTicketTypes, eventOrders, eventTickets,
+          lodgingSettings, eventSettings,
+        };
+      }, {
+        lodgingUnits: [] as LodgingUnitRow[],
+        lodgingBlocks: [] as LodgingBlockRow[],
+        lodgingReservations: [] as LodgingReservationRow[],
+        eventItems: [] as EventRow[],
+        eventSessions: [] as EventSessionRow[],
+        eventTicketTypes: [] as EventTicketTypeRow[],
+        eventOrders: [] as EventOrderRow[],
+        eventTickets: [] as EventTicketRow[],
+        lodgingSettings: null as LodgingSettingsRow | null,
+        eventSettings: null as EventSettingsRow | null,
+      }),
+    ]);
+    const operations = await operationsPromise;
+    const operationItems = await listOperationItemsFor(
+      storeId, operations.map((o) => o.id));
     return { store, branches, categories, products, inventory, customers,
       suppliers, operations, cashSessions, members, modules, operationItems,
       payments, inventoryMovements, cashMovements, loyaltyCards, auditLog,
       memberPermissions, restaurantTables, subscription,
-      productVariants, productExtras, productChoiceGroups,
-      productChoiceOptions, productChoiceVariantLimits,
-      invitations, memberDirectory,
-      personasAvailable,
-      purchases, purchaseItems, purchasePayments, expenseCategories,
-      expenses, recurringExpenses, finanzasAvailable,
-      recipeIngredients, variantRecipeFactors, recipeConsumptions,
-      gastronomiaAvanzadaAvailable,
-      appointmentServices, professionals, professionalServices,
-      professionalSchedules, professionalBlocks, agendaSettings,
-      appointments, agendaAvailable,
-      lodgingUnits, lodgingSettings, lodgingBlocks, lodgingReservations,
-      eventItems, eventSessions, eventTicketTypes, eventSettings,
-      eventOrders, eventTickets, alojamientoEventosAvailable };
+      productVariants: variantsBlock.value,
+      productExtras: extrasBlock.value,
+      productChoiceGroups: choicesBlock.value.groups,
+      productChoiceOptions: choicesBlock.value.options,
+      productChoiceVariantLimits: choicesBlock.value.limits,
+      invitations: personasBlock.value.invitations,
+      memberDirectory: personasBlock.value.memberDirectory,
+      personasAvailable: personasBlock.available,
+      purchases: finanzasBlock.value.purchases,
+      purchaseItems: finanzasBlock.value.purchaseItems,
+      purchasePayments: finanzasBlock.value.purchasePayments,
+      expenseCategories: finanzasBlock.value.expenseCategories,
+      expenses: finanzasBlock.value.expenses,
+      recurringExpenses: finanzasBlock.value.recurringExpenses,
+      finanzasAvailable: finanzasBlock.available,
+      recipeIngredients: recetasBlock.value.recipeIngredients,
+      variantRecipeFactors: recetasBlock.value.variantRecipeFactors,
+      recipeConsumptions: recetasBlock.value.recipeConsumptions,
+      gastronomiaAvanzadaAvailable: recetasBlock.available,
+      appointmentServices: agendaBlock.value.appointmentServices,
+      professionals: agendaBlock.value.professionals,
+      professionalServices: agendaBlock.value.professionalServices,
+      professionalSchedules: agendaBlock.value.professionalSchedules,
+      professionalBlocks: agendaBlock.value.professionalBlocks,
+      agendaSettings: agendaBlock.value.agendaSettings,
+      appointments: agendaBlock.value.appointments,
+      agendaAvailable: agendaBlock.available,
+      lodgingUnits: alojamientoBlock.value.lodgingUnits,
+      lodgingSettings: alojamientoBlock.value.lodgingSettings,
+      lodgingBlocks: alojamientoBlock.value.lodgingBlocks,
+      lodgingReservations: alojamientoBlock.value.lodgingReservations,
+      eventItems: alojamientoBlock.value.eventItems,
+      eventSessions: alojamientoBlock.value.eventSessions,
+      eventTicketTypes: alojamientoBlock.value.eventTicketTypes,
+      eventSettings: alojamientoBlock.value.eventSettings,
+      eventOrders: alojamientoBlock.value.eventOrders,
+      eventTickets: alojamientoBlock.value.eventTickets,
+      alojamientoEventosAvailable: alojamientoBlock.available };
   },
 };
 
