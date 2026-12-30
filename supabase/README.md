@@ -57,8 +57,29 @@ variables de entorno.
 10. `20261229001000_menu_variants.sql` a `20261229001400_menu_media_featured.sql`
     — variantes de menú, flujo de pedido del cliente, extras, grupos de
     elección y fotos/portada/destacados con bucket privado `store-media`
-    (políticas por tienda; ver `docs/MENU_DESDE_CERO.md`). `install.sql`
-    se regenera concatenando las migraciones en orden (00100 a 01400).
+    (políticas por tienda; ver `docs/MENU_DESDE_CERO.md`).
+11. `20261229001500_import_dedupe.sql` y
+    `20261229001600_registro_negocios_superadmin.sql` — importación sin
+    duplicados y registro de negocios con superadministrador sin acceso
+    a datos privados de tiendas ajenas.
+12. `20261229001700_compras_gastos_rentabilidad.sql` — Bloque C: compras
+    con recepción/costo promedio/saldos, gastos con categorías,
+    comprobante privado y recurrentes, permisos y módulos propios
+    (ver `docs/COMPRAS_GASTOS_RENTABILIDAD.md`).
+13. `20261229001800_recetas_mesas.sql` — Bloque D: recetas e
+    ingredientes con factor por variante, descuento trazable de insumos
+    en POS/entrega con faltante registrado, mesas visuales
+    (ver `docs/GASTRONOMIA_AVANZADA.md`).
+14. `20261229001900_agenda_citas.sql` — Bloque E: agenda y citas
+    (ver `docs/AGENDA_CITAS.md`).
+15. `20261229002000_alojamiento_eventos.sql` — Bloque F: alojamiento y
+    eventos (ver `docs/ALOJAMIENTO_EVENTOS.md`).
+16. `20261229002100_planes_limites_cobros.sql` — Bloque G: planes
+    editables con snapshot de contratación, límites en servidor,
+    módulos adicionales, cobros de suscripción sin pasarela,
+    gracia/suspensión y grandfathering (ver
+    `docs/PLANES_LIMITES_COBROS.md`). `install.sql` se regenera
+    concatenando las migraciones en orden (00100 a 02100).
 
 Pruebas SQL locales (Postgres embebido, sin tocar Supabase real):
 `python3 -m venv /tmp/pgvenv && /tmp/pgvenv/bin/pip install pgserver
@@ -123,3 +144,58 @@ accent_color)`, `store_members(store_id, user_id, role)` y RPC
 - Las credenciales de integraciones (WhatsApp, pagos, CFDI) no viven en
   `store_integrations` (la tabla rechaza claves secretas); irán en el vault o
   en el servidor cuando se conecten.
+
+## Migración 019 (Bloque E agenda y citas, sin aplicar)
+
+`20261229001900_agenda_citas.sql`: tablas de servicios, profesionales,
+relaciones, horarios, bloqueos, reglas y citas enlazadas a
+`operations` tipo `cita`; estado `no_asistio`; permisos
+`agenda.read/write/config` y perfil `recepcion`; RLS deny-by-default
+con escritura solo por RPC; disponibilidad y creación pública con
+lock por profesional y revalidación transaccional anti-doble-reserva;
+vistas públicas curadas y foto de servicio en store-media. Probada
+con `supabase/tests/agenda_citas_tests.sql` en Postgres embebido e
+`install.sql` regenerado (00100–01900). **Sin aplicar** al proyecto
+real: lo hace el coordinador tras verificar.
+
+## Migración 020 — Alojamiento y eventos (Bloque F, sin aplicar)
+
+`20261229002000_alojamiento_eventos.sql`: unidades/reglas/bloqueos/
+reservaciones y eventos/sesiones/boletos/compras con FK compuestas
+multiempresa, RLS deny-by-default y escritura solo por RPC; tipo de
+operación `boleto`, pago `parcial` y anticipo/saldo idempotente con
+caja; anti-sobreventa transaccional con lock de unidad/sesión;
+vistas públicas curadas y foto de unidad/evento en store-media.
+Probada con `supabase/tests/alojamiento_eventos_tests.sql` en
+Postgres embebido e `install.sql` regenerado (00100–02000). **Sin
+aplicar** al proyecto real: lo hace el coordinador tras verificar.
+17. `20261229002200_pwa_horarios_endurecimiento.sql` — Bloque H:
+    horario semanal + interruptor de emergencia con abierto efectivo en
+    vista pública y RPC de pedidos, guardas por módulo tabla por tabla
+    (cierre del pendiente del Bloque G), `push_subscriptions` con RLS
+    propia (registro preparado; el envío push requiere servidor VAPID)
+    y respaldo/restauración por RPC auditadas de establecimiento y
+    plataforma sin exponer negocios ajenos. Probada con
+    `supabase/tests/pwa_horarios_endurecimiento_tests.sql` en Postgres
+    embebido e `install.sql` regenerado (00100–02200). **Sin aplicar**
+    al proyecto real: lo hace el coordinador tras verificar. Detalle:
+    `docs/PWA_CONECTIVIDAD.md` y `docs/RESPALDO_RESTAURACION.md`.
+
+## Migración 024 — Perfil por giro (30-dic-2026, sin aplicar)
+
+`20261230002400_perfil_por_giro.sql`: `stores.extra_capabilities`
+(negocio mixto explícito), perfil por giro en servidor
+(`sector_profile_defaults`/`store_has_capability`, internas), giro
+nuevo `odontologia`, alta/aceptación con valores del giro y
+especialidades ajenas sin activar, corrección segura e idempotente de
+existentes mal configurados (apaga pedidos/entregas solo en
+citas/alojamiento/eventos sin operaciones de pedido ni catálogo con
+precios; con evidencia se respeta como mixto), vista
+`marketplace_stores` con `extra_capabilities` al final, defensa en
+`create_public_request` (sin capacidad de pedidos no hay pedido;
+comer dentro solo comida) y plantillas de agenda expandidas
+(odontología y más, $0/no disponibles). Probada con
+`supabase/tests/perfil_por_giro_tests.sql` en Postgres embebido e
+`install.sql` regenerado (00100–02400). **Sin aplicar** al proyecto
+real: lo hace el coordinador tras verificar. Detalle:
+`docs/PERFIL_POR_GIRO.md`.

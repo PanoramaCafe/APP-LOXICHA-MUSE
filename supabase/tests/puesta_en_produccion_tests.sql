@@ -4,7 +4,9 @@
 --
 -- Además deja la auditoría de superficie como regresión permanente:
 -- anon solo ejecuta las RPC públicas conocidas, no escribe tablas y
--- todas las tablas públicas tienen RLS.
+-- todas las tablas públicas tienen RLS. (30-dic-2026: se agregó
+-- get_food_home de la migración 025 a la lista, revisada a propósito:
+-- solo lee las vistas públicas que anon ya podía leer.)
 
 do $$
 declare
@@ -15,7 +17,7 @@ declare
     'cancel_public_lodging_reservation', 'cancel_public_request',
     'create_public_appointment', 'create_public_event_order',
     'create_public_lodging_reservation', 'create_public_request',
-    'get_business_registration_status',
+    'get_business_registration_status', 'get_food_home',
     'get_public_appointment_availability', 'get_public_appointment_status',
     'get_public_event_availability', 'get_public_event_status',
     'get_public_lodging_availability', 'get_public_lodging_status',

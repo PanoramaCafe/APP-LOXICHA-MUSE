@@ -923,6 +923,10 @@
 .skeleton-line.wide { width: 90%; height: 16px; }
 .skeleton-line.short { width: 40%; }
 .skeleton-thumb { width: 88px; height: 88px; flex: none; }
+/* Chips de categoría en esqueleto mientras llega la primera pantalla. */
+.skeleton-chip { pointer-events: none; }
+.skeleton-chip .skeleton-block { border-radius: 16px; }
+.skeleton-chip-label { display: block; width: 52px; height: 12px; margin: 6px auto 0; }
 @keyframes market-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }

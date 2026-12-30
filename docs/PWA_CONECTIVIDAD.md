@@ -69,9 +69,16 @@ Detalle y causa del reporte de Jordy en
   como actuales.
 - Si ni el cascarón está guardado (primera visita sin conexión), se
   muestra `offline.html` en español.
-- **Actualización segura:** cuando hay versión nueva aparece «Hay una
-  versión nueva» con botón **Actualizar**. Nada se recarga solo; al
-  actualizar, la sesión y el carrito (localStorage) se conservan.
+- **Actualización automática segura (30-dic-2026):** la versión nueva
+  se aplica sola al abrir o al volver a la app si no hay nada en curso
+  (carrito, formulario a medias, hoja abierta o trabajo del panel);
+  si hay algo en curso aparece «Hay una versión nueva» con botón
+  **Actualizar**. Una recarga por versión, sin bucles; la sesión y el
+  carrito (localStorage) se conservan. Rescate `?actualizar=1`: la app
+  nueva desregistra los SW de su alcance, limpia sus cachés y recarga
+  limpia una vez (un cascarón viejo no la conoce: esta vez puede
+  necesitar abrirse en Safari). Detalle y cifras en
+  `docs/PUBLICACION_Y_RENDIMIENTO.md`.
 
 Política de caché (espejo probado en `src/domain/pwaPolicy.ts`):
 navegación red-primero con timeout de 3.5 s y respaldo del cascarón

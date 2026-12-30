@@ -1979,12 +1979,118 @@ export function storePromotions(
 }
 
 /**
- * Primera pantalla: tiendas públicas + productos/categorías públicos entre
- * tiendas. Las vistas marketplace_* ya exponen store_id y solo columnas
- * públicas, así que el cruce se hace aquí sin ampliar la exposición de la
- * base (sin costos, stock, SKU ni datos internos) y sin migración nueva.
+ * ¿El error es «la RPC get_food_home aún no existe» (migración 025 sin
+ * aplicar)? Solo entonces se cae al camino de vistas: cualquier otro
+ * error (red, permisos) se reporta tal cual, sin duplicar la espera
+ * reintentando por otro camino en datos móviles.
+ */
+export function isMissingFoodHomeRpcError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { code?: unknown; message?: unknown; status?: unknown };
+  if (e.code === 'PGRST202' || e.code === '42883') return true;
+  const message = typeof e.message === 'string' ? e.message.toLowerCase() : '';
+  return message.includes('get_food_home')
+    && (message.includes('schema cache') || message.includes('not find')
+      || message.includes('does not exist') || message.includes('no existe'));
+}
+
+const rpcRows = (payload: Row, key: string): Row[] =>
+  (Array.isArray(payload[key]) ? payload[key] as Row[] : []);
+
+/**
+ * Mapea la respuesta de get_food_home (migración 025) a la misma forma
+ * de la primera pantalla. La RPC devuelve las MISMAS filas públicas de
+ * las vistas marketplace_* (tiendas de todos los giros; catálogo solo
+ * de comida, sin extras porque la primera pantalla no los pinta), así
+ * que se reutilizan los mapeadores existentes y no se amplía la
+ * exposición de datos. Las fotos quedan como referencia: las firma el
+ * llamador en un solo lote.
+ */
+export function mapFoodHomeRpc(payload: unknown): FoodMarketplaceData {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('La primera pantalla llegó en un formato inesperado.');
+  }
+  const data = payload as Row;
+  const stores = rpcRows(data, 'stores').map((row) => mapMarketStore(row));
+  const products = attachChoiceGroups(attachVariants(
+    rpcRows(data, 'products').map((row) => mapMarketProduct(row)),
+    rpcRows(data, 'variants').map((row) => mapMarketVariant(row)),
+  ), {
+    groups: rpcRows(data, 'choice_groups'),
+    options: rpcRows(data, 'choice_options'),
+    limits: rpcRows(data, 'choice_variant_limits'),
+  });
+  return {
+    stores,
+    foodProducts: buildFoodProducts(
+      stores,
+      products,
+      rpcRows(data, 'categories').map((row) => ({
+        id: str(row.id), storeId: str(row.store_id), name: str(row.name),
+        sortOrder: num(row.sort_order), imageUrl: strOrNull(row.image_url),
+      })),
+    ),
+    promotions: storePromotions(stores,
+      rpcRows(data, 'promotions').map((row) => mapMarketPromotion(row))),
+  };
+}
+
+/**
+ * Primera pantalla en UNA petición (migración 025): la RPC pública
+ * get_food_home junta tiendas + catálogo de comida en el servidor.
+ * Antes eran 9 peticiones en 2 oleadas (tiendas, luego 8 vistas en
+ * paralelo); medido el 30-dic-2026 contra Supabase real con la clave
+ * pública: ~16.7 KB comprimidos en total pero 0.65–0.9 s por petición
+ * desde aquí, o sea el costo era la latencia por petición, no el
+ * tamaño. Si la migración aún no está aplicada, se cae al camino de
+ * vistas de siempre (una petición fallida extra, solo hasta aplicarla)
+ * y la pantalla no se rompe. Sin caché de datos: siempre red.
  */
 export async function fetchFoodMarketplace(): Promise<FoodMarketplaceData> {
+  const client = requireClient();
+  const { data, error } = await client.rpc('get_food_home');
+  if (error) {
+    if (isMissingFoodHomeRpcError(error)) {
+      return fetchFoodMarketplaceViews();
+    }
+    throw error;
+  }
+  const home = mapFoodHomeRpc(data);
+  // Firmar fotos de tiendas y productos en UN solo lote (antes podían
+  // ser dos peticiones); sin referencias storage:// no hay petición.
+  const resolved = await resolveImageValues([
+    ...home.stores.flatMap((s) => [s.coverImageUrl, s.logoImageUrl]),
+    ...home.foodProducts.map((item) => item.product.imageUrl),
+  ]);
+  const stores = home.stores.map((store) => ({
+    ...store,
+    coverImageUrl: store.coverImageUrl
+      ? resolved.get(store.coverImageUrl) ?? null : null,
+    logoImageUrl: store.logoImageUrl
+      ? resolved.get(store.logoImageUrl) ?? null : null,
+  }));
+  const storeById = new Map(stores.map((s) => [s.id, s]));
+  return {
+    stores,
+    foodProducts: home.foodProducts.map((item) => ({
+      ...item,
+      store: storeById.get(item.store.id) ?? item.store,
+      product: {
+        ...item.product,
+        imageUrl: item.product.imageUrl
+          ? resolved.get(item.product.imageUrl) ?? null : null,
+      },
+    })),
+    promotions: home.promotions,
+  };
+}
+
+/**
+ * Camino anterior por vistas (respaldo honesto mientras la migración
+ * 025 no esté aplicada): tiendas públicas + catálogo de comida entre
+ * tiendas, solo columnas públicas de las vistas marketplace_*.
+ */
+async function fetchFoodMarketplaceViews(): Promise<FoodMarketplaceData> {
   // Primero las tiendas (consulta chica) y después SOLO el catálogo de las
   // de comida: en datos móviles no se descarga el catálogo de todos los
   // giros para mostrar la primera pantalla (las tiendas de todos los

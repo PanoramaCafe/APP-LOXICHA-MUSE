@@ -8,10 +8,10 @@
 -- cliente que ejecute el script completo). Cada bloque DO lanza excepción
 -- con prefijo FALLO si algo no cumple; al final imprime OK.
 --
--- Cubre: tienda cerrada / no visible / no acepta solicitudes rechazada,
+-- Cubre: tienda cerrada / no visible / no acepta pedidos rechazada,
 -- producto de otra tienda rechazado, precio manipulado ignorado (total
 -- desde la base), idempotencia sin duplicar, método no aceptado rechazado,
--- cantidades inválidas, variante rechazada, anon sin lectura de
+-- cantidades inválidas, variante inexistente rechazada, anon sin lectura de
 -- operations/customers/payments, seguimiento solo con el código correcto,
 -- sin fila en payments y sin descuento de inventario al solicitar.
 
@@ -168,7 +168,7 @@ begin
       'clave-no-acepta-1');
     raise exception 'FALLO: se creó la solicitud sin opt-in del negocio';
   exception when others then
-    if sqlerrm not like '%no acepta solicitudes%' then raise; end if;
+    if sqlerrm not like '%no acepta pedidos%' then raise; end if;
   end;
 
   -- Producto de otra tienda y producto no disponible: rechazados.
@@ -202,7 +202,7 @@ begin
     if sqlerrm not like '%no acepta ese método%' then raise; end if;
   end;
 
-  -- Cantidad no entera, variante y teléfono inválido.
+  -- Cantidad no entera, variante inexistente y teléfono inválido.
   begin
     perform public.create_public_request('prueba-publica-a',
       'Ana Prueba', '9510000001', 'efectivo',
@@ -222,7 +222,7 @@ begin
       'clave-variante-1');
     raise exception 'FALLO: variante fue aceptada/fingida';
   exception when others then
-    if sqlerrm not like '%variantes%' then raise; end if;
+    if sqlerrm not like '%variante%' then raise; end if;
   end;
   begin
     perform public.create_public_request('prueba-publica-a',

@@ -3,29 +3,56 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="APP RESTAURANTE" />
+    <meta name="description" content="Comida, tiendas, servicios, citas y reservaciones de los negocios de tu comunidad." />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#c2410c" />
-    <title>APP RESTAURANTE — Panel empresarial</title>
+    <meta name="theme-color" content="#b23a1f" />
+    <title>APP RESTAURANTE — Negocios de tu comunidad</title>
     <style>
-      .app-loading{min-height:100dvh;display:grid;place-items:center;background:#fff7ed;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#431407;text-align:center;padding:24px;box-sizing:border-box}
-      .app-loading .mark{width:72px;height:72px;margin:0 auto 16px;border-radius:22px;background:#c2410c;color:#fff;display:grid;place-items:center;font-size:34px;font-weight:800}
-      .app-loading h1{font-size:24px;margin:0 0 8px}
-      .app-loading p{margin:0;color:#7c2d12;font-size:16px}
-      .app-loading .bar{width:180px;height:6px;margin:22px auto 0;border-radius:999px;background:#fed7aa;overflow:hidden}
-      .app-loading .bar i{display:block;height:100%;width:45%;border-radius:999px;background:#c2410c;animation:app-loading-slide 1.1s ease-in-out infinite alternate}
-      @keyframes app-loading-slide{from{transform:translateX(-60%)}to{transform:translateX(180%)}}
-      @media (prefers-reduced-motion:reduce){.app-loading .bar i{animation:none;width:100%}}
+      /* Esqueleto inmediato (30-dic-2026): pinta la forma de la primera
+         pantalla antes de que baje el JS, sin inventar datos. React lo
+         sustituye al montar. */
+      .app-loading{min-height:100dvh;background:#fff7ed;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#431407;padding:16px;box-sizing:border-box}
+      .app-loading .wrap{max-width:560px;margin:0 auto}
+      .app-loading .top{display:flex;align-items:center;gap:12px;margin:4px 0 18px}
+      .app-loading .mark{width:44px;height:44px;flex:none;border-radius:14px;background:#c2410c;color:#fff;display:grid;place-items:center;font-size:22px;font-weight:800}
+      .app-loading h1{font-size:19px;margin:0}
+      .app-loading p{margin:2px 0 0;color:#7c2d12;font-size:14px}
+      .app-loading .sk{background:#fed7aa;border-radius:16px;animation:app-loading-pulse 1.2s ease-in-out infinite alternate}
+      .app-loading .modes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px}
+      .app-loading .modes i{height:64px}
+      .app-loading .chips{display:flex;gap:10px;margin-bottom:18px;overflow:hidden}
+      .app-loading .chips i{width:72px;height:72px;flex:none;border-radius:50%}
+      .app-loading .row{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid #ffedd5;border-radius:18px;padding:14px;margin-bottom:12px}
+      .app-loading .lines{flex:1}
+      .app-loading .lines i{display:block;height:14px;margin-bottom:9px}
+      .app-loading .lines i.w{width:82%}.app-loading .lines i.m{width:58%}.app-loading .lines i.s{width:38%;margin-bottom:0}
+      .app-loading .thumb{width:76px;height:76px;flex:none}
+      @keyframes app-loading-pulse{from{opacity:.55}to{opacity:1}}
+      @media (prefers-reduced-motion:reduce){.app-loading .sk{animation:none}}
     </style>
   </head>
   <body>
     <div id="root">
       <main class="app-loading" aria-label="Cargando aplicación">
-        <div>
-          <div class="mark" aria-hidden="true">A</div>
-          <h1>APP RESTAURANTE</h1>
-          <p>Cargando tu negocio…</p>
-          <div class="bar" aria-hidden="true"><i></i></div>
-          <p style="margin-top:16px;font-size:14px">Si tarda, revisa tu conexión y vuelve a intentar.</p>
+        <div class="wrap">
+          <div class="top">
+            <div class="mark" aria-hidden="true">A</div>
+            <div>
+              <h1>APP RESTAURANTE</h1>
+              <p>Cargando los negocios de tu zona…</p>
+            </div>
+          </div>
+          <div class="modes" aria-hidden="true"><i class="sk"></i><i class="sk"></i><i class="sk"></i><i class="sk"></i></div>
+          <div class="chips" aria-hidden="true"><i class="sk"></i><i class="sk"></i><i class="sk"></i><i class="sk"></i><i class="sk"></i></div>
+          <div class="row" aria-hidden="true"><div class="lines"><i class="sk w"></i><i class="sk m"></i><i class="sk s"></i></div><i class="sk thumb"></i></div>
+          <div class="row" aria-hidden="true"><div class="lines"><i class="sk w"></i><i class="sk m"></i><i class="sk s"></i></div><i class="sk thumb"></i></div>
+          <div class="row" aria-hidden="true"><div class="lines"><i class="sk w"></i><i class="sk m"></i><i class="sk s"></i></div><i class="sk thumb"></i></div>
         </div>
       </main>
     </div>

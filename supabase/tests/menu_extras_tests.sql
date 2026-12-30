@@ -24,6 +24,13 @@ insert into auth.users (id, email) values
   ('a1200000-0000-4000-8000-000000000001', 'owner@extras.test.mx'),
   ('a1200000-0000-4000-8000-000000000002', 'ajeno@extras.test.mx');
 
+-- Desde la migración 016 create_store_with_owner es solo del
+-- superadministrador; el owner de esta prueba lo es para crear la tienda
+-- nueva de comida al final.
+insert into public.platform_admins (user_id)
+values ('a1200000-0000-4000-8000-000000000001')
+on conflict (user_id) do nothing;
+
 insert into public.stores
   (id, slug, name, sector, municipality, state, is_active, is_public,
    is_open, accepts_public_requests, public_payment_methods,

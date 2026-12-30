@@ -229,6 +229,23 @@ export function FoodHomePage({
         </p>
       )}
 
+      {/* Esqueleto inmediato (30-dic-2026): zona, modos, categorías y
+          filtros pintan sin esperar datos; las categorías reales
+          sustituyen estos bloques al llegar, sin inventar nombres. */}
+      {!error && data === null && (
+        <div
+          className="market-category-carousel home-categories"
+          aria-hidden="true"
+        >
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <span key={i} className="market-category-chip skeleton-chip">
+              <span className="market-category-art skeleton-block" />
+              <span className="skeleton-block skeleton-chip-label" />
+            </span>
+          ))}
+        </div>
+      )}
+
       {!error && data !== null && categories.length > 0 && (
         <div
           className="market-category-carousel home-categories"
@@ -261,7 +278,7 @@ export function FoodHomePage({
         </div>
       )}
 
-      {!error && data !== null && data.stores.length > 0 && (
+      {!error && (data === null || data.stores.length > 0) && (
         <div className="home-filters" role="group" aria-label="Filtros">
           {HOME_FILTERS.map((filter) => (
             <button

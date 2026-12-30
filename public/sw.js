@@ -18,10 +18,17 @@
  * NO subir CACHE_VERSION a mano ni publicar este archivo tal cual:
  * se publica el dist/sw.js generado, junto a todo dist/.
  *
- * Actualización segura: la versión nueva espera; la app avisa «Hay una
- * versión nueva» y solo al tocar «Actualizar» se manda SKIP_WAITING y se
- * recarga una vez por versión. Sesión y carrito viven en localStorage:
- * no se pierden.
+ * Actualización automática segura (30-dic-2026): la versión nueva
+ * espera (sin skipWaiting al instalar) y la PÁGINA decide: al abrir o
+ * volver, si no hay carrito/formulario/trabajo en curso manda
+ * SKIP_WAITING y recarga sola una vez por versión; si hay algo en
+ * curso avisa «Hay una versión nueva» con botón. Sesión y carrito
+ * viven en localStorage: no se pierden. Ruta de rescate
+ * ?actualizar=1: esta versión la atiende en la navegación (red fresca,
+ * sin cascarón guardado) y la página desregistra SW viejos de su
+ * alcance, limpia las cachés de la app y recarga limpia una vez. Un
+ * cascarón viejo no conoce la ruta: no rescata solo un teléfono
+ * atascado en la versión anterior (esta vez puede necesitar Safari).
  */
 'use strict';
 
@@ -98,7 +105,8 @@ self.addEventListener('install', function (event) {
       return Promise.all([shell, assets]);
     })
   );
-  // Sin skipWaiting automático: la actualización la confirma la persona.
+  // Sin skipWaiting al instalar: la página decide cuándo aplicar la
+  // versión nueva (sola si no hay nada en curso, con botón si lo hay).
 });
 
 self.addEventListener('activate', function (event) {
@@ -154,6 +162,17 @@ self.addEventListener('fetch', function (event) {
   if (DATA_PATH.test(url.pathname)) return;
 
   if (request.mode === 'navigate' || request.destination === 'document') {
+    // Rescate ?actualizar=1: red fresca siempre, jamás el cascarón
+    // guardado; la página nueva limpia SW/cachés y recarga sin el
+    // parámetro. Sin conexión falla honesto (no se finge rescate).
+    if (url.searchParams.get('actualizar') === '1') {
+      event.respondWith(fetch(request.url, {
+        cache: 'reload',
+        credentials: 'same-origin',
+        headers: { accept: 'text/html' },
+      }));
+      return;
+    }
     // Navegación red primero CON timeout corto: con conexión siempre la
     // versión vigente (revalidando, sin servir el HTML viejo de la caché
     // HTTP de Pages); si la red tarda más que el timeout y hay cascarón

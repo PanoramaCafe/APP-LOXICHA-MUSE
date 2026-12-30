@@ -10,9 +10,10 @@ import {
   computeBuildVersion, renderServiceWorker,
 } from '../scripts/sw-version.mjs';
 import {
-  cacheStrategyFor, isGeneratedBuildVersion, NAVIGATION_TIMEOUT_MS,
-  shouldCheckForUpdate, shouldReloadForUpdate,
-  UPDATE_CHECK_MIN_INTERVAL_MS,
+  cacheStrategyFor, decideUpdateAction, hasRescueParam,
+  isGeneratedBuildVersion, NAVIGATION_TIMEOUT_MS, shouldCheckForUpdate,
+  shouldReloadForUpdate, stripRescueParam, UPDATE_CHECK_MIN_INTERVAL_MS,
+  type WorkInProgressSignals,
 } from '../src/domain/pwaPolicy';
 
 const swTemplate = readFileSync(
@@ -144,5 +145,61 @@ describe('detección y anti-bucle de actualización', () => {
     expect(pwa).toContain('checkForUpdate(true)');
     // Nada se recarga solo: controllerchange exige tocar «Actualizar».
     expect(pwa).toContain('state.updateApplying');
+  });
+});
+
+
+describe('actualización automática segura (30-dic-2026, iPhone atascado)', () => {
+  const idle: WorkInProgressSignals = {
+    cartLines: 0, formTouched: false, fieldFocused: false,
+    sheetOpen: false, panelWork: false,
+  };
+
+  it('sin nada en curso se aplica sola al abrir/volver', () => {
+    expect(decideUpdateAction(idle)).toBe('automatica');
+  });
+
+  it('con carrito, formulario, hoja o trabajo del panel solo avisa', () => {
+    expect(decideUpdateAction({ ...idle, cartLines: 2 })).toBe('avisar');
+    expect(decideUpdateAction({ ...idle, formTouched: true })).toBe('avisar');
+    expect(decideUpdateAction({ ...idle, fieldFocused: true })).toBe('avisar');
+    expect(decideUpdateAction({ ...idle, sheetOpen: true })).toBe('avisar');
+    expect(decideUpdateAction({ ...idle, panelWork: true })).toBe('avisar');
+  });
+
+  it('ante la duda (carrito ilegible) avisa, nunca recarga sola', () => {
+    expect(decideUpdateAction({ ...idle, cartLines: null })).toBe('avisar');
+  });
+
+  it('la página decide con señales reales y reevalúa al volver', () => {
+    const pwa = readFileSync(
+      new URL('../src/modules/pwa/pwa.ts', import.meta.url), 'utf8');
+    expect(pwa).toContain('decideUpdateAction(workInProgress())');
+    expect(pwa).toContain('app-restaurante-carrito-v1');
+    expect(pwa).toContain('[data-trabajo-en-curso]');
+    expect(pwa).toContain('[aria-modal="true"]');
+    // La comprobación periódica en pleno uso nunca recarga sola.
+    expect(pwa).toContain("checkForUpdate(false, 'en-uso')");
+    // Anti-bucle: la automática respeta una recarga por versión.
+    expect(pwa).toContain('applyUpdate(false)');
+  });
+
+  it('rescate ?actualizar=1: se detecta y se limpia sin bucle', () => {
+    expect(hasRescueParam('?actualizar=1')).toBe(true);
+    expect(hasRescueParam('?actualizar=0')).toBe(false);
+    expect(hasRescueParam('')).toBe(false);
+    expect(stripRescueParam(
+      'https://iordivalencia-lab.github.io/APP-LOXICHA-MUSE/?actualizar=1&grupo=comida#/x'))
+      .toBe('https://iordivalencia-lab.github.io/APP-LOXICHA-MUSE/?grupo=comida#/x');
+    const pwa = readFileSync(
+      new URL('../src/modules/pwa/pwa.ts', import.meta.url), 'utf8');
+    // Solo SW de este alcance y solo cachés de la app: el origen de
+    // GitHub Pages se comparte con otros proyectos.
+    expect(pwa).toContain('reg.scope.startsWith(scopePrefix)');
+    expect(pwa).toContain('key.startsWith(APP_CACHE_PREFIX)');
+    expect(pwa).toContain('reg.unregister()');
+    // El SW nuevo atiende el rescate con red fresca, sin cascarón.
+    expect(swTemplate).toContain("url.searchParams.get('actualizar') === '1'");
+    expect(swTemplate).toContain("cache: 'reload'");
   });
 });

@@ -326,10 +326,15 @@ begin
                     and status = 'trial') then
     raise exception 'FALLO: la tienda nueva no tiene plan inicial de prueba';
   end if;
+  -- Bloque G: el módulo del giro nace INCLUIDO en el snapshot de la
+  -- suscripción y activado, no como adicional contratado cobrado.
   if not exists (select 1 from public.store_modules
                   where store_id = v_store and module_key = 'gastronomia'
-                    and contracted and activated) then
-    raise exception 'FALLO: giro restaurante sin módulo gastronomia contratado+activado';
+                    and not contracted and activated)
+     or not exists (select 1 from public.store_subscriptions
+                     where store_id = v_store
+                       and 'gastronomia' = any (modules_snapshot)) then
+    raise exception 'FALLO: giro restaurante sin módulo gastronomia incluido+activado';
   end if;
   if not exists (select 1 from public.store_invitations
                   where store_id = v_store and role = 'owner'
@@ -423,10 +428,11 @@ begin
                     and role = 'owner' and is_active) then
     raise exception 'FALLO: no quedó membresía owner para la cuenta existente';
   end if;
-  if not exists (select 1 from public.store_modules
-                  where store_id = (v_result ->> 'store_id')::uuid
-                    and module_key in ('inventario', 'proveedores')
-                    and contracted and activated) then
+  -- Bloque G: módulos del giro incluidos en snapshot, no adicionales.
+  if (select count(*) from public.store_modules
+       where store_id = (v_result ->> 'store_id')::uuid
+         and module_key in ('inventario', 'proveedores')
+         and not contracted and activated) <> 2 then
     raise exception 'FALLO: giro abarrotes sin inventario/proveedores';
   end if;
 end $$;

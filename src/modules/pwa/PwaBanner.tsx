@@ -22,7 +22,9 @@ export function PwaBanner() {
     && (pwa.canInstallDirect
       || pwa.platform === 'ios' || pwa.platform === 'android');
 
-  if (pwa.online && !pwa.updateAvailable && !showInstall) return null;
+  const autoUpdating = pwa.updateApplying && !pwa.updateAvailable;
+  if (pwa.online && !pwa.updateAvailable && !autoUpdating
+      && !showInstall) return null;
 
   return (
     <div className="pwa-banners">
@@ -33,14 +35,23 @@ export function PwaBanner() {
           no se enviarán hasta que vuelva tu internet. Nada se finge enviado.
         </p>
       )}
+      {autoUpdating && (
+        <p className="pwa-banner update" role="status">
+          <span>
+            <strong>Actualizando a la versión nueva…</strong> Tu sesión
+            y tu carrito se conservan.
+          </span>
+        </p>
+      )}
       {pwa.updateAvailable && (
         <p className="pwa-banner update" role="status">
           <span>
-            <strong>Hay una versión nueva</strong> de la app. Tu sesión y
-            tu carrito se conservan al actualizar.
+            <strong>Hay una versión nueva</strong> de la app. Como tienes
+            algo en curso no se aplicó sola: actualiza cuando termines.
+            Tu sesión y tu carrito se conservan.
           </span>
           <button type="button" className="pwa-banner-btn"
-            onClick={applyUpdate} disabled={pwa.updateApplying}>
+            onClick={() => applyUpdate()} disabled={pwa.updateApplying}>
             {pwa.updateApplying ? 'Actualizando…' : 'Actualizar'}
           </button>
         </p>

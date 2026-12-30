@@ -778,7 +778,11 @@ export function PedidosPanel({ ctx, initialView = 'pedidos' }: {
           </div>
         )}
       </div>
-            <div className="card form" id="nuevo-pedido"><h3>Nuevo pedido</h3>
+            {/* data-trabajo-en-curso: con pedido manual a medias la PWA
+              no se actualiza sola, avisa (src/modules/pwa/pwa.ts). */}
+            <div className="card form" id="nuevo-pedido"
+              data-trabajo-en-curso={cart.length > 0 ? 'pedido' : undefined}>
+              <h3>Nuevo pedido</h3>
         <label>Canal<select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="mesa">Mesa / en establecimiento</option><option value="para_llevar">Para llevar</option><option value="mostrador">Mostrador</option></select></label>
         {channel === 'mesa' && <label>Mesa<select value={table} onChange={(e) => setTable(e.target.value)}>{branchTables.length > 0 ? branchTables.map((t) => <option key={t.id} value={t.name}>{t.name}</option>) : [1, 2, 3, 4, 5, 6].map((n) => <option key={n}>Mesa {n}</option>)}</select>{branchTables.length === 0 && <span className="field-help">Aún no das de alta tus mesas: en la vista «Mesas del salón» las creas con su nombre.</span>}</label>}
         <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre (opcional)" /></label>

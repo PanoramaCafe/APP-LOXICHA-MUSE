@@ -337,7 +337,10 @@ export function PosPanel({ ctx }: { ctx: Ctx }) {
             </div>
           )}
         </div>
-        <div className="card cart-card" id="pos-cart">
+        {/* data-trabajo-en-curso: con venta a medias la PWA no se
+            actualiza sola, avisa (src/modules/pwa/pwa.ts). */}
+        <div className="card cart-card" id="pos-cart"
+          data-trabajo-en-curso={items.length > 0 ? 'venta' : undefined}>
           <h3>Carrito {items.length > 0 && <span className="badge ok">{items.reduce((a, i) => a + i.quantity, 0)} artículos</span>}</h3>
           {items.map((i) => (
             <div key={`${i.productId}-${i.variantId ?? ''}-${i.extraIds.join(',')}-${selectionsKey(i.choiceSelections)}`} className="cart-item">

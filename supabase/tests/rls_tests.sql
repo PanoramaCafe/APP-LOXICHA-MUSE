@@ -26,6 +26,12 @@ insert into auth.users (id, email) values
   ('00000000-0000-4000-8000-000000000004', 'owner-b@test.mx')
 on conflict (id) do nothing;
 
+-- Desde la migración 016 crear tienda propia es solo del superadministrador
+-- (los demás negocios nacen por solicitud aprobada); owner A lo es aquí.
+insert into public.platform_admins (user_id)
+values ('00000000-0000-4000-8000-000000000001')
+on conflict (user_id) do nothing;
+
 -- Como owner A: crear tienda, producto, stock, caja y venta idempotente.
 set role authenticated;
 select set_config('app.current_user_id',

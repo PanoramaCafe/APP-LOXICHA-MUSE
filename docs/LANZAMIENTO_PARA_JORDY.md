@@ -76,3 +76,22 @@ Si algo no se ve como aquí, mándame captura de lo que ves: eso manda.
 - Sin mapas ni repartidores: las zonas de entrega son texto tuyo.
 - Sin recordatorios automáticos de citas ni pago de anticipos en
   línea para alojamiento/eventos: se registra y se cobra en caja.
+
+## Actualización del 30-dic-2026: qué hacer esta única vez en tu iPhone
+
+Tu teléfono quedó con la pantalla vieja porque la app instalada seguía
+controlada por la versión anterior y el aviso no apareció. La versión
+nueva ya se actualiza sola al abrir o volver, pero **esta primera vez**
+hay que sacarla del atasco a mano:
+
+1. Abre en **Safari** (no en la app instalada ni dentro de Messenger):
+   `https://iordivalencia-lab.github.io/APP-LOXICHA-MUSE/?actualizar=1`
+2. Espera a que cargue la pantalla nueva (zona arriba, pestañas
+   Comida/Servicios/Alojamiento/Eventos).
+3. Si tienes el icono en pantalla de inicio, bórralo y vuelve a
+   agregarlo desde Safari (Compartir → Agregar a pantalla de inicio).
+
+De ahí en adelante no tienes que hacer nada: al abrir o volver a la
+app, si no tienes un pedido o formulario a medias, se actualiza sola;
+si tienes algo en curso, te avisa con botón para actualizar cuando
+termines. Tu sesión y tu carrito se conservan siempre.

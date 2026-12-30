@@ -192,3 +192,87 @@ no las librerías.
   si no aparece, cerrar la app por completo y reabrirla lo fuerza.
 - En adelante, cada publicación genera su versión sola: el aviso llega
   sin que nadie tenga que acordarse de subir ninguna versión a mano.
+
+## Actualización automática segura + primera pantalla en 1 petición (30-dic-2026, segundo reporte)
+
+Reporte real de Jordy (iPhone): ~35 min después de publicar el `sw.js`
+nuevo (`CACHE_VERSION becb5df82a65c`, `assets/index-B41oDxFG.js` ya en
+vivo, GitHub Pages con `max-age=600`) seguía viendo la primera pantalla
+vieja y **no apareció el aviso**. La versión nueva sí estaba publicada;
+el teléfono/webview seguía controlado por el service worker viejo y
+esperar a que la persona tocara un botón que no se ve no es suficiente.
+
+### Qué cambia
+
+- **La versión nueva se aplica sola al abrir o al volver** a la app
+  (visible/foco/`pageshow`/online) cuando no hay nada en curso, con
+  aviso breve «Actualizando a la versión nueva…» y **una recarga por
+  versión** (anti-bucle). Si hay algo en curso se avisa con botón
+  **Actualizar** como antes, y al volver ya sin nada en curso se aplica
+  sola en ese momento. La comprobación periódica (15 min) en pleno uso
+  nunca recarga sola: solo avisa.
+- **«En curso» con señales reales existentes** (`decideUpdateAction` en
+  `src/domain/pwaPolicy.ts`, recogidas en `src/modules/pwa/pwa.ts`):
+  carrito del cliente guardado no vacío (o ilegible: ante la duda,
+  aviso), formulario tocado en esta pantalla (eventos input/change:
+  checkout, panel, buscadores), campo enfocado, hoja/diálogo modal
+  abierto (ficha de producto) y carrito de caja o pedido manual del
+  panel con artículos (`data-trabajo-en-curso`). Sesión y carrito del
+  cliente viven en localStorage y quedan intactos en ambos caminos.
+- **Ruta de rescate `?actualizar=1`**: la app nueva que la recibe
+  desregistra los service workers **de su alcance** (el origen de
+  GitHub Pages se comparte con otros proyectos: no se tocan los
+  ajenos), borra solo las cachés `app-restaurante-*` y recarga limpia
+  una vez sin el parámetro. El SW nuevo además atiende esa navegación
+  con red fresca, sin cascarón guardado. **Honesto:** un cascarón viejo
+  no conoce esta ruta y la ignora, así que no rescata por sí sola un
+  teléfono atascado en la versión anterior; sirve de esta versión en
+  adelante y, esta vez, abriéndola en Safari (descarga el cascarón
+  nuevo de la red; el contenedor de la app instalada en iOS es otro).
+- Registro/scope revisados: `updateViaCache: 'none'`, alcance = base
+  (`/APP-LOXICHA-MUSE/`), sin `skipWaiting` al instalar (decide la
+  página), `clients.claim()` al activar y limpieza de cachés viejas.
+
+### Primera pantalla: de 9 peticiones en 2 oleadas a 1 petición
+
+Medición real contra Supabase con la clave pública (anon, solo
+lectura, 30-dic-2026): 2 tiendas (Panorama Café, Integra+), 54
+productos, 21 categorías, 103 variantes, 14 extras, 5 grupos de
+elección, 48 opciones, 3 límites, 0 promociones. Las 9 peticiones
+sumaban ~65.1 KB de JSON / ~16.7 KB comprimidos, pero cada petición
+tardó 0.65–0.9 s desde el entorno de medición: **el costo era la
+latencia por petición y las 2 oleadas, no el tamaño**. Sin fotos
+`storage://` hoy, firmar fotos no añade petición.
+
+- **RPC pública `get_food_home()`** (migración
+  `20261230002500_primera_pantalla_rpc.sql`, **sin aplicar**): una sola
+  petición devuelve tiendas de todos los giros + catálogo solo de
+  comida, leyendo **solo las vistas públicas `marketplace_*`** que anon
+  ya podía leer, mismas columnas, sin extras (la primera pantalla no
+  los pinta) y con límites (300 tiendas, 1000 productos, 4000
+  variantes/opciones…). Respuesta estimada con los datos de hoy:
+  ~61.7 KB JSON / ~10.7 KB gzip, **1 petición, 1 oleada**.
+- **Respaldo honesto:** si la migración 025 aún no está aplicada, el
+  frontend cae al camino de vistas anterior (una petición fallida
+  extra solo hasta aplicarla) y la pantalla no se rompe. Otros errores
+  (red/permisos) se reportan tal cual, sin duplicar la espera.
+- **Esqueleto inmediato:** `index.html` pinta la forma de la primera
+  pantalla antes de que baje el JS, y en la app la zona, las pestañas
+  por giro, los filtros (se pueden tocar) y los chips de categoría en
+  esqueleto pintan sin esperar datos.
+- `install.sql` regenerado (00100–02500); la auditoría de superficie
+  anon incluye `get_food_home` revisada a propósito.
+
+### Qué debe hacer Jordy esta única vez
+
+El cascarón viejo de su iPhone no conoce la actualización automática
+ni el rescate. Tras republicar esta versión: abrir la liga **en
+Safari** (no en la app instalada ni en el webview de Messenger),
+idealmente `https://iordivalencia-lab.github.io/APP-LOXICHA-MUSE/?actualizar=1`,
+esperar a que cargue la pantalla nueva y, si usa el icono de pantalla
+de inicio, borrarlo y volver a agregarlo desde Safari para que el
+contenedor nuevo nazca con la versión nueva. De ahí en adelante las
+actualizaciones se aplican solas al abrir/volver si no hay nada en
+curso. La migración 025 se aplica una vez en Supabase para que la
+primera pantalla pase a 1 petición; sin aplicarla, la app sigue
+funcionando por el camino de vistas.
